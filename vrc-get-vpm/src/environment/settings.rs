@@ -18,9 +18,8 @@ use crate::environment::vpm_settings::VpmSettings;
 use crate::environment::vrc_get_settings::VrcGetSettings;
 use crate::environment::{AddUserPackageResult, PackageCollection};
 use crate::io::DefaultEnvironmentIo;
-use crate::package_manifest::LooseManifest;
 use crate::repository::RemoteRepository;
-use crate::utils::{normalize_path, try_load_json};
+use crate::utils::normalize_path;
 use crate::{UserRepoSetting, io};
 
 #[derive(Debug, Clone)]
@@ -189,12 +188,12 @@ impl Settings {
             }
         }
 
-        match try_load_json::<LooseManifest>(io, &pkg_path.join("package.json")).await {
-            Ok(Some(LooseManifest(package_json))) => package_json,
-            _ => {
-                return AddUserPackageResult::BadPackage;
-            }
-        };
+        if !matches!(
+            super::UserPackageCollection::load_manifest(io, pkg_path).await,
+            Ok(Some(_))
+        ) {
+            return AddUserPackageResult::BadPackage;
+        }
 
         self.vpm.add_user_package_folder(pkg_path.to_owned());
 

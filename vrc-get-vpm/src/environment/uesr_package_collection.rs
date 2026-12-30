@@ -38,9 +38,22 @@ impl UserPackageCollection {
         }
     }
 
+    /// Read a candidate folder using the same manifest rules as registration,
+    /// without modifying the user's package list.
+    pub async fn load_manifest(
+        io: &DefaultEnvironmentIo,
+        folder: &Path,
+    ) -> std::io::Result<Option<PackageManifest>> {
+        Ok(
+            try_load_json::<LooseManifest>(io, &folder.join("package.json"))
+                .await?
+                .map(|LooseManifest(manifest)| manifest),
+        )
+    }
+
     pub(crate) async fn try_add_package(&mut self, io: &DefaultEnvironmentIo, folder: &Path) {
-        match try_load_json::<LooseManifest>(io, &folder.join("package.json")).await {
-            Ok(Some(LooseManifest(package_json))) => {
+        match Self::load_manifest(io, folder).await {
+            Ok(Some(package_json)) => {
                 self.user_packages.push((folder.to_owned(), package_json));
             }
             Ok(None) => {
