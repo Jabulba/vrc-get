@@ -197,9 +197,43 @@ pub async fn parallel_compress_zip(
         last_proceed: "Collecting files".to_string(),
     });
 
-    let file = File::create_new(&destination).await?;
+    // Create and arm cleanup together. A cancelled caller may drop the task
+    // before the blocking open returns. A collision must never own the path.
+    let (file, mut partial) = tokio::task::spawn_blocking(move || {
+        let path = std::path::absolute(destination)?;
+        let file = std::fs::File::create_new(&path)?;
+        Ok::<_, std::io::Error>((file, tempfile::TempPath::try_from_path(path)?))
+    })
+    .await??;
+    let file = File::from_std(file);
     let writer = ZipFileWriter::with_tokio(file);
 
+    let (sender, rx) = tokio::sync::mpsc::unbounded_channel();
+    let write_state = WriteState::new(writer, compression, deflate_option, rx);
+
+    // Keep the writer in this future so dropping it closes the archive
+    // before the guard removes it, even if the workers are still running.
+    let entries = compress_entries(
+        tree,
+        total,
+        compression,
+        deflate_option,
+        on_progress,
+        sender,
+    );
+    tokio::try_join!(write_state.run(), entries)?;
+    partial.disable_cleanup(true);
+    Ok(())
+}
+
+async fn compress_entries(
+    tree: FileSystemTree,
+    total: usize,
+    compression: Compression,
+    deflate_option: DeflateOption,
+    on_progress: Arc<dyn Fn(TauriCreateBackupProgress) + Send + Sync>,
+    sender: tokio::sync::mpsc::UnboundedSender<WriteMessage>,
+) -> Result<(), CompressError> {
     let proceed = Arc::new(AtomicUsize::new(0));
 
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -228,12 +262,7 @@ pub async fn parallel_compress_zip(
     let thread_semaphore = Arc::new(Semaphore::new(threads));
     let ram_semaphore = Arc::new(Semaphore::new(available_ram as usize));
 
-    let (sender, rx) = tokio::sync::mpsc::unbounded_channel();
-    let write_state = WriteState::new(writer, compression, deflate_option, rx);
-
-    let merge_task = tokio::spawn(write_state.run());
-
-    let mut handles = vec![];
+    let mut workers = tokio::task::JoinSet::new();
 
     for (idx, entry) in tree.recursive().enumerate() {
         if entry.is_dir() {
@@ -267,78 +296,72 @@ pub async fn parallel_compress_zip(
             let on_progress = Arc::clone(&on_progress);
             let proceed = proceed.clone();
 
-            let handle: tokio::task::JoinHandle<Result<(), CompressError>> =
-                tokio::task::spawn(async move {
-                    let (compressed_bytes, crc32, uncompressed_size) = {
-                        let raw_data = tokio::fs::read(&absolute_path).await?;
-                        let crc32 = async_zip::base::write::crc32(&raw_data);
-                        let uncompressed_size = raw_data.len() as u64;
+            workers.spawn(async move {
+                let (compressed_bytes, crc32, uncompressed_size) = {
+                    let raw_data = tokio::fs::read(&absolute_path).await?;
+                    let crc32 = async_zip::base::write::crc32(&raw_data);
+                    let uncompressed_size = raw_data.len() as u64;
 
-                        let bytes = match compression {
-                            Compression::Stored => raw_data,
-                            _ => {
-                                async_zip::base::write::compress(
-                                    &ZipEntryBuilder::new(
-                                        relative_path.clone().into(),
-                                        compression,
-                                    )
+                    let bytes = match compression {
+                        Compression::Stored => raw_data,
+                        _ => {
+                            async_zip::base::write::compress(
+                                &ZipEntryBuilder::new(relative_path.clone().into(), compression)
                                     .deflate_option(deflate_option)
                                     .build(),
-                                    &raw_data,
-                                )
-                                .await
-                            }
-                        };
-
-                        (bytes, crc32, uncompressed_size)
+                                &raw_data,
+                            )
+                            .await
+                        }
                     };
 
-                    drop(thread_permit);
+                    (bytes, crc32, uncompressed_size)
+                };
 
-                    // split semaphore and release unused permits
-                    let remain_permit =
-                        if let Some(new_permits) = ram_permit.split(compressed_bytes.len()) {
-                            drop(ram_permit);
-                            new_permits
-                        } else {
-                            // split() returns None if the compressed size exceeds available permits.
-                            // This happens when a file is larger than the semaphore's max capacity,
-                            // which is allowed as a soft limit at enqueue time. Keep all permits as-is
-                            // rather than acquiring new ones, since doing so could deadlock.
-                            ram_permit
-                        };
+                drop(thread_permit);
 
-                    let compressed_data = CompressedData {
-                        bytes: compressed_bytes,
-                        crc32,
-                        uncompressed_size,
-                        _permit: Some(remain_permit),
+                // split semaphore and release unused permits
+                let remain_permit =
+                    if let Some(new_permits) = ram_permit.split(compressed_bytes.len()) {
+                        drop(ram_permit);
+                        new_permits
+                    } else {
+                        // split() returns None if the compressed size exceeds available permits.
+                        // This happens when a file is larger than the semaphore's max capacity,
+                        // which is allowed as a soft limit at enqueue time. Keep all permits as-is
+                        // rather than acquiring new ones, since doing so could deadlock.
+                        ram_permit
                     };
 
-                    let _ = sender.send(WriteMessage::new(
-                        idx,
-                        relative_path.clone(),
-                        Some(compressed_data),
-                    ));
+                let compressed_data = CompressedData {
+                    bytes: compressed_bytes,
+                    crc32,
+                    uncompressed_size,
+                    _permit: Some(remain_permit),
+                };
 
-                    let p = proceed.fetch_add(1, Ordering::Relaxed) + 1;
-                    on_progress(TauriCreateBackupProgress {
-                        total,
-                        proceed: p,
-                        last_proceed: relative_path,
-                    });
+                let _ = sender.send(WriteMessage::new(
+                    idx,
+                    relative_path.clone(),
+                    Some(compressed_data),
+                ));
 
-                    Ok(())
+                let p = proceed.fetch_add(1, Ordering::Relaxed) + 1;
+                on_progress(TauriCreateBackupProgress {
+                    total,
+                    proceed: p,
+                    last_proceed: relative_path,
                 });
 
-            handles.push(handle);
+                Ok::<_, CompressError>(())
+            });
         }
     }
 
     drop(sender);
 
-    for handle in handles {
-        handle.await??;
+    while let Some(result) = workers.join_next().await {
+        result??;
     }
 
     on_progress(TauriCreateBackupProgress {
@@ -346,8 +369,6 @@ pub async fn parallel_compress_zip(
         proceed: total,
         last_proceed: "finalizing...".to_string(),
     });
-
-    merge_task.await??;
 
     Ok(())
 }

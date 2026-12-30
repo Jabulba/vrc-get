@@ -216,8 +216,7 @@ pub(crate) async fn set_libxml2_missing_action(
 
 /// The old `unityDependencyInstallRosetta` command
 /// (`vrc-get-gui/src/commands/unity_dependency.rs:40`).
-pub(crate) async fn install_rosetta(env: &AppEnv) -> Result<(), RustError> {
-    let _entered = env.tokio.enter();
+pub(crate) async fn install_rosetta() -> Result<(), RustError> {
     #[cfg(target_os = "macos")]
     {
         alcom_core::unity_dependency::rosetta::install(&alcom_core::os::UnityDependencyOs).await?;

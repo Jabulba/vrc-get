@@ -36,7 +36,7 @@ use alcom_core::operations::settings::TauriUnityVersions;
 use alcom_core::state::PackageUpdateListener;
 use alcom_core::unity_dependency::MissingUnityDependency;
 
-use crate::app::AppEnv;
+use crate::app::{AppEnv, spawn_foreground};
 use crate::background::{CancelToken, TaskEvent, TrackedOperation, spawn_task};
 use crate::i18n::{Language, LocaleSet, Values};
 use crate::projects::listing::compare_unity_version_string;
@@ -817,8 +817,7 @@ impl ManageScreen {
         let env = self.env.clone();
         let path = self.project_path.clone();
         let session = self.session.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = alcom_core::operations::project::get_unity_path(&env.io, path).await;
             let Ok(unity_path) = result else {
                 return;
@@ -851,8 +850,7 @@ impl ManageScreen {
         let env = self.env.clone();
         let path = self.project_path.clone();
         let session = self.session.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = alcom_core::operations::project::set_unity_path(&env.io, path, None).await;
             let Some(view) = view.upgrade() else {
                 return;
@@ -1561,8 +1559,7 @@ impl ManageScreen {
         cx.notify();
 
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The old `useRecheckUnity`'s steps: first the hub refresh —
             // its outcome ignored, its rejection surfaced via
             // `toastThrownError` — then the version-list refetch.

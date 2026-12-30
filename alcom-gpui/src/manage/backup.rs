@@ -41,9 +41,8 @@ use super::migration::{BackupCompression, backup_compression};
 /// from the settings (defaulting to `~/ALCOM/Backups`), the archive is named
 /// `{project}-{timestamp}.zip` with a `YYYY-MM-DDTHH-MM-SS` timestamp, and the
 /// compression is chosen from the configured backup format (see
-/// [`backup_compression`]). A failed compression removes the partial archive
-/// (the old `RemoveOnDrop` guard), so a failed backup leaves no half-written
-/// zip behind.
+/// [`backup_compression`]). Only the writer can tell if it created a new
+/// archive, so it owns cleanup on failure or cancellation.
 pub async fn create_backup(
     settings: &SettingsState,
     config: &GuiConfigState,
@@ -73,10 +72,6 @@ pub async fn create_backup(
     let backup_path = Path::new(&backup_dir)
         .join(&backup_name)
         .with_added_extension("zip");
-    // Delete the partial archive if compression fails, matching the old
-    // RemoveOnDrop guard: a failed backup must not leave a corrupt zip.
-    let remove_on_drop = RemoveOnDrop::new(&backup_path);
-
     let compression = backup_compression(&backup_format);
     create_backup_zip(
         &backup_path,
@@ -87,7 +82,6 @@ pub async fn create_backup(
     )
     .await?;
 
-    remove_on_drop.forget();
     Ok(backup_path.to_string_lossy().into_owned())
 }
 
@@ -127,26 +121,6 @@ fn zip_compression(compression: BackupCompression) -> (Compression, DeflateOptio
             Compression::Deflate,
             DeflateOption::Other(compression.level as i32),
         )
-    }
-}
-
-/// Deletes the wrapped path when dropped unless [`RemoveOnDrop::forget`] is
-/// called first. Port of the old GUI's `RemoveOnDrop` guard.
-struct RemoveOnDrop<'a>(&'a Path);
-
-impl<'a> RemoveOnDrop<'a> {
-    fn new(path: &'a Path) -> Self {
-        Self(path)
-    }
-
-    fn forget(self) {
-        std::mem::forget(self);
-    }
-}
-
-impl Drop for RemoveOnDrop<'_> {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.0);
     }
 }
 
@@ -215,6 +189,31 @@ mod tests {
 
     fn progress_sink() -> impl Fn(TauriCreateBackupProgress) + Send + Sync + 'static {
         |_| {}
+    }
+
+    #[tokio::test]
+    async fn cancelling_after_creation_removes_only_the_partial_archive() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("MyProject");
+        fixture_project(&project);
+        let path = temp.path().join("partial.zip");
+        let started = Arc::new(tokio::sync::Notify::new());
+        let signal = started.clone();
+        let archive = path.clone();
+        tokio::select! {
+            biased;
+            _ = started.notified() => (),
+            result = create_backup_zip(
+                &path, project.to_str().unwrap(), backup_compression("default"), false,
+                move |event| {
+                    if event.proceed() == 1 {
+                        assert!(archive.exists());
+                        signal.notify_one();
+                    }
+                },
+            ) => panic!("finished before cancellation: {result:?}"),
+        }
+        assert!(!path.exists());
     }
 
     /// Artifact identity: the backup archive contains the project's notable

@@ -56,6 +56,25 @@ pub struct AppEnv {
     pub unity_hub_update: Arc<UnityHubUpdateState>,
 }
 
+/// For workflows that alternate between GPUI and Tokio (e.g. a picker
+/// followed by filesystem work), scope the thread-local runtime to one
+/// poll. Foreground tasks can resume and complete in any order.
+pub(crate) fn spawn_foreground(
+    env: &AppEnv,
+    cx: &gpui::Context<ProjectsView>,
+    run: impl AsyncFnOnce(WeakEntity<ProjectsView>, &mut gpui::AsyncApp) + 'static,
+) -> gpui::Task<()> {
+    let handle = env.tokio.clone();
+    cx.spawn(async move |view, cx| {
+        let mut workflow = std::pin::pin!(run(view, cx));
+        std::future::poll_fn(|cx| {
+            let _entered = handle.enter();
+            workflow.as_mut().poll(cx)
+        })
+        .await
+    })
+}
+
 /// The root view handle slot, filled when the main window is created so the
 /// single-instance forward loop can deliver deep links to the running view.
 pub(crate) type RootViewSlot = Arc<Mutex<Option<WeakEntity<ProjectsView>>>>;

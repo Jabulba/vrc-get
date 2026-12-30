@@ -22,7 +22,7 @@ mod updates;
 pub(crate) use library::LegacyMigration;
 
 use crate::{
-    app::AppEnv,
+    app::{AppEnv, spawn_foreground},
     background::{CancelToken, TaskEvent, spawn_task},
     cli, deep_links,
     i18n::{Language, LocaleSet, Values},
@@ -218,6 +218,9 @@ pub struct ProjectsView {
     /// The UI language (ticket #011): initialized from the persisted GUI
     /// config, cycled by the dev switcher bindings.
     language: Language,
+    /// Serialize favorite changes and list reads in input order. A refresh
+    /// immediately after a click must see the saved value.
+    project_list_job: Option<tokio::sync::oneshot::Receiver<()>>,
     /// Completion of the most recently queued preference write.
     preference_write: Option<tokio::sync::oneshot::Receiver<()>>,
     /// The theme state (ticket #010): the mode from the persisted config,
@@ -399,6 +402,7 @@ impl ProjectsView {
             state: ProjectListState::NotLoaded,
             incoming: Default::default(),
             preference_write: None,
+            project_list_job: None,
             appearance_sub: None,
             search_query: String::new(),
             now_ms: SystemTime::now()
@@ -1063,6 +1067,22 @@ impl ProjectsView {
         }
     }
 
+    fn queue_project_list_job<T: Send + 'static>(
+        &mut self,
+        job: impl Future<Output = T> + Send + 'static,
+    ) -> tokio::task::JoinHandle<T> {
+        let (done, wait) = tokio::sync::oneshot::channel();
+        let previous = self.project_list_job.replace(wait);
+        self.env.tokio.spawn(async move {
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            let result = job.await;
+            let _ = done.send(());
+            result
+        })
+    }
+
     /// Starts a refresh: reads the project list through the core operations
     /// on the tokio runtime and installs the result into the view.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -1079,21 +1099,11 @@ impl ProjectsView {
 
         let env = self.env.clone();
         let listener = self.listener.clone();
+        let task = self.queue_project_list_job(async move {
+            get_projects(&env.settings, &env.io, listener).await
+        });
         cx.spawn(async move |view, cx| {
-            // The core operations do database/filesystem I/O; run them on the
-            // tokio runtime and hand the result back to the main thread.
-            let AppEnv {
-                io,
-                settings,
-                tokio,
-                ..
-            } = env;
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            tokio.spawn(async move {
-                let result = get_projects(&settings, &io, listener).await;
-                let _ = tx.send(result);
-            });
-            let state = match rx.await {
+            let state = match task.await {
                 Ok(Ok(projects)) => {
                     let count = projects.projects().len();
                     log::info!("project list loaded: {count} projects");
@@ -1735,8 +1745,7 @@ impl ProjectsView {
     /// mutation's `onError`).
     fn start_create_project(&mut self, cx: &mut Context<Self>) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The flow owns its template store: `create_project` re-reads
             // it through the information's `templates_version`, so the
             // fetch and the creation must share one store (the old GUI's
@@ -1836,7 +1845,7 @@ impl ProjectsView {
     /// current default path — the gpui picker has no seed.
     pub(crate) fn create_pick_location(&mut self, cx: &mut Context<Self>) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The old command's three picker outcomes; a picker failure
             // (logged without a toast — ticket #042) and an empty
             // single-selection both return before the settings chain (the
@@ -1855,7 +1864,7 @@ impl ProjectsView {
             let Some(pick) = Self::create_pick_stage(outcome) else {
                 return;
             };
-            let _entered = env.tokio.enter();
+
             // The old command's settings chain: `load_mut`, then
             // `maybe_save` in every branch (the save-on-cancel asymmetry
             // is intentional); a failure throws to the mutation's
@@ -1970,8 +1979,7 @@ impl ProjectsView {
         }
         let env = self.env.clone();
         cx.notify();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = create_project(
                 &env.packages,
                 &env.settings,
@@ -2034,7 +2042,7 @@ impl ProjectsView {
     /// old `onSettled`).
     pub(crate) fn add_existing_project(&mut self, cx: &mut Context<Self>) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The old command maps a cancelled pick to `NoFolderSelected`
             // (a no-op) and a non-UTF-8 pick to `InvalidSelection`; a
             // picker failure is logged at the pick stage (ticket #042).
@@ -2054,7 +2062,6 @@ impl ProjectsView {
             // The core add runs only for the picked paths.
             let core_outcome = match &picked {
                 AddPick::Paths(dirs) => {
-                    let _entered = env.tokio.enter();
                     Some(add_projects_from_paths(&env.settings, &env.io, dirs.clone()).await)
                 }
                 _ => None,
@@ -2234,8 +2241,7 @@ impl ProjectsView {
     ) {
         let env = self.env.clone();
         let path = project_path.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let custom = get_custom_unity_args(&env.io, path.clone()).await;
             let defaults = get_default_unity_arguments(&env.config);
             let Some(strong) = view.upgrade() else {
@@ -2277,8 +2283,7 @@ impl ProjectsView {
         self.dialog = None;
         self.launch_options_fhs.clear();
         cx.notify();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             if let Err(err) = set_custom_unity_args(&env.io, project_path, value).await {
                 log::error!("failed to save the project's launch arguments: {err:?}");
             } else {
@@ -2325,8 +2330,7 @@ impl ProjectsView {
         let project_path = state.project_path.clone();
         let env = self.env.clone();
         cx.notify();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result =
                 remove_project(&env.settings, &env.io, &project_path, remove_directory).await;
             let Some(strong) = view.upgrade() else {
@@ -2401,8 +2405,7 @@ impl ProjectsView {
             clear || new_name.is_empty() || new_name == dialogs::name_from_path(&project_path);
         let env = self.env.clone();
         let manage_path = project_path.clone();
-        cx.spawn(async move |_view, _cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |_view, _cx| {
             let result = if clear {
                 clear_display_name(&env.io, project_path.clone()).await
             } else {
@@ -2486,8 +2489,7 @@ impl ProjectsView {
         })
         .detach();
 
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = copy_project(
                 &env.settings,
                 &env.io,
@@ -2684,8 +2686,7 @@ impl ProjectsView {
         };
         let env = self.env.clone();
         let flow_path = project_path.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The old `Promise.all([environmentUnityVersions,
             // projectGetUnityPath])` — sequential here; both are local
             // reads.
@@ -2759,8 +2760,7 @@ impl ProjectsView {
         }
 
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             if !env
                 .unity_hub_update
                 .is_loading_from_unity_hub_in_progress()
@@ -3012,8 +3012,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let missing = unity::check_dependencies(
                 &env,
                 &unity_path,
@@ -3051,8 +3050,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let outcome = unity::open_unity_core(&env, &project_path, &unity_path).await;
             let Some(strong) = view.upgrade() else {
                 return;
@@ -3137,8 +3135,7 @@ impl ProjectsView {
         let unity_version = state.unity_version.clone();
         let batch_mode = state.origin.batch_mode();
         let env = self.env.clone();
-        state.rechecking = Some(cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        state.rechecking = Some(spawn_foreground(&self.env, cx, async move |view, cx| {
             let missing =
                 unity::check_dependencies(&env, &unity_path, unity_version.as_deref(), batch_mode)
                     .await;
@@ -3205,9 +3202,8 @@ impl ProjectsView {
         if state.busy() || !matches!(state.missing, MissingUnityDependency::Rosetta) {
             return;
         }
-        let env = self.env.clone();
-        state.installing_rosetta = Some(cx.spawn(async move |view, cx| {
-            let result = install_rosetta(&env).await;
+        state.installing_rosetta = Some(spawn_foreground(&self.env, cx, async move |view, cx| {
+            let result = install_rosetta().await;
             let _ = view.update(cx, |view, cx| {
                 let Some(ProjectDialog::UnityDependency(state)) = view.dialog.as_mut() else {
                     return;
@@ -3232,9 +3228,7 @@ impl ProjectsView {
         };
         state.saving_package = Some(index);
         let is_deb = matches!(state.solution_at(index), Some(Libxml2Solution::DebPackage));
-        let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = if is_deb {
                 save_libxml2_deb_package().await
             } else {
@@ -3292,8 +3286,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             let result = set_libxml2_missing_action(&env, action).await;
             let Some(strong) = view.upgrade() else {
                 return;
@@ -3465,8 +3458,7 @@ impl ProjectsView {
         let expected_version = state.expected_version.clone();
         cx.notify();
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             // The old `useRecheckUnity`'s first step:
             // `environmentUpdateUnityPathsFromUnityHub` — its outcome is
             // ignored, but a rejection surfaces via `toastThrownError`.
@@ -3747,27 +3739,17 @@ impl ProjectsView {
         log::info!("project favorite toggled: {project_path} -> {next}");
         cx.notify();
 
-        let env = self.env.clone();
+        let io = self.env.io.clone();
         let path = project_path.to_string();
+        let task = self
+            .queue_project_list_job(async move { set_favorite_project(&io, &path, next).await });
         cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
-            match set_favorite_project(&env.io, &path, next).await {
-                Ok(()) => log::info!("project favorite persisted: {path}"),
-                Err(err) => {
-                    log::error!("failed to persist the favorite of {path}: {err:?}");
-                    // Revert the optimistic flip so the star matches the
-                    // persisted state.
-                    if let Some(view) = view.upgrade() {
-                        cx.update(|app| {
-                            view.update(app, |view, cx| {
-                                if let ProjectListState::Loaded(projects) = &mut view.state {
-                                    projects.set_favorite(&path, !next);
-                                }
-                                cx.notify();
-                            });
-                        });
-                    }
-                }
+            let result = task.await;
+            if !matches!(result, Ok(Ok(()))) {
+                log::error!("failed to persist favorite: {result:?}");
+                // Re-read after all queued writes. Reverting a single flip
+                // could undo a later click on the same project.
+                let _ = view.update(cx, |view, cx| view.refresh(cx));
             }
         })
         .detach();
@@ -3889,8 +3871,7 @@ impl ProjectsView {
 
         log::info!("mismatch dialog: applying the keep set");
         let env = self.env.clone();
-        cx.spawn(async move |view, cx| {
-            let _entered = env.tokio.enter();
+        spawn_foreground(&self.env, cx, async move |view, cx| {
             match fix_project_list_mismatch(
                 &env.settings,
                 &env.io,
@@ -5573,6 +5554,59 @@ mod tests {
             "unity",
             "the arrow button flips the direction"
         );
+    }
+
+    #[gpui::test]
+    async fn overlapping_favorite_changes(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (env, dir, runtime) = test_env();
+        let real = create_test_project(dir.path(), "Real");
+        let other = create_test_project(dir.path(), "Other");
+        runtime.block_on(async {
+            add_projects_from_paths(
+                &env.settings,
+                &env.io,
+                vec![
+                    real.to_string_lossy().into_owned(),
+                    other.to_string_lossy().into_owned(),
+                ],
+            )
+            .await
+            .unwrap();
+        });
+
+        let view = cx.new(|_| ProjectsView::new(env.clone()));
+        let projects = runtime
+            .block_on(get_projects(
+                &env.settings,
+                &env.io,
+                Arc::new(LoggingProjectListListener),
+            ))
+            .unwrap();
+        view.update(cx, |view, _| {
+            view.seed_for_capture(projects, capture_seed())
+        });
+
+        let held = runtime
+            .block_on(vrc_get_vpm::environment::VccDatabaseConnection::connect(
+                &env.io,
+            ))
+            .unwrap();
+        view.update(cx, |view, cx| {
+            view.toggle_favorite(&real.to_string_lossy(), cx)
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            view.toggle_favorite(&other.to_string_lossy(), cx)
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| view.refresh(cx));
+        drop(held);
+        drive_until(cx, "reload after both favorites", |cx| {
+            view.read_with(cx, |view, _| !view.refreshing)
+        });
+        assert!(view.read_with(cx, |view, _| favorite_of(view, &real.to_string_lossy())));
+        assert!(view.read_with(cx, |view, _| favorite_of(view, &other.to_string_lossy())));
     }
 
     /// The favorite star flips optimistically; the core call persists it,
