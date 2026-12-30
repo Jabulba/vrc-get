@@ -76,10 +76,11 @@ gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 gpui_platform = { version = "=0.3.0" }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
-    # CreateFileW/CreateNamedPipeW take *const SECURITY_ATTRIBUTES (null here).
+    "Win32_NetworkManagement_IpHelper",
+    # CreateNamedPipeW takes *const SECURITY_ATTRIBUTES (null here).
     "Win32_Security",
     "Win32_Storage_FileSystem",
-    # ReadFile/WriteFile/ConnectNamedPipe signatures reference OVERLAPPED.
+    # ConnectNamedPipe references OVERLAPPED.
     "Win32_System_IO",
     "Win32_System_Pipes",
 ] }

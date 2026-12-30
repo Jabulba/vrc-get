@@ -431,31 +431,33 @@ pub(crate) fn open_download_url(url: &str) -> Result<(), RustError> {
     alcom_core::os::open_that(url).map_err(RustError::from)
 }
 
-/// The old `util_is_bad_hostname` (`util.rs`): on Windows, whether the
-/// network host name contains a non-ASCII character; elsewhere always
-/// false. (The Tauri app's copy, verbatim.)
+/// Warn about non-ASCII characters in the Windows network host name.
 #[cfg(target_os = "windows")]
 fn is_bad_hostname() -> bool {
-    unsafe {
-        use windows::Win32::NetworkManagement::IpHelper::{FIXED_INFO_W2KSP1, GetNetworkParams};
-        let mut len = 0;
-        // ignore error since expecting ERROR_BUFFER_OVERFLOW
-        GetNetworkParams(None, &mut len).ok().ok();
-        let memory = vec![0u8; len as usize];
-        let ptr = memory.as_ptr() as *mut FIXED_INFO_W2KSP1;
-        match GetNetworkParams(Some(ptr), &mut len) {
-            Ok(_) => {}
-            Err(err) => {
-                log::error!("GetNetworkParams failed: {err}");
-                return false;
-            }
-        }
-        let info = &*ptr;
-        info.HostName
-            .iter()
-            .take_while(|&&c| c != 0)
-            .any(|&c| c < 0)
+    use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+    use windows::Win32::NetworkManagement::IpHelper::{FIXED_INFO_W2KSP1, GetNetworkParams};
+
+    let mut len = 0;
+    // SAFETY: a null output buffer requests the required byte count.
+    let status = unsafe { GetNetworkParams(None, &mut len) };
+    let size = size_of::<FIXED_INFO_W2KSP1>();
+    if status != ERROR_BUFFER_OVERFLOW || (len as usize) < size {
+        log::warn!("GetNetworkParams size query failed: {status:?}");
+        return false;
     }
+    // The fixed header may be followed by a variable-length DNS server list.
+    let mut memory = vec![FIXED_INFO_W2KSP1::default(); (len as usize).div_ceil(size)];
+    // SAFETY: the buffer is writable, suitably aligned and at least len bytes.
+    let status = unsafe { GetNetworkParams(Some(memory.as_mut_ptr()), &mut len) };
+    if status != ERROR_SUCCESS {
+        log::warn!("GetNetworkParams failed: {status:?}");
+        return false;
+    }
+    let info = &memory[0];
+    info.HostName
+        .iter()
+        .take_while(|&&c| c != 0)
+        .any(|&c| c < 0)
 }
 
 /// Every platform but Windows reports a fine hostname (the old

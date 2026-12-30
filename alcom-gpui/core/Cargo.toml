@@ -71,7 +71,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", features = ["fs", "mount"] }
 
-[target.'cfg(any(windows, macos))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 open = "5"
 
 [dev-dependencies]

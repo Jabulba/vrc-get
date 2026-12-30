@@ -27,7 +27,7 @@ const X86_64_ONLY_REQUIRED_BINARIES: &[&str] =
 const CPU_TYPE_X86_64: i32 = 0x0100_0007;
 const CPU_TYPE_ARM64: i32 = 0x0100_000c;
 
-pub async fn install(os: &super::UnityDependencyOs) -> io::Result<()> {
+pub async fn install(os: &dyn super::UnityDependencyOs) -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let helper = exe
         .parent()

@@ -53,10 +53,10 @@ impl crate::unity_dependency::UnityDependencyOs for UnityDependencyOs {
     }
 
     #[cfg(target_os = "macos")]
-    fn launch_app_bundle(
+    fn launch_app_bundle<'a>(
         &self,
-        bundle: &std::path::Path,
-    ) -> futures::future::BoxFuture<'_, std::io::Result<()>> {
+        bundle: &'a std::path::Path,
+    ) -> futures::future::BoxFuture<'a, std::io::Result<()>> {
         Box::pin(launch_app_bundle(bundle))
     }
 }

@@ -32,7 +32,7 @@ pub trait UnityDependencyOs: Send + Sync {
     /// Launches a macOS `.app` bundle, e.g. to trigger the Rosetta installation.
     ///
     /// Only called on macOS; the default implementation always fails.
-    fn launch_app_bundle(&self, bundle: &Path) -> BoxFuture<'_, io::Result<()>> {
+    fn launch_app_bundle<'a>(&self, bundle: &'a Path) -> BoxFuture<'a, io::Result<()>> {
         let _ = bundle;
         Box::pin(std::future::ready(Err(io::Error::other(
             "launching app bundles is only supported on macOS",

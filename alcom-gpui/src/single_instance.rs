@@ -48,7 +48,7 @@ pub fn claim(argv: &[String]) -> Result<Instance> {
     return claim_at(&default_socket_path(), argv);
 
     #[cfg(windows)]
-    return pipe_claim(argv);
+    return pipe_claim(&pipe_name(), argv);
 
     #[cfg(not(any(unix, windows)))]
     {
@@ -132,10 +132,9 @@ fn is_dead_endpoint(err: &std::io::Error) -> bool {
 }
 
 /// Sends `argv` as a newline-terminated JSON array.
-#[cfg(unix)]
-fn forward(mut stream: std::os::unix::net::UnixStream, argv: &[String]) -> Result<()> {
+#[cfg(any(unix, windows))]
+fn forward(mut stream: impl std::io::Write, argv: &[String]) -> Result<()> {
     use anyhow::Context as _;
-    use std::io::Write as _;
 
     let mut payload = serde_json::to_vec(argv).context("serializing forwarded argv")?;
     payload.push(b'\n');
@@ -146,12 +145,27 @@ fn forward(mut stream: std::os::unix::net::UnixStream, argv: &[String]) -> Resul
     Ok(())
 }
 
+#[cfg(any(unix, windows))]
+fn receive(stream: impl std::io::Read, tx: &tokio::sync::mpsc::UnboundedSender<Vec<String>>) {
+    use std::io::{BufRead, BufReader};
+    let mut line = Vec::new();
+    match BufReader::new(stream).read_until(b'\n', &mut line) {
+        Ok(0) => {}
+        Ok(_) => match serde_json::from_slice(&line) {
+            Ok(args) => {
+                let _ = tx.send(args);
+            }
+            Err(err) => log::warn!("dev instance: ignoring malformed argv: {err}"),
+        },
+        Err(err) => log::warn!("dev instance: reading forwarded argv failed: {err}"),
+    }
+}
+
 #[cfg(unix)]
 fn spawn_accept_thread(
     listener: std::os::unix::net::UnixListener,
 ) -> Result<UnboundedReceiver<Vec<String>>> {
     use anyhow::Context as _;
-    use std::io::{BufRead, BufReader};
 
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     std::thread::Builder::new()
@@ -162,19 +176,9 @@ fn spawn_accept_thread(
                     log::warn!("dev instance: accepting a connection failed; continuing");
                     continue;
                 };
-                let mut reader = BufReader::new(stream);
-                let mut line = Vec::new();
-                match reader.read_until(b'\n', &mut line) {
-                    Ok(0) => {}
-                    Ok(_) => match serde_json::from_slice::<Vec<String>>(&line) {
-                        Ok(args) => {
-                            if tx.send(args).is_err() {
-                                break; // the app is shutting down
-                            }
-                        }
-                        Err(err) => log::warn!("dev instance: ignoring malformed argv: {err}"),
-                    },
-                    Err(err) => log::warn!("dev instance: reading forwarded argv failed: {err}"),
+                receive(stream, &tx);
+                if tx.is_closed() {
+                    break;
                 }
             }
         })
@@ -198,171 +202,82 @@ fn pipe_name() -> String {
 }
 
 #[cfg(windows)]
-fn pipe_claim(argv: &[String]) -> Result<Instance> {
-    use windows::Win32::Foundation::{
-        CloseHandle, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    };
-    use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
-    };
+fn pipe_claim(name: &str, argv: &[String]) -> Result<Instance> {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY};
 
-    // ERROR_FILE_NOT_FOUND: no server exists. ERROR_PIPE_BUSY: a server
-    // exists but is momentarily busy; retry briefly before giving up.
-    const ERROR_FILE_NOT_FOUND: u32 = 2;
-    const ERROR_PIPE_BUSY: u32 = 231;
-
-    let name = pipe_name();
-    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-
-    let mut client: Option<HANDLE> = None;
-    let mut last_err: Option<u32> = None;
-    for attempt in 0..3 {
-        // safety: name_wide outlives the call; a returned handle is owned here.
-        let handle = unsafe {
-            CreateFileW(
-                name_wide.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                0,
-                std::ptr::null_mut(),
-            )
-        };
-        if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
-            client = Some(handle);
-            break;
+    let mut retries = 2;
+    loop {
+        match std::fs::OpenOptions::new().write(true).open(name) {
+            Ok(client) => {
+                forward(client, argv)?;
+                return Ok(Instance::Forwarded);
+            }
+            Err(err) if err.raw_os_error() == Some(ERROR_FILE_NOT_FOUND.0 as i32) => {
+                return spawn_pipe_server(name).map(Instance::Primary);
+            }
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) && retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(err) => return Err(err.into()),
         }
-        let code = unsafe { GetLastError() };
-        if code == ERROR_FILE_NOT_FOUND {
-            break; // become the server
-        }
-        if code == ERROR_PIPE_BUSY && attempt < 2 {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            continue;
-        }
-        last_err = Some(code);
-        break;
     }
-
-    if let Some(handle) = client {
-        let mut payload = serde_json::to_vec(argv)?;
-        payload.push(b'\n');
-        let mut written = 0u32;
-        // safety: payload lives across the call; the handle is owned by this call.
-        let ok = unsafe {
-            WriteFile(
-                handle,
-                payload.as_ptr(),
-                payload.len() as u32,
-                &mut written,
-                std::ptr::null_mut(),
-            )
-        };
-        unsafe { CloseHandle(handle) };
-        anyhow::ensure!(ok != 0, "writing argv to the running dev instance failed");
-        return Ok(Instance::Forwarded);
-    }
-
-    if let Some(code) = last_err {
-        return Err(anyhow::anyhow!(
-            "connecting to the dev-instance pipe failed (Win32 error {code})"
-        ));
-    }
-
-    Ok(Instance::Primary(spawn_pipe_server(&name)?))
 }
 
 #[cfg(windows)]
 fn spawn_pipe_server(name: &str) -> Result<UnboundedReceiver<Vec<String>>> {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let name = name.to_string();
-    std::thread::Builder::new()
-        .name("alcom-gpui-dev-instance".to_string())
-        .spawn(move || pipe_accept_loop(&name, tx))
-        .map_err(Into::into)?;
-    Ok(rx)
-}
-
-#[cfg(windows)]
-fn pipe_accept_loop(name: &str, tx: tokio::sync::mpsc::UnboundedSender<Vec<String>>) {
-    use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, ReadFile};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE};
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_TYPE_BYTE, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
+        PIPE_TYPE_BYTE, PIPE_WAIT,
     };
+    use windows::core::HSTRING;
 
-    // ERROR_PIPE_CONNECTED: the client connected before we called
-    // ConnectNamedPipe; that is a success, not an error.
-    const ERROR_PIPE_CONNECTED: u32 = 535;
-
-    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    loop {
-        // safety: this thread exclusively owns the pipe handles below.
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                name_wide.as_ptr(),
-                PIPE_ACCESS_DUPLEX,
-                PIPE_TYPE_BYTE | PIPE_WAIT,
-                1,
-                0,
-                0,
-                0,
-                std::ptr::null(),
-            )
-        };
-        if pipe.is_null() || pipe == INVALID_HANDLE_VALUE {
-            log::error!("dev instance: creating the named pipe failed; single-instance is off");
-            return;
+    // Claim the name synchronously. Other launches can connect as soon as
+    // this returns, including while the receiver thread is starting.
+    let name = HSTRING::from(name);
+    // SAFETY: name lives through the call. Transfer the owned handle to
+    // File only on success so every exit path closes the pipe exactly once.
+    let pipe = unsafe {
+        let handle = CreateNamedPipeW(
+            &name,
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            0,
+            0,
+            None,
+        );
+        if handle.is_invalid() {
+            return Err(std::io::Error::last_os_error().into());
         }
-
-        let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) };
-        if connected == 0 {
-            let err = unsafe { windows::Win32::Foundation::GetLastError() };
-            if err != ERROR_PIPE_CONNECTED {
-                log::warn!("dev instance: waiting for a pipe client failed (Win32 error {err})");
-                unsafe { CloseHandle(pipe) };
-                continue;
-            }
-        }
-
-        let mut buf = Vec::new();
-        loop {
-            let mut chunk = [0u8; 4096];
-            let mut read = 0u32;
-            // safety: chunk/read are stack-local; the pipe handle is owned here.
-            let ok = unsafe {
-                ReadFile(
-                    pipe,
-                    chunk.as_mut_ptr(),
-                    chunk.len() as u32,
-                    &mut read,
-                    std::ptr::null_mut(),
-                )
-            };
-            if ok == 0 || read == 0 {
-                break;
-            }
-            buf.extend_from_slice(&chunk[..read as usize]);
-            if buf.contains(&b'\n') {
-                break;
-            }
-        }
-
-        match serde_json::from_slice::<Vec<String>>(&buf) {
-            Ok(args) => {
-                if tx.send(args).is_err() {
-                    unsafe { DisconnectNamedPipe(pipe) };
-                    unsafe { CloseHandle(pipe) };
-                    break; // the app is shutting down
+        std::fs::File::from_raw_handle(handle.0)
+    };
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::Builder::new()
+        .name("alcom-gpui-dev-instance".into())
+        .spawn(move || {
+            let handle = HANDLE(pipe.as_raw_handle());
+            while !tx.is_closed() {
+                // SAFETY: the thread owns the synchronous pipe for the loop.
+                // A client may have connected before ConnectNamedPipe.
+                if let Err(err) = unsafe { ConnectNamedPipe(handle, None) }
+                    && err.code() != ERROR_PIPE_CONNECTED.to_hresult()
+                {
+                    log::warn!("dev instance: connecting the named pipe failed: {err}");
+                    let _ = unsafe { DisconnectNamedPipe(handle) };
+                    continue;
                 }
+                receive(&pipe, &tx);
+                // SAFETY: the reader has finished. Reuse this server for the
+                // next launch without releasing the name between clients.
+                let _ = unsafe { DisconnectNamedPipe(handle) };
             }
-            Err(err) => log::warn!("dev instance: ignoring malformed argv: {err}"),
-        }
-
-        unsafe { DisconnectNamedPipe(pipe) };
-        unsafe { CloseHandle(pipe) };
-    }
+        })?;
+    Ok(rx)
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +292,36 @@ mod tests {
     /// endpoint must share nothing with it — that is the acceptance criterion
     /// "cannot steal focus or argv from the shipping app".
     const SHIPPING_APP_ID: &str = "com.anatawa12.vrc-get-gui";
+
+    #[cfg(windows)]
+    #[test]
+    fn subsequent_launches_forward_to_the_same_pipe() {
+        let name = format!("{PIPE_NAME_PREFIX}test-{}", std::process::id());
+        assert!(!name.contains(SHIPPING_APP_ID));
+        let Instance::Primary(mut rx) = pipe_claim(&name, &[]).unwrap() else {
+            panic!("the test pipe was already in use");
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        for path in [
+            "C:\\My Projects\\新しい.txt",
+            "vcc://vpm/addRepo?url=https://example.com",
+        ] {
+            let args = vec![path.to_owned()];
+            assert!(matches!(
+                pipe_claim(&name, &args).unwrap(),
+                Instance::Forwarded
+            ));
+            let received = runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                    .await
+                    .unwrap()
+            });
+            assert_eq!(received, Some(args));
+        }
+    }
 
     #[cfg(unix)]
     #[test]
