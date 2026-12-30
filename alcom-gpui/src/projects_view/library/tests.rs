@@ -17,7 +17,7 @@ fn library_view(env: AppEnv) -> ProjectsView {
 fn filters_and_selection_use_identity_not_display_name() {
     let (env, _dir, _runtime) = test_env();
     let mut view = library_view(env);
-    assert!(view.native_library_open());
+    assert!(view.library_open());
     let selected = "/home/tester/Projects/AvatarWorld";
     view.library.select(selected.into());
     let current = |view: &ProjectsView| {

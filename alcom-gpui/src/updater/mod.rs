@@ -7,19 +7,17 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The application updater shares a versioned install slot and the core's
-//! verified download path between the workspace and the classic parity view.
+//! The application updater uses a versioned install slot and the core's verified download path.
 //!
 //! The native window owns foreground checks, dismissal, progress, errors and
 //! restart confirmation. It stages a result only while the check is active.
 //! Transport errors can retry the same version. Other failures require a
 //! fresh confirmation. Background checks are silent and leave the slot alone.
 //!
-//! The public service commands and classic view retain the shipping GUI's
+//! The public commands retain the shipping GUI's
 //! status, release note, progress and error mapping for parity callers.
 
 pub mod service;
-pub mod view;
 
 use alcom_core::updater::UpdaterStatus;
 use indexmap::IndexMap;
@@ -191,7 +189,7 @@ pub struct DownloadProgressState {
     pub downloaded: usize,
     /// The denominator the progress bar shows (`value / max`).
     pub total: u64,
-    /// The classic bar caps unknown-length transfers at a platform estimate.
+    /// The compatibility progress value caps unknown-length transfers at a platform estimate.
     /// Keep the actual count for the native indeterminate bar and byte label.
     pub received_without_length: Option<usize>,
 }

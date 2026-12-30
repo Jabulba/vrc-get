@@ -47,7 +47,6 @@ pub(super) enum Panel {
 
 #[derive(Default)]
 pub(super) struct Library {
-    pub(super) classic: bool,
     editor_missing: bool,
     pub(super) editor_dialog: Option<editors::EditorDialog>,
     prefs: ProjectLibrary,
@@ -141,16 +140,12 @@ impl ProjectsView {
         projects
     }
 
-    fn library_open(&self) -> bool {
+    pub(super) fn library_open(&self) -> bool {
         self.manage.is_none()
             && self.setup.is_none()
             && self.settings.is_none()
             && self.packages.is_none()
             && self.logs.is_none()
-    }
-
-    pub(super) fn native_library_open(&self) -> bool {
-        !self.library.classic && self.library_open()
     }
 
     fn open_collection(&mut self, favorites: bool, cx: &mut Context<Self>) {
@@ -164,31 +159,25 @@ impl ProjectsView {
     }
 
     pub(super) fn native_templates_open(&self) -> bool {
-        !self.library.classic
-            && self
-                .packages
-                .as_ref()
-                .is_some_and(|s| s.tab() == PackagesTab::Templates)
+        self.packages
+            .as_ref()
+            .is_some_and(|s| s.tab() == PackagesTab::Templates)
     }
 
     pub(super) fn native_resource_open(&self) -> bool {
-        !self.library.classic && self.packages.is_some()
+        self.packages.is_some()
     }
 
     pub(super) fn native_users_open(&self) -> bool {
-        !self.library.classic
-            && self
-                .packages
-                .as_ref()
-                .is_some_and(|s| s.tab() == PackagesTab::UserPackages)
+        self.packages
+            .as_ref()
+            .is_some_and(|s| s.tab() == PackagesTab::UserPackages)
     }
 
     pub(super) fn native_repositories_open(&self) -> bool {
-        !self.library.classic
-            && self
-                .packages
-                .as_ref()
-                .is_some_and(|screen| screen.tab() == PackagesTab::Repositories)
+        self.packages
+            .as_ref()
+            .is_some_and(|screen| screen.tab() == PackagesTab::Repositories)
     }
 
     fn open_resource(&mut self, tab: PackagesTab, cx: &mut Context<Self>) {
@@ -443,7 +432,7 @@ impl ProjectsView {
         };
         let weak = cx.entity().downgrade();
         let mut items = Vec::new();
-        for (key, label) in grid::GRID_SORT_OPTIONS {
+        for (key, label) in listing::SORT_OPTIONS {
             items.push(
                 MenuItem::new(self.tr(label))
                     .checked(self.sorting.key() == key)
@@ -458,7 +447,7 @@ impl ProjectsView {
             } else {
                 "Sort descending"
             })
-            .on_select(on_view_action(&weak, Self::toggle_grid_order)),
+            .on_select(on_view_action(&weak, Self::reverse_sort_order)),
         );
         self.library
             .menu_focus

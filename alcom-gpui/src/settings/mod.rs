@@ -7,36 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The settings screen and the third-party licenses page (ticket #016).
-//!
-//! The old UI's source is `vrc-get-gui/app/_main/settings/`: `index.tsx`
-//! (the eleven cards), `licenses/index.tsx` (the licenses page) and the
-//! shared parts in `vrc-get-gui/components/common-setting-parts.tsx` and
-//! `unity-arguments-settings.tsx`. This module is the settings screen's
-//! view contract — the dialogs, the settings-specific operations and the
-//! drain's settings-only arms; the shared gui-config state machine lives
-//! in [`crate::settings_surface`] (ticket #038), which this screen
-//! implements. The render lives in [`render`] (settings page) and
-//! [`licenses`] (licenses page).
-//!
-//! Behaviour contracts — the selects' option lists, the warning predicates,
-//! the two editor dialogs' validation — are pure functions here so the
-//! contract tests pin them without a window. The persisted surface is the
-//! shared config: gui-config fields through [`alcom_core::state::GuiConfigState`]
-//! and settings-file fields through [`alcom_core::operations::settings`],
-//! exactly the paths the old UI's Tauri commands run, so a config written by
-//! one app loads identically in the other.
-//!
-//! Deliberate residuals (the ticket report carries them):
-//! - the OS file pickers behind the path rows' Select buttons have no gpui
-//!   0.3 equivalent (the old UI uses the tauri dialog plugin), so those
-//!   buttons render but cannot open a native dialog yet;
-//! - compact mode persists and round-trips, but its visual `compact:`
-//!   overrides (57 sites across the old UI's widgets) are not ported to the
-//!   token system yet.
+//! Settings state, editor dialogs, validation and persistence.
 
 pub mod licenses;
-pub mod render;
 
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::error::RustError;

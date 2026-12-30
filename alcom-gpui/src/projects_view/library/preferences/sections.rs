@@ -573,7 +573,7 @@ impl Page {
         d: &SettingsData,
         cx: &mut Context<ProjectsView>,
     ) -> [Row; 2] {
-        let formats = crate::settings_surface::render::BACKUP_FORMATS;
+        let formats = crate::settings_surface::BACKUP_FORMATS;
         let format = self.select(
             "Archive format",
             Choice::backup(d),

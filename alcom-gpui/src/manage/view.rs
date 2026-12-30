@@ -338,18 +338,12 @@ pub struct ManageScreen {
     /// yet, `Some(None)` = fetched with no saved path,
     /// `Some(Some(path))` = a saved path (the forget entry shows).
     pub project_unity_path: Option<Option<String>>,
-    /// The open package-filters menu: the trigger's bounds.
-    pub filter_menu_below: Option<Bounds<Pixels>>,
     /// The open row context menu: package id + the ellipsis trigger's
     /// bounds.
     pub row_menu: Option<(String, Bounds<Pixels>)>,
     /// The open row version selector: package id + the version trigger's
     /// bounds.
     pub version_menu_below: Option<(String, Bounds<Pixels>)>,
-    /// The open upgrade-all split menu: the chevron trigger's bounds.
-    pub upgrade_all_menu_below: Option<Bounds<Pixels>>,
-    /// The open reinstall-all menu: the ellipsis trigger's bounds.
-    pub reinstall_menu_below: Option<Bounds<Pixels>>,
     /// The running operation, if any.
     pub op: Option<OpState>,
     /// The running Unity-version migration, if any (ticket #015): the port
@@ -363,7 +357,6 @@ pub struct ManageScreen {
     pub confirm: Option<ConfirmChanges>,
     /// The open missing-dependencies dialog.
     pub missing_dependencies: Option<Vec<(String, String)>>,
-    /// The open show-prerelease confirmation.
     pub prerelease_confirm: bool,
     /// The package-cache refetch in progress (the old background loading).
     pub background_loading: bool,
@@ -379,14 +372,10 @@ pub struct ManageScreen {
     pub packages_listener: Option<Arc<ManagePackagesListener>>,
     // Focus handles and menu handles, grown on demand.
     pub search_fh: Option<gpui::FocusHandle>,
-    pub menu_handles: Vec<gpui::FocusHandle>,
     pub version_handles: Vec<gpui::FocusHandle>,
     pub unity_handles: Vec<gpui::FocusHandle>,
-    pub filter_handles: Vec<gpui::FocusHandle>,
     pub project_handles: Vec<gpui::FocusHandle>,
     pub row_menu_handles: Vec<gpui::FocusHandle>,
-    pub upgrade_all_handles: Vec<gpui::FocusHandle>,
-    pub reinstall_handles: Vec<gpui::FocusHandle>,
 }
 
 impl ManageScreen {
@@ -406,11 +395,8 @@ impl ManageScreen {
             unity_menu_below: None,
             project_menu_below: None,
             project_unity_path: None,
-            filter_menu_below: None,
             row_menu: None,
             version_menu_below: None,
-            upgrade_all_menu_below: None,
-            reinstall_menu_below: None,
             op: None,
             migration: None,
             pending_effects: Vec::new(),
@@ -424,14 +410,10 @@ impl ManageScreen {
             workspace: Default::default(),
             session: Arc::new(()),
             search_fh: None,
-            menu_handles: Vec::new(),
             version_handles: Vec::new(),
             unity_handles: Vec::new(),
-            filter_handles: Vec::new(),
             project_handles: Vec::new(),
             row_menu_handles: Vec::new(),
-            upgrade_all_handles: Vec::new(),
-            reinstall_handles: Vec::new(),
         }
     }
 
@@ -2866,22 +2848,24 @@ mod tests {
     /// show the raw markup. Every other locale is the plain translation.
     #[test]
     fn project_menu_label_renders_the_ja_break() {
-        use crate::manage::render::project_menu_label;
+        use crate::projects::row_actions::project_action;
 
         let locales = LocaleSet::embedded().unwrap();
-        let ja = project_menu_label(
+        let ja = project_action(
             &locales,
             Language::Ja,
             "projects:menuitem:forget unity path",
-        );
+        )
+        .label;
         assert!(ja.contains('\n'), "the ja break must render: {ja:?}");
         assert!(!ja.contains("<br"), "raw markup leaked: {ja:?}");
-        let en = project_menu_label(
+        let en = project_action(
             &locales,
             Language::En,
             "projects:menuitem:forget unity path",
-        );
-        assert_eq!(en, "Forget Unity for this Project");
+        )
+        .label;
+        assert_eq!(en, "Forget Unity path");
     }
 
     /// The BackingUp drain: queued archive-progress events land on the

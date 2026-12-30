@@ -94,7 +94,7 @@ impl ProjectsView {
                 }
                 .into()
             } else {
-                self.tr(grid::GRID_SORT_OPTIONS
+                self.tr(listing::SORT_OPTIONS
                     .iter()
                     .find(|(k, _)| *k == key)
                     .unwrap()

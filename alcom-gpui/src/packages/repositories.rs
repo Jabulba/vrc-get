@@ -118,9 +118,9 @@ pub fn reorder_refs(
     from: usize,
     to: usize,
 ) -> Vec<alcom_core::operations::packages::TauriUserRepositoryRef> {
-    use crate::widgets::reorder::array_move;
     let mut order: Vec<usize> = (0..ordered.len()).collect();
-    array_move(&mut order, from, to);
+    let moved = order.remove(from);
+    order.insert(to, moved);
     order
         .iter()
         .map(

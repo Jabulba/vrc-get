@@ -313,7 +313,6 @@ fn setup_with(env: AppEnv, data: SettingsData) -> SetupScreen {
         "system".to_string(),
         Some(SetupPage::Appearance),
         0,
-        None,
     );
     screen
 }

@@ -453,50 +453,17 @@ pub fn toggle_sorting(current: Sorting, clicked_key: SortingKey) -> Sorting {
     }
 }
 
-/// The grid select's key change keeps the current direction flag —
-/// `-projects-grid-card.tsx`.
-pub fn grid_sorting_key_change(current: Sorting, new_key: SortingKey) -> Sorting {
-    Sorting::new(new_key, current.reversed())
-}
+/// Project sorting options shared by all library layouts.
+pub(crate) const SORT_OPTIONS: [(SortingKey, &str); 5] = [
+    (SortingKey::Name, "general:name"),
+    (SortingKey::Type, "projects:type"),
+    (SortingKey::Unity, "projects:unity"),
+    (SortingKey::CreatedAt, "general:created at"),
+    (SortingKey::LastModified, "general:last modified"),
+];
 
-/// The grid's arrow button flips the direction flag —
-/// `-projects-grid-card.tsx`.
-pub fn grid_toggle_order(current: Sorting) -> Sorting {
+pub fn reverse_order(current: Sorting) -> Sorting {
     Sorting::new(current.key(), !current.reversed())
-}
-
-/// The view mode — the config's `project_view_mode` values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewMode {
-    List,
-    Grid,
-}
-
-impl ViewMode {
-    /// An unknown config value means `List`, the old UI's default.
-    pub fn from_config(value: &str) -> Self {
-        if value == "Grid" {
-            Self::Grid
-        } else {
-            Self::List
-        }
-    }
-
-    pub fn as_config(self) -> &'static str {
-        match self {
-            Self::List => "List",
-            Self::Grid => "Grid",
-        }
-    }
-
-    /// The toggle — `index.tsx`: `List` becomes `Grid`, anything else
-    /// becomes `List`.
-    pub fn toggle(self) -> Self {
-        match self {
-            Self::List => Self::Grid,
-            Self::Grid => Self::List,
-        }
-    }
 }
 
 /// The mismatch dialog's open state after a data load — `index.tsx`: the
@@ -965,38 +932,13 @@ mod tests {
             "nameReversed"
         );
 
-        // Grid: the select keeps the direction flag, the arrow button flips it.
         assert_eq!(
-            grid_sorting_key_change(Sorting::new(SortingKey::Name, true), SortingKey::Unity)
-                .as_config(),
-            "unityReversed"
-        );
-        assert_eq!(
-            grid_sorting_key_change(Sorting::new(SortingKey::Name, false), SortingKey::Unity)
-                .as_config(),
-            "unity"
-        );
-        assert_eq!(
-            grid_toggle_order(Sorting::new(SortingKey::Name, true)).as_config(),
+            reverse_order(Sorting::new(SortingKey::Name, true)).as_config(),
             "name"
         );
         assert_eq!(
-            grid_toggle_order(Sorting::new(SortingKey::Name, false)).as_config(),
+            reverse_order(Sorting::new(SortingKey::Name, false)).as_config(),
             "nameReversed"
-        );
-    }
-
-    #[test]
-    fn view_mode_toggle_flips_list_and_grid() {
-        // index.tsx: `List` becomes `Grid`, anything else becomes `List`.
-        // The typed model normalizes at the boundary — an unknown config
-        // value is `List` — so the toggle only ever sees the two modes.
-        assert_eq!(ViewMode::from_config("List").toggle(), ViewMode::Grid);
-        assert_eq!(ViewMode::from_config("Grid").toggle(), ViewMode::List);
-        assert_eq!(
-            ViewMode::from_config("nonsense"),
-            ViewMode::List,
-            "an unknown config value renders as List"
         );
     }
 

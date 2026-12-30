@@ -11,9 +11,6 @@ impl ProjectsView {
         &self,
         window: &Window,
     ) -> Option<Range<usize>> {
-        if self.library.classic {
-            return None;
-        }
         let query: &str = match self.input_target(window) {
             InputTarget::SettingsSearch => &self.library.preferences.query,
             InputTarget::LaunchOptionArg(_)
@@ -24,7 +21,7 @@ impl ProjectsView {
             | InputTarget::SettingsEnvValue(_) => &self.focused_field_text(window),
             InputTarget::LogSearch => self.logs.as_ref()?.search(),
             InputTarget::TemplateField => &self.template_input_text(),
-            InputTarget::Search if self.native_library_open() => &self.search_query,
+            InputTarget::Search if self.library_open() => &self.search_query,
             InputTarget::ManageSearch => &self.manage.as_ref()?.search,
             InputTarget::PackagesSearch if self.native_resource_open() => {
                 self.packages.as_ref()?.search()

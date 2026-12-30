@@ -10,11 +10,8 @@
 //! First-run navigation and progress. Setup owns the same live form as
 //! Settings, including ordered writes, validation and editor discovery.
 
-pub mod render;
-
 use alcom_core::config::GuiConfig;
 use alcom_core::error::RustError;
-use alcom_core::operations::settings::TauriUnityVersions;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
@@ -227,8 +224,6 @@ pub struct SetupScreen {
     pub(crate) from_settings: bool,
     nav: SetupNav,
     saving: Option<UnboundedReceiver<TaskEvent<(), ()>>>,
-    // The parity renderer accepts a separate, frozen editor inventory.
-    unity_versions: Option<TauriUnityVersions>,
     hub_collapsed_open: bool,
     pub(crate) bad_hostname: bool,
     pub(crate) not_found_unity: bool,
@@ -262,7 +257,6 @@ impl SetupScreen {
             from_settings,
             bad_hostname,
             saving: None,
-            unity_versions: None,
             hub_collapsed_open: false,
             not_found_unity: false,
             rechecking_unity: false,
@@ -287,12 +281,10 @@ impl SetupScreen {
         theme: String,
         page: Option<SetupPage>,
         flags: u32,
-        unity_versions: Option<TauriUnityVersions>,
     ) {
         self.settings.seed_for_capture(data, language, theme);
         self.nav.page = page;
         self.nav.flags = flags;
-        self.unity_versions = unity_versions;
     }
 
     pub fn nav(&self) -> &SetupNav {
@@ -437,15 +429,6 @@ pub(crate) fn open_download_url(url: &str) -> Result<(), RustError> {
         return Err(RustError::unrecoverable_str("Bad URL or bad scheme"));
     }
     alcom_core::os::open_that(url).map_err(RustError::from)
-}
-
-/// Whether the recommended 6000.0 Unity version is installed — the old
-/// `isRecommendedUnityInstalled`.
-fn recommended_6000_0_installed(versions: &TauriUnityVersions) -> bool {
-    versions.unity_paths.iter().any(|(_path, version, _hub)| {
-        compare_unity_version_string(version, &versions.recommended_6000_0_version)
-            == std::cmp::Ordering::Equal
-    })
 }
 
 /// The old `util_is_bad_hostname` (`util.rs`): on Windows, whether the

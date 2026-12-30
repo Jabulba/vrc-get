@@ -92,7 +92,7 @@ impl Library {
 
 impl ProjectsView {
     pub(in crate::projects_view) fn load_library_details(&mut self, cx: &mut Context<Self>) {
-        let path = if self.native_library_open() && self.library.prefs.view == LibraryView::Split {
+        let path = if self.library_open() && self.library.prefs.view == LibraryView::Split {
             self.library
                 .current(&self.library_projects())
                 .filter(|p| p.is_valid() && p.is_exists())

@@ -432,7 +432,10 @@ impl ManageScreen {
     }
 
     pub fn dismiss_review(&mut self, cx: &mut Context<ProjectsView>) {
-        if self.confirm.is_some() || self.workspace.review.empty {
+        if self.missing_dependencies.take().is_some() {
+            self.workspace.review_focus = None;
+            cx.notify();
+        } else if self.confirm.is_some() || self.workspace.review.empty {
             self.op = None;
             self.confirm = None;
             self.workspace.review = Review::default();

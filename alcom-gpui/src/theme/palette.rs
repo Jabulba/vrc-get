@@ -43,6 +43,7 @@ pub struct ColorPalette {
     pub card: Rgba,
     /// `--card-foreground`
     pub card_foreground: Rgba,
+    pub loading_text: Rgba,
     /// `--popover`
     pub popover: Rgba,
     /// `--popover-foreground`
@@ -219,6 +220,7 @@ impl ColorPalette {
             foreground: css_hsl(240.0, 10.0, 20.0),
             card: css_hsl(0.0, 0.0, 100.0),
             card_foreground: css_hsl(240.0, 10.0, 35.0),
+            loading_text: gpui::rgb(0x374151),
             popover: css_hsl(0.0, 0.0, 100.0),
             popover_foreground: css_hsl(240.0, 10.0, 20.0),
             primary,
@@ -279,6 +281,7 @@ impl ColorPalette {
             foreground: fg_color,
             card: bg_color,
             card_foreground: fg_color,
+            loading_text: gpui::rgb(0x374151),
             popover: bg_color,
             popover_foreground: fg_color,
             primary: fg_color,

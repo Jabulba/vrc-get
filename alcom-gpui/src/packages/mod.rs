@@ -7,30 +7,10 @@
  * file, You can obtain one at http://mozilla.org/MPL-2.0.
  */
 
-//! The packages page (ticket #017): the old UI's `/packages/*` routes in one
-//! screen with the tab selector — repositories, user-packages and templates
-//! (`vrc-get-gui/app/_main/packages/`).
-//!
-//! The module is the port of the old route's state: the per-tab queries, the
-//! repositories table's show/hide, reorder and dialog flows, the templates
-//! table's favorites and row actions, the user-packages table's add/remove,
-//! and the import/export file flows. Long-running operations (the repository
-//! download, the import download with progress) ride [`crate::background`]'s
-//! tracked tasks. Closing a download dialog aborts the pending request.
-//! Saving starts only after a separate confirmation.
-//!
-//! Deliberate residuals (the ticket report carries them):
-//! - the template editor dialog (create/edit/duplicate) is a logged seam:
-//!   the old `TemplateEditor` needs the autocomplete combobox kit, which the
-//!   ticket's scope (list, favorites, import/export) does not require;
-//! - tooltips are the carried skip from the earlier reviews;
-//! - the drag autoscroll (the old `useDragAutoScroll`) has no gpui
-//!   scroll-to-edge equivalent yet, and the drop animation rides the old
-//!   `guiAnimation` flag the fixture disables; the drag itself reorders
-//!   through [`crate::widgets::reorder::DragReorderList`].
+//! Repository, local package and template state for the native workspace.
 
 pub(crate) mod local;
-pub mod render;
+
 pub mod repositories;
 pub(crate) mod sources;
 pub mod templates;

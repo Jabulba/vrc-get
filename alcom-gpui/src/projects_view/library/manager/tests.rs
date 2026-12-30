@@ -553,3 +553,31 @@ async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppCo
         assert!(v.manage.as_ref().unwrap().migration.is_none())
     });
 }
+
+#[gpui::test]
+async fn missing_dependencies_can_be_dismissed_on_a_small_window(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        let mut m = catalog(env);
+        m.missing_dependencies = Some(
+            (0..30)
+                .map(|i| (format!("com.example.missing{i}"), "1.2.0".into()))
+                .collect(),
+        );
+        v.manage = Some(m);
+        v
+    });
+    cx.simulate_resize(size(px(370.), px(480.)));
+    cx.run_until_parked();
+    let close = cx.debug_bounds("close-missing-dependencies").unwrap();
+    assert!(close.bottom() <= px(480.));
+    cx.simulate_click(close.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| {
+        v.manage.as_ref().unwrap().missing_dependencies.is_none()
+    }));
+}

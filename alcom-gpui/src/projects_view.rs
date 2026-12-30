@@ -8,10 +8,10 @@
  */
 
 //! Project library, navigation, and project workflows. The native workspace
-//! lives in [`library`]. The original list remains available to interaction tests.
+//! lives in [`library`].
 //!
 //! The list flows through [`alcom_core::operations::projects::get_projects`];
-//! view-mode/sorting changes persist through the GUI config and favorites
+//! library layout and sorting changes persist through the GUI config and favorites
 //! through the core. The dev language switcher
 //! (Ctrl+L / Cmd+L, Shift reverses) cycles like the old UI's and persists
 //! through the GUI config.
@@ -25,7 +25,7 @@ use crate::{
     app::{AppEnv, spawn_foreground},
     background::{CancelToken, TaskEvent, spawn_task},
     cli, deep_links,
-    i18n::{Language, LocaleSet, Values},
+    i18n::{Language, Values},
     logs::LogScreen,
     manage::{
         render, standalone,
@@ -36,11 +36,9 @@ use crate::{
     projects::{
         create::{self, CreatePhase},
         dialogs::{self, ProjectDialog},
-        grid,
-        icons::{Icon, svg_bytes},
-        listing, mismatch, row_actions,
-        search_field::{self, FocusedFieldElement},
-        shell, table,
+        icons::Icon,
+        listing, row_actions,
+        search_field::FocusedFieldElement,
         unity::{self, UnityStatusInfo},
         unity_dependency::{
             DependencyStep, UnityDependencyDialogState, UnityDependencyOrigin, install_rosetta,
@@ -52,21 +50,11 @@ use crate::{
     setup::{SetupPage, SetupScreen},
     theme::{Theme, ThemeMode, ThemeState, observe_appearance},
     thrown_error::ThrownError,
-    updater::{
-        UpdateFlow, UpdaterService,
-        view::{UpdateDialogCallbacks, update_dialog_content, update_dialog_title},
-    },
+    updater::{UpdateFlow, UpdaterService},
     view_actions::{on_view_action, on_view_open_change},
     widgets::{
-        BoolAction, WindowAction,
-        button::{Button, ButtonIcon, ButtonSize, ButtonVariant, ghost_hover_bg, split_pair},
         context_menu::ContextMenu,
-        dialog::Dialog,
-        dropdown::{
-            MenuItem, anchored_menu_below, menu_callbacks, menu_panel, nav_disabled_mask,
-            trigger_keydown,
-        },
-        tinted_shadow,
+        dropdown::{MenuItem, nav_disabled_mask},
         toast::{ToastData, ToastKind, ToastStack},
     },
 };
@@ -92,15 +80,14 @@ use alcom_core::project_name::check_project_name;
 use alcom_core::state::TemplatesState;
 use alcom_core::unity_dependency::{MissingUnityDependency, libxml2::Libxml2Solution};
 use gpui::{
-    Bounds, Context, Div, ElementId, EntityInputHandler, FocusHandle, FontWeight, Hsla,
-    IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render, SharedString, Stateful,
-    Styled, Subscription, TextRun, UTF16Selection, Window, WindowAppearance, div,
-    linear_color_stop, linear_gradient, prelude::*, px, svg,
+    Bounds, Context, Div, ElementId, EntityInputHandler, FocusHandle, FontWeight, IntoElement,
+    ParentElement, PathPromptOptions, Pixels, Point, Render, SharedString, Stateful, Styled,
+    Subscription, TextRun, UTF16Selection, Window, WindowAppearance, div, linear_color_stop,
+    linear_gradient, prelude::*, px, svg,
 };
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -119,8 +106,6 @@ gpui::actions!(
 pub struct CaptureSeed {
     /// The theme mode the seed pins.
     pub theme: ThemeMode,
-    /// The view mode (`"List"`/`"Grid"`).
-    pub view_mode: String,
     /// The sorting config string.
     pub sorting: String,
     /// The frozen clock in milliseconds since the Unix epoch.
@@ -228,8 +213,6 @@ pub struct ProjectsView {
     theme_state: ThemeState,
     /// The OS-appearance observation subscription (kept alive).
     appearance_sub: Option<Subscription>,
-    /// The view mode, persisted in the GUI config.
-    view_mode: listing::ViewMode,
     /// The sorting choice, persisted in the GUI config.
     sorting: listing::Sorting,
     /// The search query filtering the visible projects.
@@ -248,24 +231,10 @@ pub struct ProjectsView {
     pub(crate) keep_projects: Vec<String>,
     /// The open row context menu: project path + anchor position.
     open_menu: Option<(String, Option<Point<Pixels>>)>,
-    /// The create-button chevron menu's open state (ticket #031 — the old
-    /// `DropdownMenu` around the `divide-x` pair).
-    create_menu_open: bool,
-    /// The grid-sorting select's menu open state — the single-open
-    /// coordinator (the old radix menus dismiss each other) keeps it and
-    /// the chevron/row menus mutually exclusive.
-    grid_sort_menu_open: bool,
-    /// One focus handle per chevron-menu item.
-    create_menu_handles: Vec<FocusHandle>,
-    /// The chevron trigger's focus handle (lazy) — the menu restores focus
-    /// to it on close (radix's `onCloseAutoFocus`).
-    create_trigger_fh: Option<FocusHandle>,
     /// The search field's focus handle (lazy).
     search_fh: Option<FocusHandle>,
     /// One focus handle per row-menu item — the menu panel indexes them.
     menu_handles: Vec<FocusHandle>,
-    /// One focus handle per grid-sorting select option.
-    select_handles: Vec<FocusHandle>,
     /// A background refresh is in flight — the old react-query
     /// `isFetching`: the loaded list stays visible and dims.
     refreshing: bool,
@@ -343,12 +312,11 @@ pub struct ProjectsView {
 impl ProjectsView {
     pub fn new(env: AppEnv) -> Self {
         let (listener_tx, listener_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (language_code, theme_setting, view_mode, sorting, gui_compact) = {
+        let (language_code, theme_setting, sorting, gui_compact) = {
             let config = env.config.get();
             (
                 config.language.clone(),
                 config.theme.clone(),
-                listing::ViewMode::from_config(&config.project_view_mode),
                 listing::parse_sorting(&config.project_sorting),
                 config.gui_compact,
             )
@@ -393,7 +361,6 @@ impl ProjectsView {
                 WindowAppearance::Light,
                 gui_compact,
             ),
-            view_mode,
             sorting,
             env,
             listener: Arc::new(ViewListListener { tx: listener_tx }),
@@ -413,13 +380,8 @@ impl ProjectsView {
             mismatch_open: None,
             keep_projects: Vec::new(),
             open_menu: None,
-            create_menu_open: false,
-            grid_sort_menu_open: false,
-            create_menu_handles: Vec::new(),
-            create_trigger_fh: None,
             search_fh: None,
             menu_handles: Vec::new(),
-            select_handles: Vec::new(),
             refreshing: false,
             in_progress: false,
             dialog: None,
@@ -449,13 +411,11 @@ impl ProjectsView {
         }
     }
 
-    /// Show the original list with a fixed clock and project state.
+    /// Show the project library with a fixed clock and project state.
     #[cfg(test)]
     pub(crate) fn seed_for_capture(&mut self, projects: TauriProjects, seed: CaptureSeed) {
-        self.library.classic = true;
         self.state = ProjectListState::Loaded(projects);
         self.theme_state.set_mode(seed.theme);
-        self.view_mode = listing::ViewMode::from_config(&seed.view_mode);
         self.sorting = listing::parse_sorting(&seed.sorting);
         self.now_ms = seed.now_ms;
         self.app_version = seed.app_version;
@@ -518,17 +478,6 @@ impl ProjectsView {
         cx.notify();
     }
 
-    /// Opens the packages screen (the old `/packages` route, ticket #017).
-    pub(crate) fn open_packages(&mut self, cx: &mut Context<Self>) {
-        if self.packages.is_some() {
-            return;
-        }
-        let screen = PackagesScreen::new(self.env.clone());
-        self.close_transients();
-        self.packages = Some(screen);
-        cx.notify();
-    }
-
     /// Opens the log viewer (the old `/log` route, ticket #018): the old
     /// route unmounts the page it replaced.
     pub(crate) fn open_logs(&mut self, cx: &mut Context<Self>) {
@@ -576,8 +525,6 @@ impl ProjectsView {
         self.logs = None;
         self.dialog = None;
         self.open_menu = None;
-        self.create_menu_open = false;
-        self.grid_sort_menu_open = false;
         self.mismatch_open = None;
     }
 
@@ -603,18 +550,9 @@ impl ProjectsView {
         cx.notify();
     }
 
-    /// The setup wizard's exclusive root (ticket #018): the old
-    /// `SetupLayout` (`h-screen grow overflow-hidden flex p-4`) over the
-    /// body gradient, with the global toast stack — no sidebar, no navbar
-    /// (the old `_setup/route.tsx` mounts neither; the app-level
-    /// language-cycle shortcut still applies).
+    /// The setup wizard replaces the workspace until setup finishes.
     fn render_setup_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme_state.theme();
-        let colors = &theme.colors;
-        let spacing = &theme.spacing;
-        let locales = Arc::clone(&self.env.locales);
-        let language = self.language;
-
         // The toast stack (the old react-toastify container): the kit
         // positions it bottom-right against the relative root.
         self.toast_handles
@@ -634,53 +572,10 @@ impl ProjectsView {
             .close_handles(&self.toast_handles)
             .build(theme);
 
-        if !self.library.classic {
-            return self
-                .setup_body(window, cx)
-                .on_drop(cx.listener(Self::drop_import_files))
-                .children(self.render_update_dialog(theme, &locales, language, window, cx))
-                .child(toast_stack.bottom(px(92.)));
-        }
-        // The caller only invokes this while the wizard is open.
-        let screen = self
-            .setup
-            .as_mut()
-            .expect("render_setup_root runs only while the wizard is open");
-        div()
-            .size_full()
-            .relative()
-            .flex()
-            .flex_col()
-            // The old body background: `linear-gradient(to bottom,
-            // var(--background-start), var(--background-end))`.
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(Hsla::from(colors.background_start), 0.0),
-                linear_color_stop(Hsla::from(colors.background_end), 1.0),
-            ))
-            .text_color(colors.foreground)
-            // The dev language switcher (old UI: Ctrl+L / Cmd+L, Shift
-            // reverses) — bound in `app::run`.
-            .on_action(
-                cx.listener(|this, _: &CycleLanguageNext, _window, cx| this.cycle_language(1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &CycleLanguagePrevious, _window, cx| {
-                this.cycle_language(-1, cx)
-            }))
-            .child(
-                // The old `SetupLayout`: the padded flex row around the
-                // wizard's centered card.
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .flex()
-                    .p(spacing.sp_4)
-                    .child(crate::setup::render::body(
-                        window, screen, theme, &locales, language, cx,
-                    )),
-            )
-            .children(self.render_update_dialog(theme, &locales, language, window, cx))
-            .child(toast_stack)
+        self.setup_body(window, cx)
+            .on_drop(cx.listener(Self::drop_import_files))
+            .children(self.update_overlay(window, cx))
+            .child(toast_stack.bottom(px(92.)))
     }
 
     /// The global info block the settings screen shows: built the way the
@@ -771,7 +666,7 @@ impl ProjectsView {
             crate::packages::PickKind::ImportRepositories => PathPromptOptions {
                 files: true,
                 directories: false,
-                multiple: !self.library.classic,
+                multiple: true,
                 prompt: None,
             },
             crate::packages::PickKind::ImportTemplates => PathPromptOptions {
@@ -984,27 +879,6 @@ impl ProjectsView {
             self.library.query_selected = false;
         }
         cx.notify();
-    }
-
-    /// The Alcom card's report-issue button: the old `reportIssue` opens the
-    /// issue-new URL (with its labels, template and global-info query
-    /// parameters) in the system browser.
-    pub(crate) fn report_issue(&mut self) {
-        let global = self.settings_global_info();
-        let mut version = global.version.clone();
-        match &global.commit_hash {
-            Some(hash) => version.push_str(&format!(" ({hash})")),
-            None => version.push_str(" (unknown commit)"),
-        }
-        let url = format!(
-            "https://github.com/vrc-get/vrc-get/issues/new?labels=bug,vrc-get-gui&template=01_gui_bug-report.yml&os={}&webview-version={}&version={}",
-            form_urlencoded(&format!("{} - {}", global.os_info, global.arch)),
-            form_urlencoded(&global.webview_version),
-            form_urlencoded(&version),
-        );
-        if let Err(err) = os::open_that(&url) {
-            log::error!("failed to open the issue URL: {err}");
-        }
     }
 
     /// Install the package manager fixture for interaction tests.
@@ -1240,7 +1114,7 @@ impl ProjectsView {
         if self.template_modal_open() {
             return;
         }
-        if self.settings.is_some() && !self.library.classic {
+        if self.settings.is_some() {
             self.focus_settings_search(window, cx);
             return;
         }
@@ -1714,30 +1588,6 @@ impl ProjectsView {
         }
     }
 
-    /// The chevron menu's open state (the old `DropdownMenu`). The
-    /// screen's single-open coordinator (the old radix menus dismiss each
-    /// other): opening it closes the grid-sort and row menus.
-    fn set_create_menu_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.create_menu_open = open;
-        if open {
-            self.grid_sort_menu_open = false;
-            self.open_menu = None;
-        }
-        cx.notify();
-    }
-
-    /// The grid-sorting select's menu open state — the coordinator's
-    /// sibling: opening it closes the chevron and row menus (called from
-    /// the grid view's select wiring).
-    pub(crate) fn set_grid_sort_menu_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.grid_sort_menu_open = open;
-        if open {
-            self.create_menu_open = false;
-            self.open_menu = None;
-        }
-        cx.notify();
-    }
-
     /// Starts the create-project flow — the old `startCreateProject` →
     /// `createProject` (`-create-project.tsx:41`): fetches the creation
     /// information, then opens the `EnteringInformation` dialog. A fetch
@@ -1764,20 +1614,9 @@ impl ProjectsView {
             cx.update(|app| {
                 strong.update(app, |view, cx| match result {
                     Ok(info) => {
-                        if !view.library.classic {
-                            if view.native_library_open() && view.dialog.is_none() {
-                                view.start_template_project(info, templates_state, None, cx);
-                            }
-                            return;
+                        if view.library_open() && view.dialog.is_none() {
+                            view.start_template_project(info, templates_state, None, cx);
                         }
-                        view.dialog = Some(ProjectDialog::Create(create::initial_state(
-                            info,
-                            templates_state,
-                            cx,
-                        )));
-                        view.dialog_field_fh = Some(cx.focus_handle());
-                        view.schedule_create_check(cx);
-                        cx.notify();
                     }
                     Err(err) => view.push_thrown_error(err, cx),
                 })
@@ -3663,11 +3502,6 @@ impl ProjectsView {
         self.write_preferences(cx, move |config| config.project_sorting = value);
     }
 
-    /// The current view mode's config string (`"List"`/`"Grid"`).
-    pub fn view_mode(&self) -> String {
-        self.view_mode.as_config().to_string()
-    }
-
     /// The current sorting config string.
     pub fn sorting(&self) -> String {
         self.sorting.as_config()
@@ -3676,16 +3510,6 @@ impl ProjectsView {
     /// The effective theme mode.
     pub fn theme_mode(&self) -> ThemeMode {
         self.theme_state.mode()
-    }
-
-    /// Flips the view mode (List ↔ Grid) and persists it — the old UI's
-    /// `setViewMode` header toggle.
-    fn toggle_view_mode(&mut self, cx: &mut Context<Self>) {
-        self.view_mode = self.view_mode.toggle();
-        log::info!("project view mode: {}", self.view_mode.as_config());
-        cx.notify();
-        let value = self.view_mode.as_config().to_owned();
-        self.write_preferences(cx, move |config| config.project_view_mode = value);
     }
 
     /// Selects a sorting key (reversing it when it is already active) and
@@ -3697,22 +3521,9 @@ impl ProjectsView {
         self.persist_sorting(cx);
     }
 
-    /// Switches the grid's sorting key, keeping the current direction —
-    /// the old grid card's sort select.
-    pub(crate) fn set_grid_sorting_key(
-        &mut self,
-        key: listing::SortingKey,
-        cx: &mut Context<Self>,
-    ) {
-        self.sorting = listing::grid_sorting_key_change(self.sorting, key);
-        log::info!("project sorting: {}", self.sorting.as_config());
-        cx.notify();
-        self.persist_sorting(cx);
-    }
-
-    /// Flips the grid's sorting direction — the old grid card's arrow.
-    pub(crate) fn toggle_grid_order(&mut self, cx: &mut Context<Self>) {
-        self.sorting = listing::grid_toggle_order(self.sorting);
+    /// Reverse the project order without changing the selected column.
+    pub(crate) fn reverse_sort_order(&mut self, cx: &mut Context<Self>) {
+        self.sorting = listing::reverse_order(self.sorting);
         log::info!("project sorting: {}", self.sorting.as_config());
         cx.notify();
         self.persist_sorting(cx);
@@ -3910,283 +3721,8 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         self.library.menu = None;
-        self.create_menu_open = false;
-        self.grid_sort_menu_open = false;
         self.open_menu = Some((project_path, position));
         cx.notify();
-    }
-
-    /// The header navbar (the old `HNavBar`): the card holding the title,
-    /// the refresh button, the search field, the view-mode toggle, and the
-    /// create buttons.
-    fn navbar(&mut self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme_state.theme();
-        let colors = &theme.colors;
-        let spacing = &theme.spacing;
-        let locales = &self.env.locales;
-        let language = self.language;
-
-        let search_fh = self
-            .search_fh
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        // The old `isLoading || inProgress`: the initial load, a refetch,
-        // or a background sync.
-        let loading =
-            matches!(self.state, ProjectListState::Loading) || self.refreshing || self.in_progress;
-
-        // `HNavBarText`: `-me-2 h-9 px-3` wrapping the bold title; the
-        // negative right margin pulls the refresh button 8px closer.
-        let title = div()
-            .mr(px(-8.0))
-            .h(spacing.h_9)
-            .px(spacing.sp_3)
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(theme.typography.base)
-                    .child(self.tr("projects")),
-            );
-
-        // The refresh button: the ghost icon button, disabled while
-        // loading. 16px — the old button base rule forces `size-4` on
-        // svgs without a `size-*` class, beating the icon's `w-5 h-5`.
-        // The old tooltip has no gpui equivalent yet (residual).
-        let refresh = Button::icon_only("alcom-projects-refresh")
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Icon)
-            .icon(
-                ButtonIcon::new(
-                    svg_bytes(Icon::RefreshCw, colors.accent_foreground),
-                    px(16.0),
-                    colors.accent_foreground,
-                )
-                // The old `animate-spin` while fetching.
-                .spinning(loading),
-            )
-            .disabled(loading)
-            .on_click(cx.listener(|this, _event, _window, cx| this.refresh(cx)))
-            // `HNavBarButton size="icon"` (index.tsx:235-241):
-            // `compact:size-9`.
-            .navbar()
-            .build(theme);
-
-        // The view-mode toggle: hand-built because the old button's
-        // icon-text spacing is the base `gap-2` plus the label's `ml-2`
-        // (16px total), while the kit button's icon-label gap is 8px only.
-        let grid = self.view_mode == listing::ViewMode::Grid;
-        let toggle = div()
-            .id("alcom-projects-view-toggle")
-            .h(spacing.h_9)
-            .px(spacing.sp_3)
-            .flex()
-            .items_center()
-            .gap(spacing.sp_2)
-            .rounded(theme.radii.md)
-            .text_color(colors.accent_foreground)
-            .hover(|style| style.bg(ghost_hover_bg(theme)))
-            .on_click(cx.listener(|this, _event, _window, cx| this.toggle_view_mode(cx)))
-            .child(
-                div().w(px(16.0)).h(px(16.0)).child(
-                    svg()
-                        .data(&svg_bytes(
-                            if grid {
-                                Icon::LayoutGrid
-                            } else {
-                                Icon::LayoutList
-                            },
-                            colors.accent_foreground,
-                        ))
-                        .text_color(colors.accent_foreground)
-                        .w_full()
-                        .h_full(),
-                ),
-            )
-            .child(
-                div()
-                    .ml(spacing.sp_2)
-                    .text_size(theme.typography.sm)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(self.tr(if grid {
-                        "projects:grid view"
-                    } else {
-                        "projects:list view"
-                    })),
-            );
-
-        // The search field: the resting-state div wrapped in the element
-        // that registers the view's input handler during paint.
-        // Slotted (projects/index.tsx:253 `HNavBarElementSlot`): the
-        // slot's `compact:h-9` keeps the field 36px under compact.
-        let search = search_field::search_field(
-            theme,
-            locales,
-            language,
-            &self.search_query,
-            &search_fh,
-            true,
-        );
-        let search = FocusedFieldElement::new(search_fh, cx.entity().clone(), search);
-
-        // `leading`: `flex items-center gap-2 me-auto grow shrink h-full` —
-        // the grow pushes the trailing group to the right edge.
-        let leading = div()
-            .flex()
-            .items_center()
-            .gap(spacing.sp_2)
-            .flex_1()
-            .child(title)
-            .child(refresh)
-            .child(search)
-            .child(toggle);
-
-        // `trailing`: the create buttons — the old `flex divide-x` group:
-        // the create button opens the create-project dialog; the chevron
-        // toggles its dropdown menu, whose single "Add Existing Project"
-        // item runs the picker flow (the old `DropdownMenu`, ticket #031).
-        // The open menu anchors below the pair from the relative wrapper
-        // (the kit select's wrapper pattern).
-        let create = Button::new(
-            "alcom-projects-create",
-            self.tr("projects:create new project"),
-        )
-        .px(spacing.sp_4, spacing.sp_3)
-        .rounded_right_none()
-        .variant(ButtonVariant::Default)
-        // `HNavBarButton` (index.tsx:296-302): `compact:h-9`.
-        .navbar()
-        .on_click(cx.listener(|this, _event, _window, cx| {
-            // The old radix menu dismisses on the outside interaction
-            // before the button's click lands.
-            this.create_menu_open = false;
-            this.start_create_project(cx);
-        }))
-        .build(theme);
-        let trigger_fh = self
-            .create_trigger_fh
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        self.create_menu_handles
-            .resize_with(1, || cx.focus_handle());
-        let menu_name = SharedString::from("alcom-projects-create-more");
-        let weak = cx.entity().downgrade();
-        let menu_items = Rc::new(vec![
-            MenuItem::new(self.tr("projects:add existing project"))
-                .on_select(on_view_action(&weak, |view, cx| {
-                    view.add_existing_project(cx)
-                })),
-        ]);
-        let on_open_change: Option<Rc<BoolAction>> =
-            Some(Rc::new(on_view_open_change(&weak, |open, view, cx| {
-                view.set_create_menu_open(open, cx)
-            })));
-        // The chevron click snapshot-toggles from the frame's open state:
-        // the old radix menu dismisses on the outside pointer-down before
-        // the click lands, so a click while open must close (the dismiss
-        // already did) instead of reopening.
-        let chevron_open = self.create_menu_open;
-        let chevron = Button::icon_only("alcom-projects-create-more")
-            .size(ButtonSize::Default)
-            .icon(ButtonIcon::new(
-                svg_bytes(Icon::ChevronDown, colors.primary_foreground),
-                px(16.0),
-                colors.primary_foreground,
-            ))
-            // The old trigger's `pl-2 pr-2` (index.tsx:305): 8px padding.
-            .px(spacing.sp_2, spacing.sp_2)
-            .rounded_left_none()
-            .variant(ButtonVariant::Default)
-            // The old slot wrapper's `compact:h-9` (index.tsx:303-308
-            // `HNavBarElementSlot`): keeps 36px under compact.
-            .navbar()
-            .focus_handle(&trigger_fh)
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.set_create_menu_open(!chevron_open, cx);
-            }))
-            .build(theme)
-            // The old trigger measures 40x36 at parity (index.tsx:301-308
-            // split-button chevron).
-            .w(px(40.0))
-            // The radix menu trigger's keys: ArrowDown opens the closed
-            // menu; while open, the first/last keys jump into it and
-            // Escape closes (the kit's shared trigger interpretation).
-            .on_key_down(trigger_keydown(
-                chevron_open,
-                nav_disabled_mask(&menu_items, &self.create_menu_handles),
-                self.create_menu_handles.clone(),
-                on_open_change.clone(),
-            ));
-        let (on_pick, on_escape) = menu_callbacks(
-            Rc::clone(&menu_items),
-            &on_open_change,
-            Some(trigger_fh.clone()),
-        );
-        // The old `flex divide-x` group (the kit's [`split_pair`] chrome,
-        // index.tsx:293): the border lives on the chevron's slot wrapper,
-        // so the pair's border-box geometry (and the icon's offset
-        // inside it) matches the old `divide-x`.
-        let mut create_cluster = div()
-            .id(ElementId::Name("alcom-projects-create-cluster".into()))
-            .relative()
-            .child(split_pair(theme, create, chevron));
-        if self.create_menu_open {
-            create_cluster = create_cluster.child(anchored_menu_below(
-                menu_panel(
-                    &menu_name,
-                    &menu_items,
-                    &self.create_menu_handles,
-                    on_pick,
-                    on_escape,
-                    theme,
-                ),
-                spacing.menu_side_offset,
-            ));
-        }
-        let trailing = div()
-            .flex()
-            .items_center()
-            .gap(spacing.sp_2)
-            .flex_wrap()
-            .justify_end()
-            .child(create_cluster);
-
-        // The navbar inner: `mx-auto flex flex-wrap items-center
-        // justify-between text-primary gap-2 w-full`.
-        let inner = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .text_color(colors.primary)
-            .gap(spacing.sp_2)
-            .w_full()
-            .child(leading)
-            .child(trailing);
-
-        // The navbar card: the old `HNavBar` Card (`rounded-xl border
-        // bg-card text-card-foreground shadow-xs`) with `shrink-0 px-2
-        // py-2 w-full compact:p-1` (layout.tsx:44-46).
-        let card = div()
-            .w_full()
-            .flex_shrink_0()
-            .rounded(theme.radii.lg)
-            .border(spacing.h_px)
-            .border_color(colors.border)
-            .bg(colors.card)
-            .text_color(colors.card_foreground)
-            .shadow(vec![tinted_shadow(
-                &theme.shadows.xs,
-                colors.derived_shadow_xs,
-                1.0,
-            )]);
-        let card = if theme.compact {
-            card.p(spacing.sp_1)
-        } else {
-            card.px(spacing.sp_2).py(spacing.sp_2)
-        };
-        card.child(inner)
     }
 
     /// The loading card: the shared suspense fallback
@@ -4222,58 +3758,6 @@ impl ProjectsView {
             .child(div().text_size(theme.typography.base).child(message))
     }
 
-    /// The native window uses a scrollable overlay with a fixed action row.
-    /// Classic captures retain the original dialog and focus treatment.
-    fn render_update_dialog(
-        &mut self,
-        theme: &Theme,
-        locales: &Arc<LocaleSet>,
-        language: Language,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        if !self.library.classic {
-            return self.update_overlay(window, cx);
-        }
-        let flow = self.update_dialog.as_ref()?;
-        let weak = cx.entity().downgrade();
-        let on_close: Rc<WindowAction> = Rc::new(on_view_action(&weak, |view, cx| {
-            view.update_dialog = None;
-            cx.notify();
-        }));
-        // The old `startDownload` (CheckForUpdateMessage.tsx:48): the
-        // press folds the flow into `downloading` and runs the install
-        // through alcom-core.
-        let on_download: Rc<WindowAction> = Rc::new(on_view_action(&weak, |view, cx| {
-            view.start_update_install(cx)
-        }));
-        let on_open_url: Rc<dyn Fn(&str)> = Rc::new(|url: &str| {
-            if let Err(err) = os::open_that(url) {
-                log::error!("failed to open the update URL: {err}");
-            }
-        });
-        let callbacks = UpdateDialogCallbacks {
-            on_close,
-            on_download,
-            on_open_url,
-        };
-        // The old radix dialog auto-focuses its first focusable element
-        // and the baseline shows the ring around Dismiss; the handle is
-        // created here and focused by the pending-focus block in render.
-        let dismiss_fh = self
-            .update_dialog_dismiss_fh
-            .get_or_insert_with(|| cx.focus_handle());
-        Dialog::new("alcom-updater", update_dialog_title(locales, language))
-            .open(true)
-            .content(update_dialog_content(
-                flow, locales, language, theme, &callbacks, dismiss_fh,
-            ))
-            .build(theme)
-    }
-
-    /// The setup wizard's drain (ticket #053): the shared drain skeleton —
-    /// collect the wizard's queued effects, apply each one through the
-    /// shared arm applier.
     fn drain_setup(&mut self, cx: &mut Context<Self>) {
         let effects: Vec<SettingsSurfaceEffect> = self
             .setup
@@ -4427,8 +3911,6 @@ impl Render for ProjectsView {
         }
 
         let theme = self.theme_state.theme();
-        let colors = &theme.colors;
-        let spacing = &theme.spacing;
         let locales = Arc::clone(&self.env.locales);
         let language = self.language;
 
@@ -4461,87 +3943,17 @@ impl Render for ProjectsView {
 
         self.process_incoming(cx);
         let (palette, sizes) = self.library_metrics(window);
-        let native = self.native_library_open();
+        let native = self.library_open();
         self.load_library_details(cx);
-        let classic = self.library.classic;
-
-        // The manage screen swaps the header (the old route renders the
-        // whole page); the projects page keeps its own navbar.
-        let manager = !classic && self.manage.is_some();
-        let navbar = if manager {
-            div()
-        } else if let Some(manage) = self.manage.as_mut() {
-            let manage_path = manage.project_path.clone();
-            let manage_project = match &self.state {
-                ProjectListState::Loaded(projects) => projects
-                    .projects()
-                    .iter()
-                    .find(|project| project.path() == manage_path.as_str()),
-                _ => None,
-            };
-            let manage_status = self.unity_statuses.get(&manage_path);
-            let loading = manage.is_loading();
-            render::header(
-                manage,
-                theme,
-                &locales,
-                language,
-                manage_project,
-                manage_status,
-                loading,
-                cx,
-            )
-        } else if native {
-            self.library_header(palette, sizes, window, cx)
-        } else if classic {
-            self.navbar(cx)
-        } else {
-            div()
-        };
-
-        // The packages and settings pages swap the navbar and the body
-        // (the old route); the settings licenses child route carries no
-        // navbar at all (the old `licenses/index.tsx` renders the scroll
-        // container alone).
+        let manager = self.manage.is_some();
+        let preferences = self.settings.is_some();
         let repositories = self.native_repositories_open();
         let users = self.native_users_open();
         let templates = self.native_templates_open();
-        let resource = self.native_resource_open();
-        let native_logs = !classic && self.logs.is_some();
-        let preferences = !classic && self.settings.is_some();
-        if resource {
+        if self.native_resource_open() {
             self.connect_packages(cx);
         }
-        let navbar = if resource || preferences {
-            div()
-        } else if let Some(screen) = self.packages.as_mut() {
-            crate::packages::render::navbar(window, screen, theme, &locales, language, cx)
-        } else if self.settings.is_some() {
-            if self
-                .settings
-                .as_ref()
-                .is_some_and(|settings| settings.licenses_open)
-            {
-                div().hidden()
-            } else {
-                crate::settings::render::navbar_card(theme, &locales, language)
-            }
-        } else {
-            navbar
-        };
-
-        // The log screen swaps the navbar too (the old `/log` route).
-        let navbar = if native_logs {
-            div()
-        } else if let Some(logs) = self.logs.as_mut() {
-            crate::logs::render::navbar(logs, theme, &locales, language, cx)
-        } else {
-            navbar
-        };
-
-        // The grid's sort select needs one focus handle per option.
-        self.select_handles
-            .resize_with(grid::GRID_SORT_OPTIONS.len(), || cx.focus_handle());
+        let navbar = native.then(|| self.library_header(palette, sizes, window, cx));
 
         // The old rows treat `isFetching || inProgress` as loading.
         let loading = self.loading();
@@ -4558,118 +3970,26 @@ impl Render for ProjectsView {
             }
         }
 
-        // The update dialog's Dismiss autofocus (the old radix dialog
-        // focuses its first focusable element on open and the baseline
-        // shows its ring): focus the handle on the first frame the
-        // dialog exists.
-        if self.library.classic && self.pending_update_dialog_focus && self.update_dialog.is_some()
-        {
-            self.pending_update_dialog_focus = false;
-            let handle = self
-                .update_dialog_dismiss_fh
-                .get_or_insert_with(|| cx.focus_handle());
-            handle.focus(window, cx);
-        }
-
-        // The main area: the manage screen's body when open (the old
-        // route renders the whole page), else the loading/error card or
-        // the list itself.
         let main: Div = if preferences {
             self.settings_body(palette, sizes, window, cx)
-        } else if native_logs {
+        } else if self.logs.is_some() {
             self.logs_body(palette, sizes, window, cx)
-        } else if let Some(logs) = self.logs.as_mut() {
-            crate::logs::render::card(window, logs, theme, &locales, language, cx)
         } else if templates {
             self.templates_body(palette, sizes, window, cx)
         } else if users {
             self.local_body(palette, sizes, window, cx)
         } else if repositories {
             self.repository_body(palette, sizes, window, cx)
-        } else if let Some(screen) = self.packages.as_mut() {
-            crate::packages::render::body(window, screen, theme, &locales, language, cx)
-        } else if let Some(settings) = self.settings.as_mut() {
-            if settings.licenses_open {
-                let on_open_url = Rc::new(|url: &str| {
-                    if let Err(err) = os::open_that(url) {
-                        log::error!("failed to open {url}: {err}");
-                    }
-                });
-                crate::settings::licenses::page(theme, on_open_url)
-            } else {
-                crate::settings::render::body(window, settings, theme, &locales, language, cx)
-            }
         } else if manager {
             self.manager_body(palette, sizes, window, cx)
-        } else if let Some(manage) = self.manage.as_mut() {
-            let loading = manage.is_loading();
-            render::body(manage, theme, &locales, language, loading, cx)
         } else {
             match &self.state {
                 ProjectListState::NotLoaded | ProjectListState::Loading => self.loading_card(theme),
                 ProjectListState::Failed(message) => self.error_card(theme, message),
-                ProjectListState::Loaded(_) if native => self.library_body(palette, sizes, cx),
-                ProjectListState::Loaded(_) => {
-                    let projects = self.visible_projects();
-                    if self.view_mode == listing::ViewMode::Grid {
-                        grid::grid(
-                            window,
-                            theme,
-                            &locales,
-                            language,
-                            &projects,
-                            self.sorting,
-                            self.now_ms,
-                            loading,
-                            &self.unity_statuses,
-                            &self.open_unity_guard,
-                            &self.select_handles,
-                            self.grid_sort_menu_open,
-                            cx,
-                        )
-                    } else {
-                        table::table(
-                            window,
-                            theme,
-                            &locales,
-                            language,
-                            &projects,
-                            self.sorting,
-                            self.now_ms,
-                            loading,
-                            &self.unity_statuses,
-                            &self.open_unity_guard,
-                            cx,
-                        )
-                    }
-                }
+                ProjectListState::Loaded(_) => self.library_body(palette, sizes, cx),
             }
         };
 
-        // The mismatch dialog (the old `-project-list-mismatch`). The old
-        // dialog registers no `onOpenChange` — Escape is a no-op by design.
-        let dialog = (classic && self.mismatch_open == Some(true))
-            .then(|| match &self.state {
-                ProjectListState::Loaded(projects) => Dialog::new(
-                    "alcom-projects-mismatch",
-                    self.tr("projects:dialog:mismatch-found"),
-                )
-                .open(true)
-                .content(mismatch::content(
-                    window,
-                    theme,
-                    &locales,
-                    language,
-                    projects,
-                    &self.keep_projects,
-                    cx,
-                ))
-                .build(theme),
-                _ => None,
-            })
-            .flatten();
-
-        // The row context menu (the old row/grid ellipsis menus).
         let menu_project = self
             .open_menu
             .as_ref()
@@ -4682,17 +4002,7 @@ impl Render for ProjectsView {
             });
         let weak = cx.entity().downgrade();
         let mut menu_items: Vec<MenuItem> = menu_project
-            .map(|project| {
-                row_actions::menu_items(
-                    &locales,
-                    language,
-                    project,
-                    !native && self.view_mode == listing::ViewMode::Grid,
-                    native,
-                    loading,
-                    &weak,
-                )
-            })
+            .map(|project| row_actions::menu_items(&locales, language, project, loading, &weak))
             .unwrap_or_default();
         if native && let Some(project) = menu_project {
             self.add_library_actions(&mut menu_items, project, &weak);
@@ -4712,12 +4022,8 @@ impl Render for ProjectsView {
             focus.focus(window, cx);
         }
         let menu = ContextMenu::new("alcom-projects-row-menu", menu_items, &self.menu_handles);
-        let menu = if native {
-            menu.menu_width(px(244.))
-        } else {
-            menu
-        };
         let menu = menu
+            .menu_width(px(244.))
             .open_at(self.open_menu.as_ref().and_then(|(_, position)| *position))
             .on_open_change(on_view_open_change(&weak, |open, view, cx| {
                 if !open {
@@ -4731,7 +4037,7 @@ impl Render for ProjectsView {
         // the displayed list before the build reads them (the settings
         // screen's dialog-field handles work the same way).
         if let Some(ProjectDialog::LaunchOptions(state)) = &self.dialog {
-            let len = if classic || state.dialog.customize {
+            let len = if state.dialog.customize {
                 state.dialog.displayed().len()
             } else {
                 0
@@ -4740,23 +4046,7 @@ impl Render for ProjectsView {
                 .resize_with(len, || cx.focus_handle());
         }
 
-        // The ticket #013 interaction dialogs (remove / display name /
-        // copy / Unity flows); the old dialogs register no close handler.
-        let native_creation = !classic && matches!(self.dialog, Some(ProjectDialog::Create(_)));
-        let interaction_dialog = match &mut self.dialog {
-            Some(_) if !classic => None,
-            Some(dialog) => dialogs::build(
-                window,
-                theme,
-                &locales,
-                language,
-                dialog,
-                self.dialog_field_fh.as_ref(),
-                &self.launch_options_fhs,
-                cx,
-            ),
-            None => None,
-        };
+        let creating = matches!(self.dialog, Some(ProjectDialog::Create(_)));
 
         // The toast stack (the old react-toastify container): the kit
         // positions it bottom-right against the relative root.
@@ -4778,15 +4068,11 @@ impl Render for ProjectsView {
             .build(theme);
 
         // The manage screen's anchored menus and dialogs (ticket #014).
-        let (manage_menus, manage_dialogs): (Vec<Stateful<Div>>, Vec<Stateful<Div>>) =
-            if let Some(manage) = self.manage.as_mut() {
-                (
-                    render::menus(classic, manage, theme, &locales, language, cx),
-                    render::dialogs(classic, manage, theme, &locales, language, cx),
-                )
-            } else {
-                (Vec::new(), Vec::new())
-            };
+        let manage_menus = self
+            .manage
+            .as_mut()
+            .map(|m| render::menus(m, theme, &locales, language, cx))
+            .unwrap_or_default();
 
         if manager
             && let Some(m) = &self.manage
@@ -4796,9 +4082,7 @@ impl Render for ProjectsView {
         {
             focus.focus(window, cx);
         }
-        let prompt = if !classic && !native_creation
-            || matches!(self.dialog, Some(ProjectDialog::LegacyMigration(_)))
-        {
+        let prompt = if !creating {
             self.project_prompt(palette, sizes, window, cx)
         } else {
             None
@@ -4809,94 +4093,31 @@ impl Render for ProjectsView {
             None
         };
 
-        // The settings screen's editor dialogs (ticket #016).
-        let settings_dialogs: Vec<Stateful<Div>> = if preferences {
+        let settings_dialog = if preferences {
             self.settings_overlay(palette, sizes, window, cx)
-                .into_iter()
-                .collect()
         } else {
-            self.settings
-                .as_mut()
-                .map(|settings| {
-                    crate::settings::render::dialogs(
-                        window, settings, theme, &locales, language, cx,
-                    )
-                    .into_iter()
-                    .collect()
-                })
-                .unwrap_or_default()
+            None
         };
-
-        // The packages screen's dialogs and anchored menus (ticket #017).
-        let (packages_dialog, packages_menus): (Option<Stateful<Div>>, Vec<Stateful<Div>>) =
-            if templates || native_creation {
-                (
-                    self.template_dialog(palette, sizes, window, cx),
-                    self.template_menu(palette, window, cx)
-                        .into_iter()
-                        .collect(),
-                )
-            } else if users {
-                (
-                    self.local_dialog(palette, sizes, window, cx),
-                    self.local_menu(palette, window, cx).into_iter().collect(),
-                )
-            } else if repositories {
-                (
-                    self.source_dialog(palette, sizes, window, cx),
-                    self.repository_menu(palette, window, cx)
-                        .into_iter()
-                        .collect(),
-                )
-            } else if let Some(screen) = self.packages.as_mut() {
-                (
-                    crate::packages::render::dialogs(window, screen, theme, &locales, language, cx),
-                    crate::packages::render::menus(screen, theme, &locales, language, cx),
-                )
-            } else {
-                (None, Vec::new())
-            };
-        let weak_shell = cx.entity().downgrade();
-        let drawer = self.library_drawer(palette, sizes, cx);
-        let sidebar = if classic {
-            shell::sidebar(
-                theme,
-                &locales,
-                language,
-                &self.app_version,
-                if self.logs.is_some() {
-                    "logs"
-                } else if self.settings.is_some() {
-                    "settings"
-                } else if self.packages.is_some() {
-                    "resources"
-                } else {
-                    "projects"
-                },
-                // The projects entry: back-navigation to the projects
-                // screen (the old `/` route, SideBar.tsx:99-102).
-                Some(Rc::new(on_view_action(&weak_shell, |view, cx| {
-                    view.open_projects(cx)
-                }))),
-                Some(Rc::new(on_view_action(&weak_shell, |view, cx| {
-                    view.open_settings(cx)
-                }))),
-                Some(Rc::new(on_view_action(&weak_shell, |view, cx| {
-                    view.open_packages(cx)
-                }))),
-                Some(Rc::new(on_view_action(&weak_shell, |view, cx| {
-                    view.open_logs(cx)
-                }))),
-                // The update chip: its data is the old query's
-                // `availableUpdate.data` and its click the old
-                // `checkForUpdateAndShowResult`.
-                self.available_update.as_deref(),
-                Some(Rc::new(on_view_action(&weak_shell, |view, cx| {
-                    view.check_for_update(cx)
-                }))),
+        let (packages_dialog, packages_menu) = if templates || creating {
+            (
+                self.template_dialog(palette, sizes, window, cx),
+                self.template_menu(palette, window, cx),
             )
-            .into_any_element()
-        } else if sizes.mobile {
+        } else if users {
+            (
+                self.local_dialog(palette, sizes, window, cx),
+                self.local_menu(palette, window, cx),
+            )
+        } else if repositories {
+            (
+                self.source_dialog(palette, sizes, window, cx),
+                self.repository_menu(palette, window, cx),
+            )
+        } else {
+            (None, None)
+        };
+        let drawer = self.library_drawer(palette, sizes, cx);
+        let sidebar = if sizes.mobile {
             self.mobile_header(palette, sizes, cx).into_any_element()
         } else {
             self.library_sidebar(palette, sizes, cx).into_any_element()
@@ -4908,24 +4129,15 @@ impl Render for ProjectsView {
             .relative()
             .flex()
             .flex_row()
-            // The old body background: `linear-gradient(to bottom,
-            // var(--background-start), var(--background-end))`.
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(Hsla::from(colors.background_start), 0.0),
-                linear_color_stop(Hsla::from(colors.background_end), 1.0),
-            ))
-            .text_color(colors.foreground)
+            .bg(palette.base)
+            .text_color(palette.text)
+            .text_size(px(if sizes.compact { 13. } else { 14. }))
             // The dev language switcher (old UI: Ctrl+L / Cmd+L, Shift
             // reverses) — bound in `app::run`.
             .on_action(cx.listener(|this, _: &RefreshProjects, _window, cx| {
-                if !this.library.classic
-                    && let Some(manage) = this.manage.as_mut()
-                {
+                if let Some(manage) = this.manage.as_mut() {
                     manage.refresh_catalog(cx);
-                } else if !this.library.classic
-                    && let Some(screen) = this.settings.as_mut()
-                {
+                } else if let Some(screen) = this.settings.as_mut() {
                     if screen.dialog.is_none() {
                         screen.load();
                     }
@@ -4960,58 +4172,33 @@ impl Render for ProjectsView {
             .on_action(
                 cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
             )
-            .when(!classic, |root| {
-                root.bg(palette.base)
-                    .text_color(palette.text)
-                    .text_size(px(if sizes.compact { 13. } else { 14. }))
-            })
-            .when(!classic && sizes.mobile, |d| d.flex_col())
+            .when(sizes.mobile, |d| d.flex_col())
             .child(sidebar)
             .child(
-                // The old wrapper: `h-screen grow overflow-hidden flex p-3
-                // compact:p-2` (route.tsx:84).
                 div()
                     .flex_1()
                     .overflow_hidden()
                     .flex()
                     .min_w_0()
-                    .p(
-                        if native || manager || resource || native_logs || preferences {
-                            px(sizes.pad)
-                        } else if theme.compact {
-                            spacing.sp_2
-                        } else {
-                            spacing.sp_3
-                        },
-                    )
-                    .when(native || manager || resource || preferences, |d| {
-                        d.pb(px(0.))
-                    })
+                    .p(px(sizes.pad))
+                    .when(self.logs.is_none(), |d| d.pb(px(0.)))
                     .when(manager, |d| d.pt(px(sizes.pad * 0.65)))
                     .child(
-                        // `VStack`: `flex flex-col w-full gap-3 compact:gap-2`
-                        // (layout.tsx:26).
                         div()
                             .flex()
                             .flex_col()
                             .w_full()
                             .min_w_0()
-                            .gap(if manager || resource || native_logs || preferences {
-                                px(0.)
-                            } else if native {
-                                px(if sizes.compact || sizes.pad <= 15. {
-                                    17.
-                                } else if sizes.pad <= 24. {
-                                    19.
-                                } else {
-                                    23.
-                                })
-                            } else if theme.compact {
-                                spacing.sp_2
+                            .gap(px(if !native {
+                                0.
+                            } else if sizes.compact || sizes.pad <= 15. {
+                                17.
+                            } else if sizes.pad <= 24. {
+                                19.
                             } else {
-                                spacing.sp_3
-                            })
-                            .child(navbar)
+                                23.
+                            }))
+                            .children(navbar)
                             .child(
                                 // `main`: `shrink overflow-hidden flex w-full h-full`.
                                 div()
@@ -5025,19 +4212,16 @@ impl Render for ProjectsView {
                     ),
             )
             .children(drawer)
-            .children(dialog)
-            .children(interaction_dialog)
             .child(menu)
             .children(options)
             .children(manage_menus)
-            .children(manage_dialogs)
             .children(package_review)
-            .children(settings_dialogs)
+            .children(settings_dialog)
             .children(packages_dialog)
-            .children(packages_menus)
+            .children(packages_menu)
             .children(prompt)
             .children(self.editor_install_dialog(palette, sizes, window, cx))
-            .children(self.render_update_dialog(theme, &locales, language, window, cx))
+            .children(self.update_overlay(window, cx))
             .child(toast_stack)
     }
 }
@@ -5200,23 +4384,6 @@ fn utf16_offset_to_byte(text: &str, offset: usize) -> Option<usize> {
         utf16_count += ch.len_utf16();
     }
     (utf16_count == offset).then_some(text.len())
-}
-
-/// Percent-encodes `value` the way the old `URLSearchParams.append` does
-/// (application/x-www-form-urlencoded: alphanumerics and `*-._` pass, a
-/// space becomes `+`, everything else becomes `%XX`).
-fn form_urlencoded(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
-                out.push(byte as char)
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }
 
 /// The create flow's pick-stage result — the old command's three picker
@@ -5389,7 +4556,6 @@ mod tests {
     fn capture_seed() -> CaptureSeed {
         CaptureSeed {
             theme: ThemeMode::Light,
-            view_mode: "List".to_string(),
             sorting: "lastModified".to_string(),
             now_ms: NOW_MS,
             app_version: "2.3.0".to_string(),
@@ -5462,35 +4628,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The view-mode toggle flips List ↔ Grid immediately and persists the
-    /// new mode through the GUI config — the old UI's `setViewMode` mutation
-    /// (`environmentSetProjectViewMode`).
-    #[gpui::test]
-    async fn view_mode_toggle_updates_and_persists(cx: &mut TestAppContext) {
-        cx.executor().allow_parking();
-        let (env, dir, _runtime) = test_env();
-        let view = cx.new(|_| ProjectsView::new(env.clone()));
-        assert_eq!(view.read_with(cx, |view, _| view.view_mode()), "List");
-
-        view.update(cx, |view, cx| view.toggle_view_mode(cx));
-        assert_eq!(
-            view.read_with(cx, |view, _| view.view_mode()),
-            "Grid",
-            "the toggle must flip the view mode immediately"
-        );
-        drive_until(cx, "the view mode was persisted", |_| {
-            env.config.get().project_view_mode == "Grid"
-        });
-        let file = std::fs::read_to_string(dir.path().join("vrc-get/gui-config.json")).unwrap();
-        assert!(file.contains("\"Grid\""), "persisted config: {file}");
-
-        view.update(cx, |view, cx| view.toggle_view_mode(cx));
-        assert_eq!(view.read_with(cx, |view, _| view.view_mode()), "List");
-        drive_until(cx, "the view mode was persisted back", |_| {
-            env.config.get().project_view_mode == "List"
-        });
-    }
-
     /// A header click on a sorting column selects it (or reverses it when it
     /// is already the active key) and persists — the old UI's `setSorting`.
     #[gpui::test]
@@ -5522,11 +4659,9 @@ mod tests {
         );
     }
 
-    /// The grid's sort select keeps the current direction when the key
-    /// changes, and its arrow button flips the direction —
-    /// `-projects-grid-card.tsx`.
+    /// Reversing the sort preserves the active column.
     #[gpui::test]
-    async fn grid_sorting_select_and_order(cx: &mut TestAppContext) {
+    async fn library_sort_order_reverses_the_current_column(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let (env, _dir, _runtime) = test_env();
         let view = cx.new(|_| ProjectsView::new(env));
@@ -5539,19 +4674,10 @@ mod tests {
         });
         assert_eq!(view.read_with(cx, |view, _| view.sorting()), "nameReversed");
 
-        view.update(cx, |view, cx| {
-            view.set_grid_sorting_key(listing::SortingKey::Unity, cx);
-        });
+        view.update(cx, |view, cx| view.reverse_sort_order(cx));
         assert_eq!(
             view.read_with(cx, |view, _| view.sorting()),
-            "unityReversed",
-            "a select change keeps the reversed direction"
-        );
-
-        view.update(cx, |view, cx| view.toggle_grid_order(cx));
-        assert_eq!(
-            view.read_with(cx, |view, _| view.sorting()),
-            "unity",
+            "name",
             "the arrow button flips the direction"
         );
     }
@@ -6028,36 +5154,24 @@ mod tests {
         // TestWindow renders at scale factor 2.0 by default (03 note §2.7).
         assert_eq!((img.width(), img.height()), (1280, 480));
 
-        // The root background is the light theme's gradient
-        // (#d6dbdc → #ffffff): the top corner is the gradient start, and
-        // real content (cards, text) diverges from the per-row gradient.
-        let start = [0xd6u8, 0xdb, 0xdc];
-        let end = [0xffu8, 0xff, 0xff];
-        let corner = img.get_pixel(0, 0).0;
-        for channel in 0..3 {
-            assert!(
-                corner[channel].abs_diff(start[channel]) <= 8,
-                "top-left corner {corner:?} is not the gradient start {start:?}"
-            );
-        }
-        let mut drawn = 0;
-        for y in 0..img.height() {
-            let t = y as f32 / (img.height() - 1) as f32;
-            for x in 0..img.width() {
-                let pixel = img.get_pixel(x, y).0;
-                let diverged = (0..3).any(|channel| {
-                    let expected =
-                        start[channel] as f32 + (end[channel] as f32 - start[channel] as f32) * t;
-                    (pixel[channel] as f32 - expected).abs() > 16.0
-                });
-                if diverged {
-                    drawn += 1;
-                }
-            }
-        }
+        // At this width the compact mobile header is white. Real content
+        // includes both dark text and the accent on the primary action.
+        assert_eq!(img.get_pixel(0, 0).0, [255; 4]);
+        let dark = img
+            .pixels()
+            .filter(|p| p[0] < 100 && p[1] < 110 && p[2] < 120)
+            .count();
+        let accent = img
+            .pixels()
+            .filter(|p| p[1] > 125 && p[1].saturating_sub(p[0]) > 50)
+            .count();
         assert!(
-            drawn > 100,
-            "expected rendered content, found {drawn} non-background pixels"
+            dark > 200,
+            "expected text in the library, saw {dark} dark pixels"
+        );
+        assert!(
+            accent > 200,
+            "expected the primary action, saw {accent} accent pixels"
         );
     }
 
@@ -7757,77 +6871,17 @@ mod tests {
         let (env, _dir, _runtime) = test_env();
         let (view, cx) = cx.add_window_view(|_, _| ProjectsView::new(env));
         cx.run_until_parked();
-        assert!(!view.read_with(cx, |v, _| v.native_library_open()));
+        assert!(!view.read_with(cx, |v, _| v.library_open()));
         let exit = cx.debug_bounds("exit-setup").unwrap().center();
         cx.simulate_click(exit, gpui::Modifiers::default());
         cx.run_until_parked();
-        assert!(view.read_with(cx, |v, _| v.native_library_open()));
+        assert!(view.read_with(cx, |v, _| v.library_open()));
         view.update(cx, |view, cx| view.start_create_project(cx));
         drive_until(cx, "the create dialog opened", |cx| {
             view.read_with(cx, |view, _| {
                 matches!(view.dialog, Some(ProjectDialog::Create(_)))
             })
         });
-    }
-
-    /// Seam A visibility: the chevron's menu open state and the screen's
-    /// single-open coordinator (the old radix menus dismiss each other):
-    /// opening the chevron, grid-sort, or row menu closes the siblings.
-    #[gpui::test]
-    async fn create_menu_coordinator_single_open(cx: &mut TestAppContext) {
-        cx.executor().allow_parking();
-        let (env, _dir, _runtime) = test_env();
-        let view = cx.new(|_| ProjectsView::new(env));
-
-        // Opening the chevron menu closes the grid-sort and row menus.
-        view.update(cx, |view, cx| {
-            view.grid_sort_menu_open = true;
-            view.open_project_menu("/p/1".to_string(), None, cx);
-            view.set_create_menu_open(true, cx);
-        });
-        assert!(
-            view.read_with(cx, |view, _| view.create_menu_open),
-            "the chevron menu opens"
-        );
-        assert!(
-            !view.read_with(cx, |view, _| view.grid_sort_menu_open),
-            "the chevron menu closes the grid-sort menu"
-        );
-        assert!(
-            view.read_with(cx, |view, _| view.open_menu.is_none()),
-            "the chevron menu closes the row menu"
-        );
-
-        // The grid-sort select closes the chevron menu when it opens.
-        view.update(cx, |view, cx| {
-            view.set_create_menu_open(true, cx);
-            view.set_grid_sort_menu_open(true, cx);
-        });
-        assert!(view.read_with(cx, |view, _| view.grid_sort_menu_open));
-        assert!(
-            !view.read_with(cx, |view, _| view.create_menu_open),
-            "the grid-sort menu closes the chevron menu"
-        );
-
-        // The row menu closes both siblings.
-        view.update(cx, |view, cx| {
-            view.set_create_menu_open(true, cx);
-            view.set_grid_sort_menu_open(true, cx);
-            view.open_project_menu("/p/1".to_string(), None, cx);
-        });
-        assert_eq!(
-            view.read_with(cx, |view, _| view.open_menu.clone()),
-            Some(("/p/1".to_string(), None)),
-            "the row menu opens"
-        );
-        assert!(
-            !view.read_with(cx, |view, _| view.create_menu_open),
-            "the row menu closes the chevron menu"
-        );
-        assert!(
-            !view.read_with(cx, |view, _| view.grid_sort_menu_open),
-            "the row menu closes the grid-sort menu"
-        );
     }
 
     /// Seam B continuation: continuing a migration-origin dialog runs
@@ -8098,12 +7152,7 @@ mod tests {
         .unwrap()
     }
 
-    /// The row menu's disable rules as a 16-row matrix: open follows
-    /// `removed || loading` in both views, display follows
-    /// `removed || !valid`, remove follows `loading`; copy is the one
-    /// divergence — the table disables on `removed || !valid`, the grid on
-    /// `!valid` alone, so a removed-but-valid project disables only in the
-    /// table.
+    /// The same menu rules apply to gallery, list and split layouts.
     #[gpui::test]
     async fn row_menu_disable_rules(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -8112,40 +7161,24 @@ mod tests {
         let language = view.read_with(cx, |view, _| view.language);
         let weak = view.downgrade();
 
-        // (exists, valid, loading, grid) → [open, copy, display, remove]
+        // (exists, valid, loading) → [open, copy, display, remove]
         let matrix = [
-            ((true, true, false, false), [false, false, false, false]),
-            ((true, true, false, true), [false, false, false, false]),
-            ((true, true, true, false), [true, false, false, true]),
-            ((true, true, true, true), [true, false, false, true]),
-            ((true, false, false, false), [false, true, true, false]),
-            ((true, false, false, true), [false, true, true, false]),
-            ((true, false, true, false), [true, true, true, true]),
-            ((true, false, true, true), [true, true, true, true]),
-            ((false, true, false, false), [true, true, true, false]),
-            ((false, true, false, true), [true, false, true, false]),
-            ((false, true, true, false), [true, true, true, true]),
-            ((false, true, true, true), [true, false, true, true]),
-            ((false, false, false, false), [true, true, true, false]),
-            ((false, false, false, true), [true, true, true, false]),
-            ((false, false, true, false), [true, true, true, true]),
-            ((false, false, true, true), [true, true, true, true]),
+            ((true, true, false), [false, false, false, false]),
+            ((true, true, true), [true, false, false, true]),
+            ((true, false, false), [false, true, true, false]),
+            ((true, false, true), [true, true, true, true]),
+            ((false, true, false), [true, true, true, false]),
+            ((false, true, true), [true, true, true, true]),
+            ((false, false, false), [true, true, true, false]),
+            ((false, false, true), [true, true, true, true]),
         ];
-        for ((exists, valid, loading, grid), expected) in matrix {
+        for ((exists, valid, loading), expected) in matrix {
             let project = matrix_project(exists, valid);
-            let items = row_actions::menu_items(
-                &env.locales,
-                language,
-                &project,
-                grid,
-                false,
-                loading,
-                &weak,
-            );
+            let items = row_actions::menu_items(&env.locales, language, &project, loading, &weak);
             let disabled: Vec<bool> = items.iter().map(|item| item.is_disabled()).collect();
             assert_eq!(
                 disabled, expected,
-                "rules for ({exists}, {valid}, loading {loading}, grid {grid})"
+                "rules for ({exists}, {valid}, loading {loading})"
             );
         }
     }
@@ -8188,7 +7221,7 @@ mod tests {
             .unwrap()
         };
         let items_for = |project: &TauriProject| {
-            row_actions::menu_items(&env.locales, language, project, false, false, false, &weak)
+            row_actions::menu_items(&env.locales, language, project, false, &weak)
         };
         let my_world = "/home/tester/Projects/MyWorld";
 

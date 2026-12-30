@@ -7,16 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The shared gui-config screen surface (ticket #038 Card 3): the state
-//! machine and the render primitives both gui-config screens (the settings
-//! page and the setup wizard) run on — the environment load/query, the
-//! mirror setters, the pending-write pool with its rollback fold, the pick
-//! validation, and the select/checkbox/row builders in [`render`].
-//!
-//! Setup holds the same live SettingsScreen as the Settings route so
-//! pickers, refreshes and pending writes follow the form between routes.
+//! Settings and setup share the same data, optimistic writes and picker results.
 
-pub mod render;
+pub const BACKUP_FORMATS: [&str; 4] = ["default", "zip-store", "zip-fast", "zip-best"];
 
 use std::path::PathBuf;
 

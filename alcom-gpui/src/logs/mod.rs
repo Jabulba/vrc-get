@@ -16,7 +16,6 @@
 //! through the log sink installed at startup; the old
 //! `useTauriListen("log")` append becomes [`LogScreen::append`].
 
-pub mod render;
 pub(crate) mod session;
 
 #[cfg(test)]
@@ -69,7 +68,6 @@ pub struct LogScreen {
     /// Set when the list grows or the filter changes; the render consumes
     /// it and applies the old effect's scroll decision.
     pub(crate) pending_auto_scroll: bool,
-    pub(crate) scroll: gpui::ScrollHandle,
 
     // The level-filter dropdown.
     pub(crate) level_menu_open: bool,
@@ -98,7 +96,6 @@ impl LogScreen {
             // The old mount effect snaps once the replayed ring is in
             // `logsShown`; the render keeps the arm until bounds are real.
             pending_auto_scroll: true,
-            scroll: gpui::ScrollHandle::new(),
             level_menu_open: false,
             level_menu_handles: Vec::new(),
             level_trigger_fh: None,

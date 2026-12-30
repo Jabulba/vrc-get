@@ -97,9 +97,8 @@ impl Workspace {
 
 impl ProjectsView {
     pub(in crate::projects_view) fn template_modal_open(&self) -> bool {
-        !self.library.classic
-            && (self.library.templates.modal.is_some()
-                || matches!(self.dialog, Some(ProjectDialog::Create(_))))
+        self.library.templates.modal.is_some()
+            || matches!(self.dialog, Some(ProjectDialog::Create(_)))
     }
     fn ensure_catalog(&mut self, store: Arc<TemplatesState>, version: u32, cx: &mut Context<Self>) {
         let ws = &mut self.library.templates;

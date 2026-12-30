@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The native Logs page, backed by the same LogScreen as the classic view.
+//! Native log viewer backed by LogScreen.
 mod row;
 #[cfg(test)]
 mod tests;

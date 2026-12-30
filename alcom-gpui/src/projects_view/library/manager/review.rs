@@ -15,7 +15,11 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let m = self.manage.as_mut()?;
-        if m.confirm.is_none() && m.op.is_none() && !m.workspace.review.empty {
+        if m.missing_dependencies.is_none()
+            && m.confirm.is_none()
+            && m.op.is_none()
+            && !m.workspace.review.empty
+        {
             m.workspace.review_focus = None;
             return None;
         }
@@ -65,6 +69,57 @@ impl ProjectsView {
             .border_color(c.border)
             .shadow_lg()
             .overflow_hidden();
+        if let Some(missing) = &m.missing_dependencies {
+            let title = self.tr("projects:manage:dialog:missing dependencies");
+            let description = self
+                .env
+                .locales
+                .translate_rich(
+                    self.language,
+                    "projects:manage:dialog:missing dependencies description",
+                    &Values::new(),
+                )
+                .to_plain_text();
+            let content =
+                div()
+                    .id("missing-dependencies")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .max_h((size.height - px(120.)).max(px(30.)))
+                    .px(px(padding))
+                    .py(px(22.))
+                    .child(
+                        div()
+                            .text_size(px(18.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(div().my(px(12.)).text_color(c.sub).child(description))
+                    .children(missing.iter().map(|(name, version)| {
+                        div().py(px(4.)).child(format!("{name}  {version}"))
+                    }));
+            let close = c
+                .button(
+                    "close-missing-dependencies",
+                    self.tr("general:button:close"),
+                    None,
+                    Tone::Solid,
+                    s.control,
+                )
+                .debug_selector(|| "close-missing-dependencies".into())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(m) = this.manage.as_mut() {
+                        m.dismiss_review(cx);
+                    }
+                }));
+            let footer = line()
+                .flex_shrink_0()
+                .justify_end()
+                .px(px(padding))
+                .pb(px(18.))
+                .child(close);
+            return Some(shade.child(panel.child(content).child(footer)));
+        }
         let cancel = c
             .button(
                 "cancel-package-review",

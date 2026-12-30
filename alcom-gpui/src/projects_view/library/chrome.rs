@@ -557,7 +557,7 @@ impl ProjectsView {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_layout(mode, cx))),
             );
         }
-        let sort_key = grid::GRID_SORT_OPTIONS
+        let sort_key = listing::SORT_OPTIONS
             .iter()
             .find(|(key, _)| *key == self.sorting.key())
             .unwrap()

@@ -55,7 +55,7 @@ impl ProjectsView {
         let preferred = requested
             .or_else(|| info.last_used_template().map(str::to_owned))
             .or_else(|| info.favorite_templates().first().cloned());
-        let mut state = create::initial_state(info, store.clone(), cx);
+        let mut state = create::initial_state(info, store.clone());
         if let Some(id) = preferred {
             state.template_id = id;
         }

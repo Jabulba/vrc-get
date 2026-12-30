@@ -7,25 +7,12 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The hand-built widget kit (ticket #010): gpui 0.3.0 ships zero widgets,
-//! so every component here is composed from [`crate::theme::Theme`] tokens —
-//! no hardcoded colors or spacing anywhere, no third-party kit dependencies
-//! (fork-fragmentation rule, spec decision #4).
-//!
-//! Each widget mirrors the old UI's shadcn/radix counterpart
-//! (`vrc-get-gui/components/ui/`) in structure and keyboard behavior, and
-//! carries headless render + interaction tests in both themes.
+//! The native workspace shares context menus, notifications and loading feedback.
 
-use gpui::{App, BoxShadow, ClickEvent, ParentElement, Styled, Window, point, px};
+use gpui::{App, BoxShadow, ParentElement, Styled, Window};
 
-pub mod button;
 pub mod context_menu;
-pub mod dialog;
 pub mod dropdown;
-pub mod form;
-pub mod input;
-pub mod progress;
-pub mod reorder;
 pub mod toast;
 
 /// The callback shapes the kit's widgets share: every gpui listener call
@@ -35,8 +22,6 @@ pub mod toast;
 pub type WindowAction = dyn Fn(&mut Window, &mut App);
 pub type IndexAction = dyn Fn(usize, &mut Window, &mut App);
 pub type BoolAction = dyn Fn(bool, &mut Window, &mut App);
-pub type ClickAction = dyn Fn(&ClickEvent, &mut Window, &mut App);
-pub type ReorderAction = dyn Fn(usize, usize, &mut Window, &mut App);
 
 /// A `BoxShadow` from a [`crate::theme::metrics::ShadowGeom`] token with a
 /// palette color at `alpha` (`shadow-<color>/<alpha>` in Tailwind terms).
@@ -68,18 +53,6 @@ pub(crate) fn field_background(theme: &crate::theme::Theme) -> gpui::Rgba {
             .opacity(theme.effects.input_dark_bg_alpha)
     } else {
         theme.colors.card
-    }
-}
-
-/// A zero-offset, zero-blur spread shadow — the `focus-visible:ring-<width>`
-/// token (Tailwind rings are spread-only box shadows).
-pub(crate) fn focus_ring(color: gpui::Rgba, width: gpui::Pixels) -> BoxShadow {
-    BoxShadow {
-        color: color.into(),
-        offset: point(px(0.0), px(0.0)),
-        blur_radius: px(0.0),
-        spread_radius: width,
-        inset: false,
     }
 }
 
@@ -127,7 +100,7 @@ pub fn loading_card(theme: &crate::theme::Theme, message: &str) -> gpui::Div {
                         .text_size(theme.typography.xl)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         // The old UI's literal `text-gray-700`.
-                        .text_color(gpui::rgb(0x374151))
+                        .text_color(colors.loading_text)
                         .child(message.to_string()),
                 ),
         )
