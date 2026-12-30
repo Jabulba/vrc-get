@@ -468,7 +468,16 @@ impl GetProjectRunner {
                 .expect("custom_unity_args")
                 .map(|json| serde_json::from_str(json).expect("custom_unity_args json parse"))
         };
-        let unity_path = row.get(unity_path_col).expect("unity_path");
+        let unity_path: Option<String> = row.get(unity_path_col).expect("unity_path");
+        // Older ALCOM versions wrote a JSON string into this plain TEXT
+        // column. Only decode those values, preserving paths imported from LiteDB.
+        let unity_path = unity_path.map(|path| {
+            if path.starts_with('"') {
+                serde_json::from_str(&path).unwrap_or(path)
+            } else {
+                path
+            }
+        });
         let is_valid = row.get(is_valid_col).expect("is_valid");
         let display_name = row.get(display_name_col).expect("display_name");
 
@@ -854,7 +863,7 @@ impl<'io> ProjectManagement<'io> {
         project_path: &str,
         unity_path: Option<&str>,
     ) -> Result<bool, Error> {
-        check_absolute!(project_path, set_custom_unity_args, Ok(false));
+        check_absolute!(project_path, set_unity_path, Ok(false));
         let project_path = normalize_path_str(project_path);
 
         let tx = (self.sqlite.conn.lock_arc())
@@ -863,10 +872,7 @@ impl<'io> ProjectManagement<'io> {
         let changed = tx
             .prepare("UPDATE projects SET unity_path = ? WHERE path = ?")
             .map_err(Error::SQLite)?
-            .execute((
-                unity_path.map(|x| serde_json::to_string(x).unwrap()),
-                project_path,
-            ))
+            .execute((unity_path, project_path))
             .map_err(Error::SQLite)?;
         tx.commit().map_err(Error::SQLite)?;
         // No need to update litedb since this is a vrc-get-only attribute

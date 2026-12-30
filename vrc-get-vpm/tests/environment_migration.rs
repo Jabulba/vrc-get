@@ -758,6 +758,41 @@ m_EditorVersionWithRevision: 2019.4.31f1 (bd5abf232a62)
     }
 }
 
+#[tokio::test]
+async fn remembered_unity_paths_support_plain_text_and_legacy_json() {
+    let env_dir = get_temp_path("environment");
+    clean_dir(&env_dir);
+    let project = env_dir.join("Sample");
+    std::fs::write(
+        env_dir.join(SETTINGS_JSON),
+        serde_json::json!({ "userProjects": [project] }).to_string(),
+    )
+    .unwrap();
+    let io = DefaultEnvironmentIo::new(env_dir.clone().into());
+    let manager = ProjectManagement::start(&io).await.unwrap();
+    let db = rusqlite::Connection::open(env_dir.join(VRC_GET_SQLITE)).unwrap();
+
+    // LiteDB imports used plain text. Earlier ALCOM builds saved JSON strings.
+    for (stored, expected) in [
+        (r#"/opt/Unity "Beta"/Editor"#, r#"/opt/Unity "Beta"/Editor"#),
+        (
+            r#""/opt/Unity \"Beta\"/Editor""#,
+            r#"/opt/Unity "Beta"/Editor"#,
+        ),
+        (r#""C:\\Unity Hub\\Unity.exe""#, r"C:\Unity Hub\Unity.exe"),
+        (r#""incomplete"#, r#""incomplete"#),
+    ] {
+        db.execute("UPDATE projects SET unity_path = ?", [stored])
+            .unwrap();
+        let found = manager
+            .find_project(project.to_str().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.unity_path(), Some(expected));
+        assert_eq!(manager.get_projects()[0].unity_path(), Some(expected));
+    }
+}
+
 async fn sqlite_migrations_with_projects_in_database_prepare(
     env_dir: &Path,
     env_projects_str: &str,
