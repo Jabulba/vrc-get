@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use crate::{
+    manage::{
+        changes::{CreateChangesCommand, create_changes_command},
+        view::ManageData,
+        workspace::{FilterChange, Plans},
+    },
+    projects_view::tests::{create_test_project, drive_until, seeded_projects, test_env},
+};
+use alcom_core::{
+    dto::{TauriBasePackageInfo, TauriPackage, TauriPackageSource, TauriVersion},
+    operations::project::{
+        TauriPackageChange, TauriPendingProjectChanges, TauriPrereleasePreference,
+        TauriRemoveReason,
+    },
+};
+use gpui::{Modifiers, TestAppContext, point, size};
+
+fn package(id: &str, major: u64, minor: u64, pre: &str) -> TauriPackage {
+    TauriPackage {
+        source: TauriPackageSource::LocalUser,
+        base: TauriBasePackageInfo {
+            name: id.into(),
+            display_name: Some(id.into()),
+            description: Some("A package".into()),
+            keywords: vec![],
+            version: TauriVersion {
+                major,
+                minor,
+                patch: 0,
+                pre: pre.into(),
+                build: String::new(),
+            },
+            unity: None,
+            changelog_url: None,
+            documentation_url: None,
+            vpm_dependencies: vec![],
+            legacy_packages: vec![],
+            is_yanked: false,
+        },
+    }
+}
+
+fn catalog(env: AppEnv) -> ManageScreen {
+    use alcom_core::operations::{
+        packages::TauriRepositoriesInfo, project::TauriProjectDetails, settings::TauriUnityVersions,
+    };
+    let mut m = ManageScreen::new("/home/tester/Projects/MyWorld".into(), env);
+    let mut installed = vec![
+        package("com.vrchat.base", 3, 8, ""),
+        package("toolkit", 1, 0, ""),
+        package("current", 2, 0, ""),
+        package("minor", 1, 0, ""),
+    ];
+    installed[1]
+        .base
+        .vpm_dependencies
+        .push("com.vrchat.base".into());
+    let installed_packages = installed
+        .into_iter()
+        .map(|p| (p.base.name.clone(), p.base))
+        .collect();
+    m.seed_for_capture(
+        ManageData {
+            details: TauriProjectDetails {
+                unity: (2022, 3),
+                unity_str: "2022.3.62f1".into(),
+                unity_revision: None,
+                installed_packages,
+                should_resolve: false,
+                display_name: None,
+            },
+            packages: vec![
+                package("com.vrchat.base", 3, 9, ""),
+                package("toolkit", 2, 0, ""),
+                package("toolkit", 2, 1, "beta.1"),
+                package("current", 1, 0, ""),
+                package("current", 2, 1, "beta.2"),
+                package("minor", 1, 1, ""),
+                package("extra", 1, 0, ""),
+            ],
+            repositories: TauriRepositoriesInfo {
+                user_repositories: vec![],
+                hidden_user_repositories: vec![],
+                hide_local_user_packages: false,
+                show_prerelease_packages: false,
+                use_official_repository: false,
+                use_curated_repository: false,
+            },
+            unity_versions: TauriUnityVersions {
+                unity_paths: vec![],
+                recommended_version: "2022.3.62f1".into(),
+                install_recommended_version_link: String::new(),
+                recommended_6000_0_version: "6000.0.38f1".into(),
+                install_recommended_6000_0_version_link: String::new(),
+            },
+        },
+        None,
+    );
+    m
+}
+
+#[test]
+fn stable_beta_and_major_targets_are_scoped_and_never_downgrade() {
+    let (env, _dir, _runtime) = test_env();
+    let mut m = catalog(env);
+    let results = Results::new(&m);
+    assert_eq!(results.counts, [5, 4, 3]);
+    let scope = Scope::new(&m, &results);
+    assert!(!scope.summary().beta);
+    let plans = Plans::new(&scope, m.load.data().unwrap());
+    assert!(plans.has_beta() && plans.has_major() && plans.sdk_breaking(false));
+    let targets = |beta, skip| {
+        let op = plans.operation(beta, skip).unwrap();
+        let CreateChangesCommand::InstallPackages {
+            installs,
+            prerelease_preference,
+        } = create_changes_command(&op)
+        else {
+            panic!()
+        };
+        assert_eq!(
+            prerelease_preference,
+            if beta {
+                TauriPrereleasePreference::Prerelease
+            } else {
+                TauriPrereleasePreference::Stable
+            }
+        );
+        installs
+    };
+    assert_eq!(targets(false, false).len(), 3);
+    assert_eq!(targets(false, true), [("minor".into(), "1.1.0".into())]);
+    assert_eq!(targets(true, false).len(), 4);
+    assert!(targets(true, true).contains(&("current".into(), "2.1.0-beta.2".into())));
+    assert!(!m.load.data().unwrap().repositories.show_prerelease_packages);
+    m.set_show_prerelease(true);
+    assert!(Scope::new(&m, &Results::new(&m)).summary().beta);
+    m.selected = vec!["extra".into()];
+    let one = Scope::new(&m, &Results::new(&m)).summary();
+    assert!(one.installs && !one.upgrades && !one.beta);
+    m.selected = vec!["toolkit".into()];
+    let scope = Scope::new(&m, &Results::new(&m));
+    assert!(
+        Plans::new(&scope, m.load.data().unwrap())
+            .operation(false, true)
+            .is_none()
+    );
+}
+
+#[test]
+fn selection_survives_search_tabs_and_source_changes_without_widening() {
+    let (env, _dir, _runtime) = test_env();
+    let mut m = catalog(env);
+    m.search = "tool".into();
+    let visible = Results::new(&m);
+    assert_eq!(visible.counts, [1, 1, 1]);
+    let scope = Scope::new(&m, &visible);
+    assert_eq!(scope.label(), "matches");
+    assert_eq!(scope.installed_ids(true), ["toolkit"]);
+    visible.mark(&mut m, None, false);
+    m.search = "VRCHAT".into();
+    m.change_package_tab(Tab::Updates);
+    let sdk = Results::new(&m);
+    assert_eq!((sdk.marked, sdk.selected), (0, 1));
+    sdk.mark(&mut m, None, false);
+    let scope = Scope::new(&m, &Results::new(&m));
+    assert_eq!(scope.installed_ids(false), ["com.vrchat.base", "toolkit"]);
+    assert_eq!(scope.label(), "selected");
+    m.set_hide_local(true);
+    m.search.clear();
+    m.change_package_tab(Tab::Installed);
+    let visible = Results::new(&m);
+    assert_eq!(visible.counts, [4, 4, 0]);
+    assert!(Scope::new(&m, &visible).installed_ids(true).is_empty());
+    assert_eq!(Scope::new(&m, &visible).installed_ids(false).len(), 2);
+    m.set_hide_local(false);
+    m.selected = vec!["temporarily-unavailable".into()];
+    assert!(Scope::new(&m, &Results::new(&m)).rows.is_empty());
+}
+
+#[gpui::test]
+async fn native_table_details_shift_select_filters_and_back(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.manage = Some(catalog(env.clone()));
+        v.library.favorites = true;
+        v.search_query = "world".into();
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    cx.simulate_click(point(px(414.), px(385.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(
+            v.manage.as_ref().unwrap().workspace.expanded.as_deref(),
+            Some("com.vrchat.base")
+        )
+    });
+    cx.simulate_click(point(px(414.), px(385.)), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(290.), px(385.)), Modifiers::default());
+    cx.simulate_click(
+        point(px(290.), px(516.)),
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.manage.as_ref().unwrap().selected.len(), 3)
+    });
+    cx.simulate_click(point(px(1386.), px(224.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.manage.as_ref().unwrap().workspace.bulk_menu.is_some())
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_click(point(px(1300.), px(274.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert!(m.workspace.filters.is_some());
+        assert!(m.workspace.bulk_menu.is_none());
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_click(point(px(860.), px(276.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert_eq!(m.workspace.tab, Tab::Updates);
+        assert!(m.workspace.filters.is_none());
+    });
+    cx.simulate_click(point(px(416.), px(272.)), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_input("tool");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert_eq!(m.search, "tool");
+        assert_eq!(Results::new(m).visible.len(), 1);
+    });
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.manage.as_ref().unwrap().search, "too")
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.manage.as_ref().unwrap().search, ""));
+    cx.simulate_click(point(px(301.), px(39.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.manage.is_none() && v.library.favorites);
+        assert_eq!(v.search_query, "world");
+    });
+    cx.update(|window, cx| view.update(cx, |v, cx| v.focus_search(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    });
+    cx.simulate_input("avatar");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.search_query, "avatar"));
+}
+
+#[gpui::test]
+async fn dependency_warning_and_apply_delay_use_the_resolved_changes(cx: &mut TestAppContext) {
+    let (env, _dir, _runtime) = test_env();
+    let view = cx.new(|_| ProjectsView::new(env.clone()));
+    view.update(cx, |_, cx| {
+        let mut m = catalog(env);
+        let id = "com.vrchat.base";
+        let op = RequestedOperation::BulkRemoved {
+            package_ids: vec![id.into()],
+        };
+        let mut changes = TauriPendingProjectChanges {
+            changes_version: 1,
+            package_changes: vec![(
+                id.into(),
+                TauriPackageChange::Remove(TauriRemoveReason::Requested),
+            )],
+            conflicts: vec![],
+            skipped_missing: vec![],
+            remove_legacy_files: vec![],
+            remove_legacy_folders: vec![],
+        };
+        m.open_confirm(changes, op.clone(), cx);
+        let plan = m.confirm.as_ref().unwrap();
+        assert_eq!(
+            plan.missing_after_removal,
+            ["toolkit still requires com.vrchat.base."]
+        );
+        assert!(!plan.accepts_clicks());
+        m.apply_with_backup(false, cx);
+        changes = m.confirm.take().unwrap().changes;
+        changes.package_changes.push((
+            "toolkit".into(),
+            TauriPackageChange::Remove(TauriRemoveReason::Requested),
+        ));
+        m.open_confirm(changes, op, cx);
+        let plan = m.confirm.as_ref().unwrap();
+        assert!(plan.missing_after_removal.is_empty());
+        assert!(plan.accepts_clicks());
+    });
+}
+
+/// Resolve two local versions through the same cache as a real project. Keep
+/// the network disabled and the library, package folders and backups temporary.
+#[gpui::test]
+async fn real_resolver_replans_and_a_failed_backup_prevents_writes(cx: &mut TestAppContext) {
+    use crate::manage::view::ManageEffect;
+    use std::fs;
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let project = create_test_project(dir.path(), "Local");
+    let package = "com.example.local";
+    let manifest = project.join("Packages/vpm-manifest.json");
+    let before = fs::read(&manifest).unwrap();
+    let backups = dir.path().join("Backups");
+    fs::write(&backups, "not a directory").unwrap();
+    let versions = ["1.0.0", "1.1.0-beta.1"].map(|version| {
+        let path = dir.path().join(version);
+        fs::create_dir(&path).unwrap();
+        let json = serde_json::json!({
+            "name": package, "version": version, "displayName": "Local package", "url": ""
+        });
+        fs::write(path.join("package.json"), json.to_string()).unwrap();
+        path.to_string_lossy().into_owned()
+    });
+    runtime.block_on(async {
+        let mut settings = env.settings.load_mut(&env.io).await.unwrap();
+        settings.set_ignore_official_repository(true);
+        settings.set_ignore_curated_repository(true);
+        settings.set_project_backup_path(backups.to_str().unwrap());
+        settings.require_save();
+        settings.save().await.unwrap();
+        alcom_core::operations::packages::add_user_packages(
+            &env.settings,
+            &env.packages,
+            &env.io,
+            versions.to_vec(),
+        )
+        .await
+        .unwrap();
+    });
+    let view = cx.new(|_| ProjectsView::new(env.clone()));
+    view.update(cx, |v, cx| {
+        v.open_manage(project.to_string_lossy().into_owned(), cx)
+    });
+    drive_until(cx, "local catalog", |cx| {
+        view.read_with(cx, |v, _| !v.manage.as_ref().unwrap().is_loading())
+    });
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        assert_eq!(m.rows.len(), 1, "{:?}", m.load);
+        m.change_filters(FilterChange::Prerelease(true), cx);
+    });
+    drive_until(cx, "filter write", |cx| {
+        view.read_with(cx, |v, _| !v.manage.as_ref().unwrap().is_loading())
+    });
+    assert!(
+        runtime
+            .block_on(env.settings.load(&env.io))
+            .unwrap()
+            .show_prerelease_packages()
+    );
+    view.update(cx, |v, cx| {
+        v.manage
+            .as_mut()
+            .unwrap()
+            .change_filters(FilterChange::Reset, cx)
+    });
+    drive_until(cx, "reset filters", |cx| {
+        view.read_with(cx, |v, _| !v.manage.as_ref().unwrap().is_loading())
+    });
+    let settle = |cx: &mut TestAppContext| {
+        drive_until(cx, "local resolver", |cx| {
+            view.update(cx, |v, cx| {
+                let m = v.manage.as_mut().unwrap();
+                let effects = m.drain(&v.env.locales, v.language, cx);
+                assert!(
+                    !effects.iter().any(|e| matches!(e, ManageEffect::Reload)),
+                    "resolver failed"
+                );
+                m.confirm.is_some()
+            })
+        });
+    };
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        m.selected = vec![package.into()];
+        m.review_scope(false, cx);
+    });
+    settle(cx);
+    let stable_version = view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        let plan = m.confirm.as_ref().unwrap();
+        assert!(!plan.prerelease);
+        let version = plan.changes.changes_version;
+        m.replan(true, false, cx);
+        assert!(m.confirm.is_none());
+        version
+    });
+    settle(cx);
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        let plan = m.confirm.as_ref().unwrap();
+        assert_ne!(stable_version, plan.changes.changes_version);
+        assert!(plan.prerelease && plan.needs_check);
+        m.dismiss_review(cx);
+        assert_eq!(m.selected, [package]);
+        assert!(m.confirm.is_none() && m.op.is_none());
+    });
+    assert!(
+        !runtime
+            .block_on(env.settings.load(&env.io))
+            .unwrap()
+            .show_prerelease_packages()
+    );
+    for failing in [true, false] {
+        if !failing {
+            fs::remove_file(&backups).unwrap();
+        }
+        view.update(cx, |v, cx| {
+            let m = v.manage.as_mut().unwrap();
+            m.selected = vec![package.into()];
+            m.review_scope(false, cx);
+        });
+        settle(cx);
+        view.update(cx, |v, cx| {
+            v.manage.as_mut().unwrap().apply_with_backup(true, cx)
+        });
+        drive_until(cx, "apply settled", |cx| {
+            view.update(cx, |v, cx| {
+                let m = v.manage.as_mut().unwrap();
+                m.drain(&v.env.locales, v.language, cx);
+                m.op.is_none()
+            })
+        });
+        if failing {
+            assert_eq!(fs::read(&manifest).unwrap(), before);
+        }
+    }
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
+    assert_eq!(value["locked"][package]["version"], "1.0.0");
+    // Exercise the Reinstall all path using the actual manifest we just wrote.
+    view.update(cx, |v, cx| v.manage.as_mut().unwrap().load(cx));
+    drive_until(cx, "installed package", |cx| {
+        view.read_with(cx, |v, _| !v.manage.as_ref().unwrap().is_loading())
+    });
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        let package_ids = Scope::new(m, &Results::new(m)).installed_ids(true);
+        assert_eq!(package_ids, [package]);
+        m.request_operation(RequestedOperation::BulkReinstalled { package_ids }, cx);
+    });
+    settle(cx);
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        let plan = m.confirm.as_ref().unwrap();
+        assert_eq!(plan.changes.package_changes.len(), 1);
+        assert_eq!(
+            plan.grouped[0].0,
+            crate::manage::changes::PackageChangeCategory::Reinstall
+        );
+        m.dismiss_review(cx);
+    });
+    assert!(
+        project
+            .join("Packages")
+            .join(package)
+            .join("package.json")
+            .exists()
+    );
+}
+#[gpui::test]
+async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppContext) {
+    use crate::manage::{
+        migration::ProjectBackupType,
+        migration_flow::{MigrationFlow, MigrationPhase},
+    };
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        let mut m = catalog(env.clone());
+        let mut versions = m.load.data().unwrap().unity_versions.clone();
+        let target = "2022.3.22f1";
+        versions.unity_paths = ["/opt/editor", "/opt/other"]
+            .map(|path| (path.to_owned(), target.to_owned(), false))
+            .into();
+        m.migration = Some(MigrationFlow::new(
+            target.into(),
+            "2019.4.31f1".into(),
+            true,
+            true,
+            &versions,
+            m.project_path.clone(),
+        ));
+        v.manage = Some(m);
+        v
+    });
+    cx.simulate_resize(size(px(420.), px(754.)));
+    cx.run_until_parked();
+    for id in [
+        "close-source-dialog",
+        "migration-Copy",
+        "migration-BackupArchive",
+        "migration-None",
+        "confirm-migration",
+    ] {
+        let b = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        assert!(b.left() >= px(12.) && b.right() <= px(408.) && b.bottom() <= px(754.));
+    }
+    let select = cx.debug_bounds("migration-BackupArchive").unwrap();
+    cx.simulate_click(select.center(), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let flow = v.manage.as_ref().unwrap().migration.as_ref().unwrap();
+        assert_eq!(flow.backup_type, Some(ProjectBackupType::BackupArchive));
+        assert!(matches!(flow.phase, MigrationPhase::ConfirmBackup { .. }));
+        assert!(flow.operation.is_none());
+    });
+    let button = cx.debug_bounds("confirm-migration").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let flow = v.manage.as_ref().unwrap().migration.as_ref().unwrap();
+        assert_eq!(flow.backup_type, Some(ProjectBackupType::BackupArchive));
+        assert!(matches!(flow.phase, MigrationPhase::SelectUnity { .. }));
+        assert!(flow.operation.is_none());
+    });
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| {
+        assert!(v.manage.as_ref().unwrap().migration.is_none())
+    });
+}

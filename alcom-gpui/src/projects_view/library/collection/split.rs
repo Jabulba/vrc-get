@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+
+impl ProjectsView {
+    pub(super) fn split(
+        &self,
+        projects: &[&TauriProject],
+        c: Palette,
+        s: Size,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(current) = self.library.current(projects) else {
+            return div();
+        };
+        let horizontal = s.inner <= 696.;
+        let (width, gap) = if horizontal {
+            (s.inner, 12.)
+        } else if s.inner <= 795. {
+            (210., 12.)
+        } else if s.inner <= 930. {
+            (223., 16.)
+        } else {
+            ((s.inner * 0.28).max(228.), s.pad.min(28.))
+        };
+        let picker = div()
+            .id("split-picker")
+            .flex()
+            .min_h_0()
+            .flex_shrink_0()
+            .w(px(width))
+            .gap(px(4.))
+            .border_color(c.border)
+            .when(horizontal, |d| d.overflow_x_scroll().pb(px(4.)))
+            .when(!horizontal, |d| {
+                d.h_full()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .border_r_1()
+                    .pr(px(if s.inner < 980. { 10. } else { 14. }))
+            })
+            .track_scroll(&self.library.scroll)
+            .when_some(self.library.list_focus.as_ref(), |d, focus| {
+                d.track_focus(focus)
+            })
+            .on_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    let key = match (horizontal, event.keystroke.key.as_ref()) {
+                        (true, "left") => "up",
+                        (true, "right") => "down",
+                        (_, key) => key,
+                    };
+                    let projects = this.library_projects();
+                    if let Some(index) = this.library.next(key, &projects) {
+                        let path = projects[index].path().to_owned();
+                        this.inspect(path, window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .children(
+                projects
+                    .iter()
+                    .map(|p| self.browser_item(p, p.path() == current.path(), c, s, cx)),
+            );
+        let detail_width = if horizontal {
+            s.inner
+        } else {
+            s.inner - width - gap
+        };
+        let detail = div()
+            .id("project-detail")
+            .min_w_0()
+            .min_h_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .pb(px(s.pad))
+            .overflow_y_scroll()
+            .track_scroll(&self.library.detail_scroll)
+            .child(self.detail(current, detail_width, c, s, cx));
+        div()
+            .flex()
+            .size_full()
+            .gap(px(gap))
+            .min_w_0()
+            .when(horizontal, |d| d.flex_col())
+            .child(picker)
+            .child(detail)
+    }
+
+    fn browser_item(
+        &self,
+        p: &TauriProject,
+        active: bool,
+        c: Palette,
+        s: Size,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let path = p.path().to_owned();
+        let tight = s.inner < 980.;
+        let (w, h) = if s.inner <= 795. {
+            (34., 36.)
+        } else if s.compact {
+            (38., 36.)
+        } else if tight {
+            (44., 42.)
+        } else {
+            (52., 48.)
+        };
+        let subtitle = if let Some(problem) = unavailable(p) {
+            problem.to_owned()
+        } else {
+            format!("{} · {}", self.kind(p).1, self.modified(p))
+        };
+        self.project_container(p, cx)
+            .items_center()
+            .cursor_pointer()
+            .rounded(px(10.))
+            .when(s.inner <= 696., |d| d.w(px(202.)))
+            .p(px(if s.compact {
+                6.
+            } else if tight {
+                8.
+            } else {
+                10.
+            }))
+            .gap(px(if tight || s.compact { 8. } else { 11. }))
+            .border_1()
+            .border_color(rgba(0))
+            .when(active, |d| {
+                d.border_color(c.tint).bg(c.wash).text_color(c.accent)
+            })
+            .when(!active, |d| d.hover(move |d| d.bg(c.soft)))
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.inspect(path.clone(), window, cx)),
+            )
+            .child(self.artwork(p, h, false).w(px(w)).rounded(px(8.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(if s.compact { 1. } else { 3. }))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(if s.compact { 13. } else { 14. }))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title(p).to_owned()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(c.sub)
+                            .text_size(px(if tight || s.compact { 11.5 } else { 12.5 }))
+                            .child(subtitle),
+                    ),
+            )
+            .when(p.favorite(), |d| d.child(favorite_icon(true, c.sub, 14.)))
+    }
+
+    fn detail(
+        &self,
+        p: &TauriProject,
+        width: f32,
+        c: Palette,
+        s: Size,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let height = if s.compact {
+            (width * 0.24).clamp(142., 207.)
+        } else if self.library.prefs.hide_covers {
+            165.
+        } else {
+            (width * 0.34).clamp(180., 300.)
+        };
+        let photo = div()
+            .relative()
+            .w_full()
+            .h(px(height))
+            .overflow_hidden()
+            .rounded(px(15.))
+            .child(self.artwork(p, height, true))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x08091300), 0.3),
+                linear_color_stop(rgba(0x080913da), 1.),
+            )))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(20.))
+                    .left(px(24.))
+                    .right(px(24.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(7.))
+                    .child(self.kind_badge(p))
+                    .child(
+                        div()
+                            .truncate()
+                            .max_w_full()
+                            .text_color(rgb(0xffffff))
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px((width * 0.05).clamp(27., 39.)))
+                            .line_height(px((width * 0.06).clamp(32., 47.)))
+                            .child(title(p).to_owned()),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(18.))
+                    .right(px(18.))
+                    .child(self.star(p, c, true, 36., cx)),
+            );
+        let small = width < 460.;
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap(px(if small { 6. } else { 10. }))
+            .mt(px(if s.compact { 14. } else { 20. }))
+            .child(self.launch(p, c, s.control, true, cx))
+            .child(self.manage_button(p, c, s.control, !small, cx))
+            .when(width >= 355., |d| {
+                d.child(self.backup_action(p, c, s.control, Tone::Solid, !small, cx))
+            })
+            .child(div().flex_1())
+            .child(self.more(p, c, cx));
+        let facts = div()
+            .flex()
+            .items_center()
+            .mt(px(if s.compact { 14. } else { 21. }))
+            .mb(px(4.))
+            .py(px(if s.compact { 10. } else { 15. }))
+            .line_height(px(19.5))
+            .rounded(px(10.))
+            .bg(c.nav)
+            .border_1()
+            .border_color(c.border)
+            .children(
+                [
+                    (Icon::Box, "Unity editor", p.unity().to_owned()),
+                    (Icon::Clock3, "Modified", self.modified(p)),
+                    (
+                        Icon::CalendarDays,
+                        "Added",
+                        listing::day_string(p.created_at()),
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(index, (icon, label, value))| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .flex_1()
+                        .gap(px(4.))
+                        .px(px(if small { 7. } else { 18. }))
+                        .when(index != 0, |d| d.border_l_1().border_color(c.border))
+                        .text_size(px(if small { 11.5 } else { 12.8 }))
+                        .child(metadata(icon, c.sub, label))
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(if small { 12. } else { 14.5 }))
+                                .child(value),
+                        )
+                }),
+            );
+        let disabled = unavailable(p).is_some() || self.loading();
+        let path = p.path().to_owned();
+        let folder = c
+            .button(
+                "open-directory",
+                "",
+                Some(Icon::FolderOpen),
+                Tone::Bare,
+                s.control,
+            )
+            .when(!p.is_exists(), |d| d.cursor_default().opacity(0.5))
+            .when(p.is_exists(), |d| {
+                d.on_click(cx.listener(move |this, _, _, _| this.menu_open_directory(path.clone())))
+            });
+        let path = p.path().to_owned();
+        let launch = c
+            .button(
+                "options",
+                "",
+                Some(Icon::SlidersHorizontal),
+                Tone::Bare,
+                s.control,
+            )
+            .when(disabled, |d| d.cursor_default().opacity(0.5))
+            .when(!disabled, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_launch_options_dialog(path.clone(), cx)
+                }))
+            });
+        let warning = unavailable(p).or_else(|| match PackageAction::for_project(p) {
+            PackageAction::Manage => None,
+            PackageAction::Migrate => Some("Migrate the legacy SDK to VPM to manage packages."),
+            PackageAction::Sdk2 => Some("Upgrade SDK2 to SDK3 manually before migrating."),
+            PackageAction::Upm => Some("Package management is unavailable for UPM projects."),
+            PackageAction::UnityTooOld => Some("Package management requires Unity 2018 or newer."),
+        });
+        let setting = |icon, label: &'static str, value: String, button: Stateful<Div>| {
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(14.))
+                .h(px(if s.compact { 60. } else { 74. }))
+                .when(label != "Launch options", |d| {
+                    d.border_b_1().border_color(c.border)
+                })
+                .child(
+                    div()
+                        .flex()
+                        .w(px(32.))
+                        .justify_center()
+                        .child(mark(icon, 19., c.sub)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_color(c.sub)
+                                .text_size(px(12.5))
+                                .child(value),
+                        ),
+                )
+                .child(button)
+        };
+        let path = p.path().to_owned();
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_shrink_0()
+            .child(photo)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px(px(2.))
+                    .child(actions)
+                    .when_some(warning, |d, text| {
+                        d.child(div().mt(px(12.)).text_color(c.warning).child(text))
+                    })
+                    .child(facts)
+                    .when(warning.is_none(), |d| {
+                        d.child(setting(
+                            Icon::Package,
+                            "Packages",
+                            self.library.details.packages_label(),
+                            c.button(
+                                "review-packages",
+                                if self.library.details.updates.is_some_and(|n| n > 0) {
+                                    "Review updates"
+                                } else {
+                                    "Review packages"
+                                },
+                                Some(Icon::ArrowUp),
+                                Tone::Active,
+                                s.control,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let updates =
+                                        this.library.details.updates.is_some_and(|n| n > 0);
+                                    this.open_manage(path.clone(), cx);
+                                    if updates && let Some(m) = this.manage.as_mut() {
+                                        m.change_package_tab(
+                                            crate::manage::workspace::Tab::Updates,
+                                        );
+                                    }
+                                },
+                            )),
+                        ))
+                    })
+                    .child(setting(
+                        Icon::Folder,
+                        "Project folder",
+                        p.path().to_owned(),
+                        folder,
+                    ))
+                    .child(setting(
+                        Icon::Settings2,
+                        "Launch options",
+                        self.library
+                            .details
+                            .arguments
+                            .clone()
+                            .unwrap_or_else(|| "Unity arguments".into()),
+                        launch,
+                    )),
+            )
+    }
+}

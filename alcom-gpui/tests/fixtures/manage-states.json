@@ -1,0 +1,510 @@
+{
+	"globalInfo": {
+		"language": "en",
+		"theme": "light",
+		"version": "2.3.0",
+		"commitHash": "deadbeef",
+		"osType": "Linux",
+		"arch": "x86_64",
+		"osInfo": "Fedora Linux 45 (Workstation Edition)",
+		"webviewVersion": "harness-chromium",
+		"appData": "/home/tester/.config/com.anatawa12.vrc-get-gui",
+		"defaultUnityArguments": [],
+		"vpmHomeFolder": "/home/tester/VRCGET",
+		"checkForUpdates": false,
+		"setupPages": [
+			[
+				"Appearance",
+				"/setup/appearance/"
+			],
+			[
+				"UnityHub",
+				"/setup/unity-hub/"
+			],
+			[
+				"Unity",
+				"/setup/unity/"
+			],
+			[
+				"ProjectPath",
+				"/setup/project-path/"
+			],
+			[
+				"Backups",
+				"/setup/backups/"
+			]
+		],
+		"shouldInstallDeepLink": false,
+		"registersAlcomScheme": true
+	},
+	"clock": {
+		"fixedNow": "2026-06-15T12:00:00Z"
+	},
+	"commands": {
+		"environment_language": "en",
+		"environment_theme": "light",
+		"environment_get_project_sorting": "lastModified",
+		"environment_project_view_mode": "List",
+		"environment_gui_animation": false,
+		"environment_gui_compact": false,
+		"environment_logs_level": [
+			"Debug",
+			"Error",
+			"Warn",
+			"Info"
+		],
+		"environment_get_finished_setup_pages": [],
+		"environment_wait_for_unity_hub_update": null,
+		"environment_projects": {
+			"projects": [
+				{
+					"name": "AvatarWorld",
+					"path": "/home/tester/Projects/AvatarWorld",
+					"project_type": "Avatars",
+					"unity": "2022.3.62f1",
+					"unity_revision": "a3f0e8e",
+					"last_modified": 1781481600000,
+					"created_at": 1749043200000,
+					"display_name": null,
+					"favorite": false,
+					"is_exists": true,
+					"is_valid": true
+				},
+				{
+					"name": "MyWorld",
+					"path": "/home/tester/Projects/MyWorld",
+					"project_type": "Worlds",
+					"unity": "2022.3.62f1",
+					"unity_revision": "a3f0e8e",
+					"last_modified": 1781308800000,
+					"created_at": 1746364800000,
+					"display_name": "My Cool World",
+					"favorite": false,
+					"is_exists": true,
+					"is_valid": true
+				},
+				{
+					"name": "SDK2World",
+					"path": "/home/tester/Projects/SDK2World",
+					"project_type": "LegacySdk2",
+					"unity": "2019.4.31f1",
+					"unity_revision": null,
+					"last_modified": 1743523200000,
+					"created_at": 1600000000000,
+					"display_name": null,
+					"favorite": false,
+					"is_exists": true,
+					"is_valid": true
+				}
+			],
+			"only_in_vcc": [],
+			"only_in_vrc_get": []
+		},
+		"project_unity_status": {
+			"status": "Closed",
+			"can_bring_to_front": false
+		},
+		"project_is_unity_launching": false,
+		"project_details": {
+			"unity": [
+				2022,
+				3
+			],
+			"unity_str": "2022.3.62f1",
+			"unity_revision": "a3f0e8e",
+			"installed_packages": [
+				[
+					"com.vrchat.base",
+					{
+						"name": "com.vrchat.base",
+						"display_name": "VRCWorldsBase",
+						"description": "Base SDK for VRC Worlds",
+						"keywords": [],
+						"version": {
+							"major": 3,
+							"minor": 9,
+							"patch": 0,
+							"pre": "",
+							"build": ""
+						},
+						"unity": [
+							2022,
+							3
+						],
+						"changelog_url": null,
+						"documentation_url": null,
+						"vpm_dependencies": [],
+						"legacy_packages": [],
+						"is_yanked": false,
+						"source": {
+							"Remote": {
+								"id": "official",
+								"display_name": "VRChat Official"
+							}
+						}
+					}
+				],
+				[
+					"com.example.updatable",
+					{
+						"name": "com.example.updatable",
+						"display_name": "UpdatablePkg",
+						"description": "An updatable test package",
+						"keywords": [],
+						"version": {
+							"major": 1,
+							"minor": 0,
+							"patch": 0,
+							"pre": "",
+							"build": ""
+						},
+						"unity": null,
+						"changelog_url": null,
+						"documentation_url": null,
+						"vpm_dependencies": [],
+						"legacy_packages": [],
+						"is_yanked": false,
+						"source": {
+							"Remote": {
+								"id": "official",
+								"display_name": "VRChat Official"
+							}
+						}
+					}
+				],
+				[
+					"com.example.yanked",
+					{
+						"name": "com.example.yanked",
+						"display_name": "YankedPkg",
+						"description": "A yanked test package",
+						"keywords": [],
+						"version": {
+							"major": 1,
+							"minor": 0,
+							"patch": 0,
+							"pre": "",
+							"build": ""
+						},
+						"unity": null,
+						"changelog_url": null,
+						"documentation_url": null,
+						"vpm_dependencies": [],
+						"legacy_packages": [],
+						"is_yanked": false,
+						"source": {
+							"Remote": {
+								"id": "official",
+								"display_name": "VRChat Official"
+							}
+						}
+					}
+				]
+			],
+			"should_resolve": false,
+			"display_name": null
+		},
+		"project_get_unity_path": "/opt/unity/2022.3.62f1",
+		"environment_get_settings": {
+			"default_project_path": "/home/tester/Projects",
+			"project_backup_path": "/home/tester/Backups",
+			"unity_hub": "/opt/unity-hub",
+			"unity_cli": null,
+			"unity_paths": [
+				[
+					"/opt/unity/2022.3.62f1",
+					"2022.3.62f1",
+					true
+				],
+				[
+					"/opt/unity/2019.4.31f1",
+					"2019.4.31f1",
+					false
+				]
+			],
+			"show_prerelease_packages": false,
+			"use_official_repository": true,
+			"use_curated_repository": true,
+			"backup_format": "zip",
+			"release_channel": "stable",
+			"use_alcom_for_vcc_protocol": true,
+			"default_unity_arguments": null,
+			"unity_environment_variables": {},
+			"gui_animation": false,
+			"gui_compact": false,
+			"unity_hub_access_method": "ReadConfig",
+			"exclude_vpm_packages_from_backup": false,
+			"project_list_sync_mode": "ProjectsUnion",
+			"libxml2_missing_action": "Ask",
+			"libxml2_bundled_available": false
+		},
+		"environment_repositories_info": {
+			"user_repositories": [
+				{
+					"index": 0,
+					"id": "official",
+					"url": "https://vrcget.vrchat.com/official?download=1",
+					"display_name": "VRChat Official"
+				},
+				{
+					"index": 1,
+					"id": "curated",
+					"url": "https://vrcget.vrchat.com/curated?download=1",
+					"display_name": "VRChat Curated"
+				}
+			],
+			"hidden_user_repositories": [],
+			"hide_local_user_packages": false,
+			"show_prerelease_packages": false,
+			"use_official_repository": true,
+			"use_curated_repository": true
+		},
+		"environment_packages": [
+			{
+				"name": "com.vrchat.base",
+				"display_name": "VRCWorldsBase",
+				"description": "Base SDK for VRC Worlds",
+				"keywords": [
+					"vrchat"
+				],
+				"version": {
+					"major": 3,
+					"minor": 9,
+					"patch": 0,
+					"pre": "",
+					"build": ""
+				},
+				"unity": [
+					2022,
+					3
+				],
+				"changelog_url": null,
+				"documentation_url": null,
+				"vpm_dependencies": [],
+				"legacy_packages": [],
+				"is_yanked": false,
+				"source": {
+					"Remote": {
+						"id": "official",
+						"display_name": "VRChat Official"
+					}
+				}
+			},
+			{
+				"name": "com.example.updatable",
+				"display_name": "UpdatablePkg",
+				"description": "An updatable test package",
+				"keywords": [
+					"upd"
+				],
+				"version": {
+					"major": 1,
+					"minor": 0,
+					"patch": 0,
+					"pre": "",
+					"build": ""
+				},
+				"unity": null,
+				"changelog_url": null,
+				"documentation_url": null,
+				"vpm_dependencies": [],
+				"legacy_packages": [],
+				"is_yanked": false,
+				"source": {
+					"Remote": {
+						"id": "official",
+						"display_name": "VRChat Official"
+					}
+				}
+			},
+			{
+				"name": "com.example.updatable",
+				"display_name": "UpdatablePkg",
+				"description": "An updatable test package",
+				"keywords": [
+					"upd"
+				],
+				"version": {
+					"major": 1,
+					"minor": 1,
+					"patch": 0,
+					"pre": "",
+					"build": ""
+				},
+				"unity": null,
+				"changelog_url": "https://example.com/changelog",
+				"documentation_url": null,
+				"vpm_dependencies": [],
+				"legacy_packages": [],
+				"is_yanked": false,
+				"source": {
+					"Remote": {
+						"id": "official",
+						"display_name": "VRChat Official"
+					}
+				}
+			},
+			{
+				"name": "com.example.local",
+				"display_name": null,
+				"description": "A local test package",
+				"keywords": [],
+				"version": {
+					"major": 1,
+					"minor": 0,
+					"patch": 0,
+					"pre": "",
+					"build": ""
+				},
+				"unity": null,
+				"changelog_url": null,
+				"documentation_url": null,
+				"vpm_dependencies": [],
+				"legacy_packages": [],
+				"is_yanked": false,
+				"source": "LocalUser"
+			},
+			{
+				"name": "com.example.yanked",
+				"display_name": "YankedPkg",
+				"description": "A yanked test package",
+				"keywords": [],
+				"version": {
+					"major": 1,
+					"minor": 0,
+					"patch": 0,
+					"pre": "",
+					"build": ""
+				},
+				"unity": null,
+				"changelog_url": null,
+				"documentation_url": null,
+				"vpm_dependencies": [],
+				"legacy_packages": [],
+				"is_yanked": true,
+				"source": {
+					"Remote": {
+						"id": "official",
+						"display_name": "VRChat Official"
+					}
+				}
+			}
+		],
+		"environment_get_user_packages": [
+			{
+				"path": "/home/tester/VRCGET/Packages/com.example.local",
+				"package": {
+					"name": "com.example.local",
+					"display_name": null,
+					"description": "A local test package",
+					"keywords": [],
+					"version": {
+						"major": 1,
+						"minor": 0,
+						"patch": 0,
+						"pre": "",
+						"build": ""
+					},
+					"unity": null,
+					"changelog_url": null,
+					"documentation_url": null,
+					"vpm_dependencies": [],
+					"legacy_packages": [],
+					"is_yanked": false
+				}
+			}
+		],
+		"environment_project_creation_information": {
+			"templates": [
+				{
+					"display_name": "Blank World",
+					"id": "blank-world",
+					"unity_versions": [
+						"2022.3.62f1"
+					],
+					"update_date": "2026-05-01T00:00:00Z",
+					"has_unitypackage": false,
+					"source_path": null,
+					"available": true
+				},
+				{
+					"display_name": "Blank Avatar",
+					"id": "blank-avatar",
+					"unity_versions": [
+						"2022.3.62f1"
+					],
+					"update_date": "2026-05-01T00:00:00Z",
+					"has_unitypackage": true,
+					"source_path": "/home/tester/Templates/blank-avatar",
+					"available": true
+				}
+			],
+			"recent_project_locations": [
+				"/home/tester/Projects"
+			],
+			"favorite_templates": [
+				"blank-world"
+			],
+			"last_used_template": "blank-world",
+			"templates_version": 1,
+			"default_path": "/home/tester/Projects"
+		},
+		"environment_get_alcom_template": {
+			"display_name": "Blank World",
+			"base": "blank-world",
+			"unity_version": "2022.3.62f1",
+			"vpm_dependencies": {
+				"com.vrchat.base": "3.9.0"
+			},
+			"unity_packages": []
+		},
+		"util_is_bad_hostname": false,
+		"util_get_log_entries": [
+			{
+				"time": "2026-06-15T11:58:00Z",
+				"level": "Info",
+				"target": "vrc_get_gui::main",
+				"message": "ALCOM started",
+				"gui_toast": false
+			},
+			{
+				"time": "2026-06-15T11:59:00Z",
+				"level": "Warn",
+				"target": "vrc_get_gui::unity",
+				"message": "Unity Hub not found at /opt/unity-hub",
+				"gui_toast": false
+			},
+			{
+				"time": "2026-06-15T11:59:30Z",
+				"level": "Error",
+				"target": "vrc_get_gui::repo",
+				"message": "failed to fetch repository metadata",
+				"gui_toast": false
+			}
+		],
+		"util_check_for_update": null,
+		"util_check_for_update_background": null,
+		"deep_link_has_add_repository": false,
+		"deep_link_take_add_repository": null,
+		"deep_link_take_import_repositories": null,
+		"deep_link_imported_clear_non_toasted_count": 0,
+		"environment_unity_versions": {
+			"unity_paths": [
+				[
+					"/opt/unity/2022.3.62f1",
+					"2022.3.62f1",
+					true
+				],
+				[
+					"/opt/unity/2019.4.31f1",
+					"2019.4.31f1",
+					false
+				]
+			],
+			"recommended_version": "2022.3.62f1",
+			"install_recommended_version_link": "https://unity.com/download",
+			"recommended_6000_0_version": "6000.0.38f1",
+			"install_recommended_6000_0_version_link": "https://unity.com/download"
+		}
+	}
+}

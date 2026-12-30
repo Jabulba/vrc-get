@@ -1,0 +1,104 @@
+[package]
+name = "alcom-core"
+version = "0.1.0"
+description = "Core ALCOM operations for the native GPUI frontend"
+
+homepage.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[dependencies]
+vrc-get-vpm = { path = "../../vrc-get-vpm", features = ["experimental-project-management", "experimental-unity-management"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_with = { version = "3", features = ["base64"] }
+flate2 = "1"
+reqwest = { version = "0.13", features = ["gzip", "brotli", "json"] }
+arc-swap = "1"
+log = { version = "0.4", features = ["std", "kv"] }
+jiff = { version = "1", features = ["serde"] }
+ringbuffer = "0.16"
+tokio = { version = "1", features = ["fs", "io-util", "process", "sync", "time", "rt", "macros"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+fs_extra = "1"
+indexmap = "2"
+itertools = "0.16"
+futures = "0.3"
+tar = "0.4"
+uuid = { version = "1", features = ["v4"] }
+trash = "5"
+async_zip = { version = "0.0.19", features = ["tokio", "deflate"] }
+async-compression = { version = "0.4", features = ["gzip", "futures-io"] }
+minisign-verify = "0.3"
+# Test-only signing dependency for the updater harness (`test-harness` feature /
+# `cfg(test)`); production builds never compile it.
+minisign = { version = "0.10", optional = true }
+base64 = "0.23"
+semver = "1"
+sys-locale = "0.3"
+url = "2"
+dirs-next = "2"
+yoke = { version = "0.8", features = ["derive"] }
+atomicbox = "0.4"
+stable_deref_trait = "1"
+sysinfo = "0.40.3"
+# updater install procedures (src/updater/); needed on every platform
+tempfile = "3"
+sha2 = "0.11"
+hex = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+# windows install procedure: elevated installer launch + install-mode detection
+windows = { version = "0.101", features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices"] }
+winreg = "0.56"
+wmi = { version = "0.18", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = { version = "1" }
+objc2-app-kit = { version = "0.3.0", features = ['NSRunningApplication', 'NSWorkspace', "block2"] }
+objc2-foundation = "0.3.0"
+block2 = "0.6.0"
+objc2 = "0.6.0"
+dispatch2 = "0.3.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", default-features = false }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", features = ["fs", "mount"] }
+
+[target.'cfg(any(windows, macos))'.dependencies]
+open = "5"
+
+[dev-dependencies]
+minisign = "0.10" # the same crate the optional `minisign` dependency names; keeps cfg(test) builds working without the feature
+
+[build-dependencies]
+tar = "0.4"
+flate2 = "1"
+ar = { version = "0.9", optional = true }
+rpm = { version = "0.30", default-features = false, features = ["payload", "gzip-compression"], optional = true }
+sha2 = { version = "0.11", optional = true }
+
+[features]
+# Ways to workaround missing libxml2.so.2 needed by older Unity on Linux. See src/unity_dependency/libxml2.rs.
+# Suggests installing libxml2-legacy if the repositories of pacman have it.
+libxml2-arch-legacy-package = []
+# Suggests installing the package that provides libxml2.so.2 if the repositories of dnf have it.
+libxml2-dnf-compat-package = []
+# Embeds a .deb package that provides libxml2.so.2 as a symlink to libxml2.so.16.
+libxml2-deb-package = ["dep:ar"]
+# Embeds a .rpm package that provides libxml2.so.2 as a symlink to libxml2.so.16.
+libxml2-rpm-package = ["dep:rpm"]
+# Downloads and builds libxml2.so.2 for x86_64, and embeds it.
+# Needs curl, make, and a C compiler for x86_64 linux (see build.rs).
+libxml2-bundled = ["dep:sha2"]
+# Disables the self-updater for distributions that manage their own updates.
+no-self-updater = []
+# Exposes the updater E2E test harness (mock endpoint + test signing keys) for
+# downstream test builds (ticket #020); production builds never compile it.
+test-harness = ["dep:minisign"]

@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use crate::projects_view::tests::{seeded_projects, test_env};
+use gpui::{Modifiers, TestAppContext, VisualTestContext, size};
+
+const PATH: &str = "/home/tester/Projects/MyWorld";
+
+fn workspace(env: AppEnv) -> ProjectsView {
+    let mut v = ProjectsView::new(env);
+    v.setup = None;
+    v.state = ProjectListState::Loaded(seeded_projects());
+    v.search_query = "world".into();
+    v
+}
+
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    let bounds = cx
+        .debug_bounds(id)
+        .unwrap_or_else(|| panic!("missing {id}"));
+    cx.simulate_click(bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn rosetta_prioritizes_install_then_check_and_exposes_retry(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = workspace(env.clone());
+        v.open_unity_dependency_dialog(
+            UnityDependencyOrigin::Launch {
+                project_path: PATH.into(),
+            },
+            "/opt/unity/a".into(),
+            Some("2022.3.62f1".into()),
+            MissingUnityDependency::Rosetta,
+            cx,
+        );
+        v
+    });
+    cx.simulate_resize(size(px(320.), px(568.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("install-rosetta").is_some());
+    assert!(cx.debug_bounds("check-installation").is_none());
+    assert!(cx.debug_bounds("continue-once").is_none());
+    click(cx, "rosetta-options");
+    assert!(cx.debug_bounds("check-installation").is_some());
+    assert!(cx.debug_bounds("continue-once").is_some());
+    assert!(cx.debug_bounds("always-continue").is_none());
+
+    // Simulate the helper returning. macOS still owns the installation.
+    view.update(cx, |v, cx| {
+        let Some(ProjectDialog::UnityDependency(d)) = &mut v.dialog else {
+            panic!()
+        };
+        d.rosetta_request_finished(true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("install-rosetta").is_none());
+    assert!(cx.debug_bounds("check-installation").is_some());
+    assert!(cx.debug_bounds("continue-once").is_none());
+    view.update(cx, |v, cx| {
+        let Some(ProjectDialog::UnityDependency(d)) = &mut v.dialog else {
+            panic!()
+        };
+        d.rechecked_missing(MissingUnityDependency::Rosetta);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for id in [
+        "install-rosetta",
+        "continue-once",
+        "close-source-dialog",
+        "check-installation",
+    ] {
+        let b = cx.debug_bounds(id).unwrap();
+        assert!(
+            b.left() >= px(12.) && b.right() <= px(308.) && b.bottom() <= px(568.),
+            "{id} {b:?}"
+        );
+    }
+    click(cx, "rosetta-options");
+    assert!(cx.debug_bounds("install-rosetta").is_none());
+    click(cx, "close-source-dialog");
+    view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+async fn rosetta_installer_failure_keeps_retry_and_manual_check_available(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = workspace(env.clone());
+        v.open_migration_dependency_dialog(
+            "/opt/unity/a".into(),
+            None,
+            MissingUnityDependency::Rosetta,
+        );
+        v
+    });
+    cx.run_until_parked();
+    // The non-macOS helper always returns an error without opening an installer.
+    click(cx, "install-rosetta");
+    view.read_with(cx, |v, _| {
+        let Some(ProjectDialog::UnityDependency(d)) = &v.dialog else {
+            panic!()
+        };
+        assert_eq!(d.step, DependencyStep::RosettaRequestFailed);
+        assert!(!d.busy());
+    });
+    assert!(cx.debug_bounds("install-rosetta").is_some());
+    assert!(cx.debug_bounds("check-installation").is_none());
+    click(cx, "rosetta-options");
+    assert!(cx.debug_bounds("check-installation").is_some());
+    click(cx, "continue-once");
+    view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
+}
+
+#[gpui::test]
+async fn inherited_arguments_can_be_overridden_reset_or_cancelled(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = workspace(env.clone());
+        v.dialog = Some(ProjectDialog::LaunchOptions(
+            dialogs::LaunchOptionsDialogState::new(
+                PATH.into(),
+                None,
+                vec!["-logFile".into(), "My Logs/Editor.log".into()],
+            ),
+        ));
+        v
+    });
+    cx.simulate_resize(size(px(420.), px(754.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("launch-field-0").is_none());
+    click(cx, "custom-arguments");
+    cx.simulate_keystrokes("tab ctrl-a");
+    cx.simulate_input("New Logs/Editor.log");
+    cx.simulate_keystrokes("shift-tab backspace");
+    view.read_with(cx, |v, _| {
+        let Some(ProjectDialog::LaunchOptions(d)) = &v.dialog else {
+            panic!()
+        };
+        assert_eq!(d.dialog.args, ["-logFil", "New Logs/Editor.log"]);
+        assert_eq!(v.search_query, "world");
+    });
+    click(cx, "option-Remove-1");
+    assert!(cx.debug_bounds("launch-field-1").is_none());
+    click(cx, "reset-options");
+    view.read_with(cx, |v, _| {
+        let Some(ProjectDialog::LaunchOptions(d)) = &v.dialog else {
+            panic!()
+        };
+        assert_eq!(d.dialog.args, d.dialog.default_args);
+    });
+    click(cx, "custom-arguments");
+    view.read_with(cx, |v, _| {
+        let Some(ProjectDialog::LaunchOptions(d)) = &v.dialog else {
+            panic!()
+        };
+        assert_eq!(d.dialog.current_value(), None);
+        assert!(v.launch_options_fhs.is_empty());
+    });
+    click(cx, "custom-arguments");
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| {
+        assert!(v.dialog.is_none());
+        assert!(v.launch_options_fhs.is_empty());
+    });
+}
+
+#[gpui::test]
+async fn narrow_removal_keeps_cancel_visible_and_trash_is_opt_in(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = workspace(env.clone());
+        v.open_remove_dialog(PATH.into(), false, cx);
+        v
+    });
+    for width in [420., 320.] {
+        cx.simulate_resize(size(px(width), px(568.)));
+        cx.run_until_parked();
+        for id in ["close-source-dialog", "confirm-removal"] {
+            let b = cx.debug_bounds(id).unwrap();
+            assert!(b.left() >= px(12.) && b.right() <= px(width - 12.) && b.bottom() <= px(568.));
+        }
+    }
+    click(cx, "trash-folder");
+    view.read_with(cx, |v, _| {
+        assert!(matches!(&v.dialog,Some(ProjectDialog::Remove(d)) if d.trash))
+    });
+    click(cx, "close-source-dialog");
+    view.update(cx, |v, cx| v.open_remove_dialog(PATH.into(), false, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(matches!(&v.dialog,Some(ProjectDialog::Remove(d)) if !d.trash))
+    });
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |v, cx| {
+        v.open_remove_dialog("/missing".into(), false, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("trash-folder").is_none());
+}
+
+#[gpui::test]
+async fn editing_a_name_does_not_change_the_library_search(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = workspace(env.clone());
+        v.open_rename_dialog(PATH.into(), cx);
+        v
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("Evening 🌅");
+    cx.simulate_keystrokes("backspace");
+    view.read_with(cx, |v, _| {
+        assert!(matches!(&v.dialog,Some(ProjectDialog::Rename(d)) if d.name == "Evening "));
+        assert_eq!(v.search_query, "world");
+    });
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
+}
+#[gpui::test]
+async fn long_argument_lists_reveal_the_keyboard_focus(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = workspace(env.clone());
+        v.dialog = Some(ProjectDialog::LaunchOptions(
+            dialogs::LaunchOptionsDialogState::new(
+                PATH.into(),
+                Some((0..10).map(|i| format!("arg{i}")).collect()),
+                Vec::new(),
+            ),
+        ));
+        v
+    });
+    cx.simulate_resize(size(px(420.), px(754.)));
+    cx.run_until_parked();
+    click(cx, "launch-field-0");
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    let last = cx.debug_bounds("launch-field-9").unwrap();
+    let add = cx.debug_bounds("add-option").unwrap();
+    assert!(last.bottom() < add.top() && last.top() > px(0.));
+    click(cx, "add-option");
+    cx.simulate_input("new argument");
+    cx.run_until_parked();
+    let last = cx.debug_bounds("launch-field-10").unwrap();
+    assert!(last.bottom() < cx.debug_bounds("add-option").unwrap().top());
+    view.read_with(cx, |v, _| {
+        let Some(ProjectDialog::LaunchOptions(d)) = &v.dialog else {
+            panic!()
+        };
+        assert_eq!(d.dialog.args[10], "new argument");
+    });
+}
+
+#[gpui::test]
+async fn project_action_menu_supports_keyboard_selection_and_escape(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = workspace(env.clone());
+        v.open_project_menu(PATH.into(), Some(gpui::point(px(300.), px(300.))), cx);
+        v
+    });
+    cx.simulate_resize(size(px(980.), px(740.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("end enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.open_menu.is_none());
+        assert!(
+            matches!(&v.dialog,Some(ProjectDialog::Remove(d)) if !d.trash && d.project_path == PATH)
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
+}

@@ -1,0 +1,102 @@
+[workspace]
+resolver = "2"
+members = ["core"]
+
+[workspace.package]
+edition = "2024"
+
+authors = ["anatawa12 <anatawa12@icloud.com>"]
+homepage = "https://github.com/anatawa12/vrc-get#readme"
+repository = "https://github.com/anatawa12/vrc-get"
+readme = "../README.md"
+license = "MPL-2.0"
+
+[package]
+name = "alcom-gpui"
+edition.workspace = true
+version = "0.1.0"
+description = "Native GPUI frontend for ALCOM"
+homepage.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+alcom-core = { path = "core" }
+vrc-get-vpm = { path = "../vrc-get-vpm", features = ["experimental-project-management", "experimental-unity-management"] }
+# GPUI is pinned to the exact release the port targets (0.x semver: minor bumps can break;
+# see alcom-gpui-notes/03-gpui-exploration.md §pinning). Requires Rust >= 1.100.
+gpui = "=0.3.0"
+# Deep-link delivery runs the alcom-core repository operations, which are HTTP-backed.
+reqwest = "0.13"
+indexmap = "2"
+# Resolve a template against a disposable Unity project before creating it.
+tempfile = "3"
+url = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Version comparison for the updater service (the crate version vs the
+# endpoint's latest release); already in the lockfile via alcom-core.
+semver = "1"
+# The backup-project flow's archive production (ticket #015): the same
+# async-zip + jiff the old GUI's `project_create_backup` uses, so the backup
+# artifacts match; both are already in the lockfile via alcom-core.
+async_zip = { version = "0.0.19", features = ["tokio", "deflate"] }
+jiff = "1"
+# JSON5 parser for the nine locale files and the drift ledger (ticket #011).
+json5 = "1.3"
+anyhow = "1.0"
+
+[features]
+# The Unity-dependency fix-up dialog's workarounds (ticket #031), mirroring
+# vrc-get-gui/Cargo.toml's forwarding so a gpui build can embed the same set.
+# Ways to workaround missing libxml2.so.2 needed by older Unity on Linux. See core/src/unity_dependency/libxml2.rs.
+# Suggests installing libxml2-legacy if the repositories of pacman have it.
+libxml2-arch-legacy-package = ["alcom-core/libxml2-arch-legacy-package"]
+# Suggests installing the package that provides libxml2.so.2 if the repositories of dnf have it.
+libxml2-dnf-compat-package = ["alcom-core/libxml2-dnf-compat-package"]
+# Embeds a .deb package that provides libxml2.so.2 as a symlink to libxml2.so.16.
+libxml2-deb-package = ["alcom-core/libxml2-deb-package"]
+# Embeds a .rpm package that provides libxml2.so.2 as a symlink to libxml2.so.16.
+libxml2-rpm-package = ["alcom-core/libxml2-rpm-package"]
+# Downloads and builds libxml2.so.2 for x86_64, and embeds it.
+# Needs curl, make, and a C compiler for x86_64 linux (see core/build.rs).
+libxml2-bundled = ["alcom-core/libxml2-bundled"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+
+[target.'cfg(windows)'.dependencies]
+gpui_platform = { version = "=0.3.0" }
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    # CreateFileW/CreateNamedPipeW take *const SECURITY_ATTRIBUTES (null here).
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    # ReadFile/WriteFile/ConnectNamedPipe signatures reference OVERLAPPED.
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# CosmicTextSystem provides real text shaping for headless rendering on Linux.
+gpui_renderer_wgpu = "=0.3.0"
+
+[dev-dependencies]
+# test-support pulls the headless rendering stack used by the screenshot smoke test.
+gpui = { version = "=0.3.0", features = ["test-support"] }
+gpui_platform = { version = "=0.3.0", features = ["test-support"] }
+# The #005 updater test harness (mock endpoint + test signing keys): the
+# updater E2E suite (ticket #020) drives the real check/install flows
+# against it. Features are additive with the normal dependency.
+alcom-core = { path = "core", features = ["test-harness"] }
+# Pixel inspection of headless captures in the widget-kit tests; already in
+# the lockfile via gpui's test-support, so this adds no new dependency.
+image = "0.25"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }

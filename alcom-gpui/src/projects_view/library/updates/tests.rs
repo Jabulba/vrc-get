@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use crate::app::AppEnv;
+use crate::projects_view::tests::{drive_until, seeded_projects, test_env};
+use crate::updater::{AvailableUpdate, DownloadProgressState, estimated_total_size};
+use alcom_core::updater::UpdaterStatus;
+use alcom_core::updater::testharness::{
+    MockResponse, MockUpdateServer, expected_test_status, host_platform_key, platform,
+    release_manifest, test_executable_path,
+};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, size};
+
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    env: &AppEnv,
+    dir: &Path,
+    server: &MockUpdateServer,
+) -> (Entity<ProjectsView>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.app_version = "2.3.0".into();
+        v.updater_service = Arc::new(
+            UpdaterService::new(
+                env.http.clone(),
+                env.config.clone(),
+                v.app_version.parse().unwrap(),
+                Some(test_executable_path(dir)),
+            )
+            .with_endpoint_override(server.url("/").parse().unwrap()),
+        );
+        v
+    });
+    cx.simulate_resize(size(px(1200.), px(860.)));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    let position = cx
+        .debug_bounds(id)
+        .unwrap_or_else(|| panic!("missing {id}"))
+        .center();
+    cx.simulate_click(position, Modifiers::default());
+    cx.run_until_parked();
+}
+
+fn offer(status: UpdaterStatus) -> UpdateFlow {
+    UpdateFlow::open(AvailableUpdate {
+        current_version: "2.3.0".into(),
+        latest_version: "2.4.0".into(),
+        status,
+        release_notes: Some("- 更新情報 · https://example.org/notes".into()),
+        updater_disabled_messages: None,
+        slot_version: 1,
+    })
+}
+
+fn serve_release(server: &MockUpdateServer, version: &str) {
+    // Deliberately invalid signature. No fixture here can reach a system installer.
+    let manifest = release_manifest(
+        version,
+        Some("Release notes"),
+        &host_platform_key(),
+        platform(&server.url("/payload"), "invalid!", &[]),
+    );
+    server.set_route("/", MockResponse::Body(manifest.into_bytes()));
+}
+
+#[gpui::test]
+async fn later_keeps_the_mobile_reminder_until_a_successful_recheck(cx: &mut TestAppContext) {
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    cx.simulate_resize(size(px(320.), px(675.)));
+    view.update(cx, |v, cx| {
+        v.seed_update_dialog_for_capture(offer(UpdaterStatus::Updatable));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let modal = cx.debug_bounds("update-dialog").unwrap();
+    for id in ["update-later", "update-install", "update-changelog"] {
+        let bounds = cx.debug_bounds(id).unwrap();
+        assert!(modal.contains(&bounds.origin) && modal.contains(&bounds.bottom_right()));
+    }
+    cx.simulate_resize(size(px(920.), px(400.)));
+    cx.run_until_parked();
+    let notice = cx.debug_bounds("update-notice").unwrap();
+    let install = cx.debug_bounds("update-install").unwrap();
+    assert!(notice.origin.y > px(0.) && notice.bottom() <= install.origin.y);
+    assert!(install.bottom() <= px(400.));
+    cx.simulate_resize(size(px(320.), px(675.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-dialog").is_none());
+    assert!(server.requests().is_empty());
+    server.set_route("/", MockResponse::Status(500));
+    click(cx, "open-sidebar");
+    click(cx, "update-reminder");
+    drive_until(cx, "failed check", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(v.update_dialog, Some(UpdateFlow::CheckFailed))
+        })
+    });
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.available_update.as_deref(), Some("2.4.0"));
+        assert!(v.library.menu.is_none());
+    });
+    server.set_route("/", MockResponse::Status(204));
+    click(cx, "update-retry");
+    drive_until(cx, "current version", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(v.update_dialog, Some(UpdateFlow::UpToDate))
+        })
+    });
+    click(cx, "update-done");
+    click(cx, "open-sidebar");
+    assert!(cx.debug_bounds("update-reminder").is_none());
+}
+
+#[gpui::test]
+async fn cancelling_a_check_discards_its_response_and_keeps_the_reminder(cx: &mut TestAppContext) {
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    serve_release(&server, "2.5.0");
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.available_update = Some("2.4.0".into());
+            v.check_for_update(cx);
+            assert_eq!(v.update_dialog, Some(UpdateFlow::Checking));
+            v.close_update(window, cx);
+        })
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.update_dialog.is_none());
+        assert_eq!(v.available_update.as_deref(), Some("2.4.0"));
+    });
+    click(cx, "update-reminder");
+    drive_until(cx, "new confirmation", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(&v.update_dialog, Some(UpdateFlow::Confirming(u)) if u.latest_version == "2.5.0")
+        })
+    });
+    cx.simulate_click(gpui::point(px(10.), px(10.)), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-dialog").is_none());
+}
+
+#[gpui::test]
+async fn settings_checks_use_the_selected_channel_and_reset_the_reminder(cx: &mut TestAppContext) {
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    serve_release(&server, "2.4.0-beta.1");
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    view.update(cx, |v, cx| {
+        let mut global = v.settings_global_info();
+        global.check_for_updates = true;
+        let mut screen = SettingsScreen::new(env.clone(), global);
+        screen.load();
+        v.settings = Some(screen);
+        cx.notify();
+    });
+    drive_until(cx, "settings loaded", |cx| {
+        view.read_with(cx, |v, _| {
+            v.settings.as_ref().unwrap().load.data().is_some()
+        })
+    });
+    click(cx, "settings-About");
+    click(cx, "beta-updates");
+    click(cx, "check-alcom");
+    drive_until(cx, "beta offer", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(v.update_dialog, Some(UpdateFlow::Confirming(_)))
+        })
+    });
+    view.read_with(cx, |v, _| {
+        assert!(v.updates.beta);
+        assert_eq!(v.available_update.as_deref(), Some("2.4.0-beta.1"));
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-reminder").is_some());
+    click(cx, "beta-updates");
+    assert!(cx.debug_bounds("update-reminder").is_none());
+}
+
+#[gpui::test]
+async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestAppContext) {
+    if expected_test_status() != UpdaterStatus::Updatable {
+        return;
+    }
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    serve_release(&server, "2.4.0");
+    server.set_route("/payload", MockResponse::Status(503));
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    view.update(cx, |v, cx| v.check_for_update(cx));
+    drive_until(cx, "update offer", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(v.update_dialog, Some(UpdateFlow::Confirming(_)))
+        })
+    });
+    for (i, id) in ["update-install", "update-retry"].into_iter().enumerate() {
+        click(cx, id);
+        drive_until(cx, "download error", |cx| {
+            view.read_with(cx, |v, _| {
+                matches!(
+                    v.update_dialog,
+                    Some(UpdateFlow::InstallFailed {
+                        problem: InstallProblem::Interrupted,
+                        ..
+                    })
+                )
+            })
+        });
+        assert_eq!(
+            server
+                .requests()
+                .iter()
+                .filter(|r| r.path() == "/payload")
+                .count(),
+            i + 1
+        );
+    }
+    serve_release(&server, "2.5.0");
+    click(cx, "update-retry");
+    drive_until(cx, "changed offer", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(&v.update_dialog, Some(UpdateFlow::Confirming(u)) if u.latest_version == "2.5.0")
+        })
+    });
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.path() == "/payload")
+            .count(),
+        2
+    );
+    server.set_route("/payload", MockResponse::Body(b"unsigned".to_vec()));
+    click(cx, "update-install");
+    drive_until(cx, "signature failure", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(
+                v.update_dialog,
+                Some(UpdateFlow::InstallFailed {
+                    problem: InstallProblem::Verification,
+                    ..
+                })
+            )
+        })
+    });
+    assert!(env.config.get().pending_update_version.is_none());
+    click(cx, "update-close");
+    assert!(cx.debug_bounds("update-reminder").is_some());
+}
+
+#[gpui::test]
+async fn manual_offers_and_locked_stages_have_only_applicable_controls(cx: &mut TestAppContext) {
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    let seed = |cx: &mut VisualTestContext, flow| {
+        view.update(cx, |v, cx| {
+            v.seed_update_dialog_for_capture(flow);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    for status in [
+        UpdaterStatus::NoPlatform,
+        UpdaterStatus::NotUpdatable,
+        UpdaterStatus::UpdaterDisabled,
+    ] {
+        let flow = offer(status);
+        assert!(flow.clone().start_download().is_none());
+        seed(cx, flow);
+        assert!(cx.debug_bounds("update-install").is_none());
+        assert_eq!(
+            cx.debug_bounds("update-download-page").is_some(),
+            status != UpdaterStatus::UpdaterDisabled
+        );
+        click(cx, "update-close");
+    }
+    let mut flow = offer(UpdaterStatus::Updatable).start_download().unwrap();
+    for stage in [
+        "Downloading update",
+        "Installing update",
+        "Relaunching ALCOM",
+    ] {
+        assert_eq!(title(&flow), stage);
+        seed(cx, flow.clone());
+        assert!(cx.debug_bounds("update-dismiss").is_none());
+        cx.simulate_keystrokes("escape");
+        cx.simulate_click(gpui::point(px(10.), px(10.)), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("update-dialog").is_some());
+        if flow.progress().is_some() {
+            flow.mark_downloaded();
+        } else {
+            flow.mark_installed();
+        }
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[gpui::test]
+async fn completion_is_shown_once_and_only_for_the_installed_version(cx: &mut TestAppContext) {
+    let (env, dir, rt) = test_env();
+    let server = MockUpdateServer::start();
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    for (target, complete) in [("2.4.0", false), ("2.3.0", true)] {
+        rt.block_on(async {
+            let mut config = env.config.load_mut().await.unwrap();
+            config.pending_update_version = Some(target.into());
+            config.save().await.unwrap();
+        });
+        view.update(cx, |v, cx| v.confirm_installed_update(cx));
+        drive_until(cx, "consume pending version", |_| {
+            env.config.get().pending_update_version.is_none()
+        });
+        assert_eq!(cx.debug_bounds("update-done").is_some(), complete);
+        if complete {
+            click(cx, "update-done");
+        }
+        view.update(cx, |v, cx| v.confirm_installed_update(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("update-dialog").is_none());
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn transfers_report_real_bytes_without_inventing_a_percentage() {
+    let initial = DownloadProgressState::initial();
+    let bytes = estimated_total_size() as usize + 5_000_000;
+    let unknown = initial
+        .apply_progress(bytes, None)
+        .apply_progress(2_000_000, Some(0));
+    assert_eq!(
+        content::transfer(unknown),
+        (
+            format!("{:.1} MB received", (bytes + 2_000_000) as f64 / 1e6),
+            None
+        )
+    );
+    let known = initial.apply_progress(29_000_000, Some(100_000_000));
+    assert_eq!(
+        content::transfer(known),
+        ("29.0 of 100.0 MB · 29%".into(), Some(0.29))
+    );
+}
