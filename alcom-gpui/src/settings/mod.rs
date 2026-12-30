@@ -672,10 +672,9 @@ impl SettingsScreen {
     /// The "Register URL Scheme Handler Now" button: the old
     /// `deepLinkInstallVcc` and its scheme-installed toast.
     pub fn register_vcc_scheme_now(&mut self) {
-        let appimage = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from);
+        let enabled = self.env.config.get().use_alcom_for_vcc_protocol;
         let future = async move {
-            alcom_core::protocol::install_vcc_protocol(appimage.as_deref().map(|p| p.as_os_str()))
-                .await;
+            crate::cutover::register_vcc(enabled).await;
             Ok((MiscOp::InstallVccProtocol,))
         };
         self.spawn_misc(future);

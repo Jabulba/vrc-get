@@ -297,25 +297,9 @@ pub(crate) fn replay_parked_args(
     }
 }
 
-/// Computes the startup OS-registration actions and performs them. The dev
-/// policy produces none, so this is inert for development builds; the cutover
-/// policy (#024) runs the core installer on the tokio runtime.
 fn startup_registrations(env: &AppEnv) {
-    let config = env.config.get();
-    let actions = cutover::startup_registrations(
-        cutover::REGISTRATION_POLICY,
-        &config,
-        cutover::is_appimage(),
-    );
-    if actions.is_empty() {
-        // Dev build: nothing to register with the OS (pinned by the guard test).
-        return;
-    }
-    // Only reachable under RegistrationPolicy::Cutover (ticket #024).
-    let tokio = env.tokio.clone();
-    std::thread::spawn(move || {
-        tokio.block_on(cutover::execute(&actions, None));
-    });
+    let enabled = env.config.get().use_alcom_for_vcc_protocol;
+    env.tokio.spawn(cutover::register_vcc(enabled));
 }
 
 fn open_main_window(

@@ -285,7 +285,10 @@ pub fn global_info(vpm_home_folder: &str) -> SettingsGlobal {
         app_data: app_data_dir(),
         vpm_home_folder: vpm_home_folder.to_string(),
         check_for_updates: cfg!(any(target_os = "macos", target_os = "windows")) || is_appimage,
-        should_install_deep_link: alcom_core::protocol::should_install_deep_link(is_appimage),
+        should_install_deep_link: crate::cutover::registration_supported(
+            crate::cutover::REGISTRATION_POLICY,
+            is_appimage,
+        ),
         registers_alcom_scheme: alcom_core::protocol::registers_alcom_scheme(is_appimage),
     }
 }
