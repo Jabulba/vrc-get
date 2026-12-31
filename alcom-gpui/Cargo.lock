@@ -197,6 +197,7 @@ dependencies = [
  "alcom-core",
  "anyhow",
  "async_zip",
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "gpui_renderer_wgpu",

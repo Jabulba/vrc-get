@@ -9,6 +9,9 @@
 
 //! Binary entry point: logging, tokio runtime, dev single-instance, GPUI app.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use alcom_gpui::cutover::{REGISTRATION_POLICY, RegistrationPolicy};
 use anyhow::Context as _;
 use std::sync::Arc;
 
@@ -29,6 +32,24 @@ fn main() {
 }
 
 fn real_main() -> anyhow::Result<()> {
+    // Exercise the packaged executable before touching a profile or forwarding
+    // arguments to a running instance. The packager reads the binary's identity.
+    if std::env::args_os().skip(1).eq(["--check-package"]) {
+        LocaleSet::for_workspace().context("parsing the embedded locales")?;
+        anyhow::ensure!(REGISTRATION_POLICY == RegistrationPolicy::Dev);
+        anyhow::ensure!(!alcom_gpui::updater::UpdaterService::has_built_in_feeds());
+        println!(
+            "{}",
+            serde_json::json!({
+                "name": identity::DEV_APP_NAME,
+                "id": identity::DEV_APP_ID,
+                "version": env!("CARGO_PKG_VERSION"),
+                "arch": std::env::consts::ARCH,
+            })
+        );
+        return Ok(());
+    }
+
     // Logger first: everything after this can log. Same portable logger as
     // the shipping GUI (stderr + the shared ALCOM log folder).
     let io = alcom_core::logging::initialize_logger();

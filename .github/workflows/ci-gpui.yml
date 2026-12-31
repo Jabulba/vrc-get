@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gpui-${{ github.ref }}
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -40,8 +40,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [Test]
-        os: [ubuntu-24.04, windows-2025, macos-26]
+        include:
+          - { job: Test, os: ubuntu-24.04 }
+          - { job: Test, os: windows-2025 }
+          - { job: Test, os: macos-26 }
+          - { job: Package, os: ubuntu-22.04, platform: linux-x86_64 }
+          - { job: Package, os: ubuntu-22.04-arm, platform: linux-aarch64 }
+          - { job: Package, os: windows-2025, platform: windows-x86_64 }
+          - { job: Package, os: windows-11-arm, platform: windows-aarch64 }
+          - { job: Package, os: macos-26-intel, platform: macos-universal }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -49,14 +56,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Linux build and rendering dependencies
+      - name: Install Linux build dependencies
         if: runner.os == 'Linux'
+        shell: bash
         run: |
+          if [[ "${{ matrix.job }}" == Test ]]; then
+            extra=(mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk rpm2cpio cpio)
+          else
+            extra=(desktop-file-utils squashfs-tools)
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config libfontconfig1-dev libwayland-dev \
-            libx11-xcb-dev libxcb-xkb-dev libxkbcommon-x11-dev \
-            mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk
+            libx11-xcb-dev libxcb-xkb-dev libxkbcommon-x11-dev "${extra[@]}"
 
       - name: Install Rust
         run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
@@ -64,6 +76,7 @@ jobs:
         with:
           workspaces: alcom-gpui
           key: ${{ matrix.job }}-${{ matrix.os }}
+          cache-on-failure: true
 
       - name: Check formatting and lints
         if: matrix.job == 'Test' && runner.os == 'Linux'
@@ -73,4 +86,50 @@ jobs:
 
       - name: Run native GPUI and core tests
         if: matrix.job == 'Test'
-        run: cargo test --workspace --locked ${{ runner.os == 'macOS' && '--features gpui_platform/runtime_shaders' || '' }}
+        run: cargo test --workspace --locked --no-fail-fast ${{ runner.os == 'macOS' && '--features gpui_platform/runtime_shaders' || '' }}
+
+      - name: Compare the approved GPUI windows
+        if: matrix.job == 'Test' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          manifest=$PWD/tests/visual/fedora-rpms.sha256
+          export ALCOM_FONT_DIR="$RUNNER_TEMP/visual-fonts"
+          mkdir -p "$ALCOM_FONT_DIR"
+          (
+            cd "$ALCOM_FONT_DIR"
+            while read -r digest rpm; do
+              curl -fsSL --retry 3 -o "$rpm" "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages/g/$rpm"
+              echo "$digest  $rpm" | sha256sum -c -
+              rpm2cpio "$rpm" | cpio -idm --quiet './usr/share/fonts/*'
+            done < "$manifest"
+          )
+          tests/visual/run.sh
+      - name: Upload screenshot comparisons
+        if: failure() && hashFiles('alcom-gpui/target/visual/index.html') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpui-visual-diff
+          path: alcom-gpui/target/visual/
+          retention-days: 14
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.job == 'Package'
+        with:
+          python-version: '3.12'
+      - name: Prepare the universal Mac build
+        if: matrix.job == 'Package' && runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build and check development packages
+        if: matrix.job == 'Package'
+        run: python packaging/build.py ${{ runner.os == 'Windows' && '--test-install' || '' }}
+      - name: Upload checked packages
+        if: matrix.job == 'Package'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpui-${{ matrix.platform }}
+          path: alcom-gpui/target/packages/*-${{ matrix.platform }}*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -85,6 +85,9 @@ windows = { version = "0.101", features = [
     "Win32_System_Pipes",
 ] }
 
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # CosmicTextSystem provides real text shaping for headless rendering on Linux.
 gpui_renderer_wgpu = "=0.3.0"
