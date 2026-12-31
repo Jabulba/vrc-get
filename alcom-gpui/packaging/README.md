@@ -22,6 +22,6 @@ Use a Git checkout, Python 3.11 or later and Rust 1.100.0. Run `python packaging
 
 ## What CI checks
 
-Pushes to `native/gpui` and pull requests that touch GPUI or its inputs run the native tests. Linux also checks formatting, Clippy and the [approved windows](../tests/visual/run.sh). If a screen changes, extract `gpui-visual-diff` and open `index.html` to compare the images.
+Pushes to `native/gpui` and pull requests that touch GPUI or its inputs run the tests on Linux, Windows and Intel Macs. Linux also checks formatting and Clippy. It renders the [approved windows](../tests/visual/run.sh) in a Fedora container with the reference fonts and Mesa driver. If a screen changes, extract `gpui-visual-diff` and open `index.html` to compare the images.
 
 The packaging jobs run `--check-package` on the built binary and again through each packaged copy. This checks the embedded translations, build identity, registration policy and updater configuration without opening a window or loading your profile. Windows also tests uninstallation. macOS mounts the DMG and verifies the signatures and architectures. No job publishes a release.

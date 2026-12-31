@@ -36,14 +36,15 @@ env:
 
 jobs:
   native:
-    name: ${{ matrix.job }} (${{ matrix.os }})
+    name: ${{ matrix.job }} (${{ matrix.platform || matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { job: Test, os: ubuntu-24.04 }
           - { job: Test, os: windows-2025 }
-          - { job: Test, os: macos-26 }
+          # The ARM runner pool can time out in the queue. Build both slices on Intel.
+          - { job: Test, os: macos-26-intel }
           - { job: Package, os: ubuntu-22.04, platform: linux-x86_64 }
           - { job: Package, os: ubuntu-22.04-arm, platform: linux-aarch64 }
           - { job: Package, os: windows-2025, platform: windows-x86_64 }
