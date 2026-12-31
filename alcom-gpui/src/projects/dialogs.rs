@@ -135,7 +135,7 @@ pub(crate) struct CopyDialogState {
     /// The parent directory the copy lands in (the dialog's folder picker).
     pub(crate) location: PathBuf,
     /// The asynchronous name check against the location.
-    pub(crate) check: CopyNameCheck,
+    pub(crate) check: NameCheck,
     /// The in-flight copy progress, once Create started it.
     pub(crate) copying: Option<CopyingState>,
     /// The manage-menu entry's navigate-on-success flag (the old
@@ -144,7 +144,7 @@ pub(crate) struct CopyDialogState {
 }
 
 /// The state of the copy dialog's name check.
-pub(crate) enum CopyNameCheck {
+pub(crate) enum NameCheck {
     /// The check is running; the dialog shows the spinner hint.
     Checking,
     /// The check completed with the old `checkProjectName` result.
@@ -214,10 +214,10 @@ pub(crate) fn rename_save_enabled(current: &str, input: &str) -> bool {
 
 /// The copy dialog's Create rule: warnings (compatibility symbols, wide
 /// characters) still allow creating; a bad name or a pending check does not.
-pub(crate) fn copy_create_enabled(check: &CopyNameCheck) -> bool {
+pub(crate) fn valid_project_name(check: &NameCheck) -> bool {
     matches!(
         check,
-        CopyNameCheck::Done(
+        NameCheck::Done(
             TauriProjectDirCheckResult::Ok
                 | TauriProjectDirCheckResult::MayCompatibilityProblem
                 | TauriProjectDirCheckResult::WideChar
@@ -227,10 +227,10 @@ pub(crate) fn copy_create_enabled(check: &CopyNameCheck) -> bool {
 
 /// The copy dialog's name-check hint: `None` while the check runs (the
 /// spinner state); otherwise the semantic color and the localized key.
-pub(crate) fn copy_name_hint(check: &CopyNameCheck) -> Option<(CopyHintColor, &'static str)> {
+pub(crate) fn copy_name_hint(check: &NameCheck) -> Option<(CopyHintColor, &'static str)> {
     let result = match check {
-        CopyNameCheck::Checking => return None,
-        CopyNameCheck::Done(result) => result,
+        NameCheck::Checking => return None,
+        NameCheck::Done(result) => result,
     };
     Some(match result {
         TauriProjectDirCheckResult::Ok => {
@@ -352,22 +352,22 @@ mod tests {
     #[test]
     fn copy_create_button_rules() {
         assert!(
-            !copy_create_enabled(&CopyNameCheck::Checking),
+            !valid_project_name(&NameCheck::Checking),
             "creating while the check is pending is disabled"
         );
-        assert!(copy_create_enabled(&CopyNameCheck::Done(
+        assert!(valid_project_name(&NameCheck::Done(
             TauriProjectDirCheckResult::Ok
         )));
-        assert!(copy_create_enabled(&CopyNameCheck::Done(
+        assert!(valid_project_name(&NameCheck::Done(
             TauriProjectDirCheckResult::MayCompatibilityProblem
         )));
-        assert!(copy_create_enabled(&CopyNameCheck::Done(
+        assert!(valid_project_name(&NameCheck::Done(
             TauriProjectDirCheckResult::WideChar
         )));
-        assert!(!copy_create_enabled(&CopyNameCheck::Done(
+        assert!(!valid_project_name(&NameCheck::Done(
             TauriProjectDirCheckResult::AlreadyExists
         )));
-        assert!(!copy_create_enabled(&CopyNameCheck::Done(
+        assert!(!valid_project_name(&NameCheck::Done(
             TauriProjectDirCheckResult::InvalidNameForFolderName
         )));
     }
@@ -377,35 +377,32 @@ mod tests {
     /// old UI's semantic color — `ProjectNameCheckResult`.
     #[test]
     fn copy_name_check_hint_mapping() {
-        assert!(copy_name_hint(&CopyNameCheck::Checking).is_none());
+        assert!(copy_name_hint(&NameCheck::Checking).is_none());
 
-        let ok = copy_name_hint(&CopyNameCheck::Done(TauriProjectDirCheckResult::Ok)).unwrap();
+        let ok = copy_name_hint(&NameCheck::Done(TauriProjectDirCheckResult::Ok)).unwrap();
         assert_eq!(ok.0, CopyHintColor::Success);
         assert_eq!(ok.1, "projects:hint:create project ready");
 
-        let invalid = copy_name_hint(&CopyNameCheck::Done(
+        let invalid = copy_name_hint(&NameCheck::Done(
             TauriProjectDirCheckResult::InvalidNameForFolderName,
         ))
         .unwrap();
         assert_eq!(invalid.0, CopyHintColor::Destructive);
         assert_eq!(invalid.1, "projects:hint:invalid project name");
 
-        let symbol = copy_name_hint(&CopyNameCheck::Done(
+        let symbol = copy_name_hint(&NameCheck::Done(
             TauriProjectDirCheckResult::MayCompatibilityProblem,
         ))
         .unwrap();
         assert_eq!(symbol.0, CopyHintColor::Warning);
         assert_eq!(symbol.1, "projects:hint:warn symbol in project name");
 
-        let wide =
-            copy_name_hint(&CopyNameCheck::Done(TauriProjectDirCheckResult::WideChar)).unwrap();
+        let wide = copy_name_hint(&NameCheck::Done(TauriProjectDirCheckResult::WideChar)).unwrap();
         assert_eq!(wide.0, CopyHintColor::Warning);
         assert_eq!(wide.1, "projects:hint:warn multibyte char in project name");
 
-        let exists = copy_name_hint(&CopyNameCheck::Done(
-            TauriProjectDirCheckResult::AlreadyExists,
-        ))
-        .unwrap();
+        let exists =
+            copy_name_hint(&NameCheck::Done(TauriProjectDirCheckResult::AlreadyExists)).unwrap();
         assert_eq!(exists.0, CopyHintColor::Destructive);
         assert_eq!(exists.1, "projects:hint:project already exists");
     }

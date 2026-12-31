@@ -67,7 +67,7 @@ impl ProjectsView {
         self.dialog = Some(ProjectDialog::Create(state));
         self.ensure_catalog(store, version, cx);
         self.prepare_project_preview(cx);
-        self.schedule_create_check(cx);
+        self.schedule_name_check(cx);
     }
 
     pub(super) fn change_project_template(&mut self, id: String, cx: &mut Context<Self>) {
@@ -146,7 +146,7 @@ impl ProjectsView {
         matches!(s.phase, CreatePhase::Entering)
             && !s.name_raw.trim().is_empty()
             && s.location.is_absolute()
-            && create::create_enabled(&s.check)
+            && crate::projects::dialogs::valid_project_name(&s.check)
             && matches!(self.library.templates.preview.result, Some(Ok(_)))
     }
 

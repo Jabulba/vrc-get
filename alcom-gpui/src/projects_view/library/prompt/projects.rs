@@ -194,7 +194,7 @@ impl ProjectsView {
             )
             .child(p.path("Project folder", destination))
             .child(div().text_color(color).text_size(px(13.)).child(hint));
-        let enabled = dialogs::copy_create_enabled(&d.check);
+        let enabled = dialogs::valid_project_name(&d.check);
         modal.buttons.push(
             p.button("confirm-copy", "Copy project", Tone::Primary)
                 .when(!enabled, |b| b.opacity(0.45).cursor_default())

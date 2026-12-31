@@ -120,7 +120,7 @@ impl ProjectsView {
                 Field::Project => self.set_create_name(&text, cx),
                 Field::Location => {
                     state.location = text.into();
-                    self.schedule_create_check(cx);
+                    self.schedule_name_check(cx);
                 }
                 _ => return,
             }
@@ -410,7 +410,7 @@ impl ProjectsView {
             Action::Location(path) => {
                 if let Some(ProjectDialog::Create(s)) = &mut self.dialog {
                     s.location = path.into();
-                    self.schedule_create_check(cx);
+                    self.schedule_name_check(cx);
                 }
             }
         }

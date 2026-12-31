@@ -274,12 +274,9 @@ pub struct ProjectsView {
     /// The Unity launch flow in progress — the open-unity dialogs' shared
     /// state (the resolved installations and the project's saved selection).
     unity_flow: Option<unity::UnityFlow>,
-    /// Bumped on every copy-name change; the debounced check re-checks it
-    /// so a stale check never lands (the old 500ms debounce generation).
-    copy_check_generation: u32,
-    /// Bumped on every create-name change; the create dialog's debounced
-    /// check re-checks it so a stale check never lands (ticket #031).
-    create_check_generation: u32,
+    /// Create and Copy share one dialog slot. Replacing the task cancels
+    /// validation of the previous name or destination.
+    name_check: Option<gpui::Task<()>>,
     /// The toasts on screen (the old react-toastify queue).
     toasts: Vec<ToastData>,
     /// The next toast's id.
@@ -396,8 +393,7 @@ impl ProjectsView {
             unity_statuses: HashMap::new(),
             unity_poll_active: false,
             unity_flow: None,
-            copy_check_generation: 0,
-            create_check_generation: 0,
+            name_check: None,
             toasts: Vec::new(),
             next_toast_id: 0,
             toast_handles: Vec::new(),
@@ -1499,43 +1495,39 @@ impl ProjectsView {
         };
         self.library.query_selected = false;
         state.name_raw = name.to_string();
-        self.schedule_copy_check(cx);
+        self.schedule_name_check(cx);
     }
 
-    /// Reschedules the copy dialog's name check — the old 500ms debounce
-    /// (a stale generation never lands).
-    fn schedule_copy_check(&mut self, cx: &mut Context<Self>) {
-        self.copy_check_generation += 1;
-        let generation = self.copy_check_generation;
-        let Some(ProjectDialog::Copy(state)) = &mut self.dialog else {
-            return;
+    /// Check the latest destination after typing pauses. A change to either
+    /// field drops the previous task, including any pending filesystem result.
+    fn schedule_name_check(&mut self, cx: &mut Context<Self>) {
+        let (location, name, check) = match &mut self.dialog {
+            Some(ProjectDialog::Create(s)) => (&s.location, &s.name_raw, &mut s.check),
+            Some(ProjectDialog::Copy(s)) => (&s.location, &s.name_raw, &mut s.check),
+            _ => return,
         };
-        state.check = dialogs::CopyNameCheck::Checking;
-        let location = state.location.to_string_lossy().into_owned();
-        let name = state.name_raw.trim().to_string();
-        cx.notify();
-        cx.spawn(async move |view, cx| {
+        *check = dialogs::NameCheck::Checking;
+        let location = location.to_string_lossy().into_owned();
+        let name = name.trim().to_owned();
+        self.name_check = Some(cx.spawn(async move |view, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(500))
                 .await;
-            let Some(strong) = view.upgrade() else {
-                return;
-            };
-            cx.update(|app| {
-                strong.update(app, |view, cx| {
-                    if view.copy_check_generation != generation {
-                        return;
-                    }
-                    let Some(ProjectDialog::Copy(state)) = &mut view.dialog else {
-                        return;
-                    };
-                    state.check =
-                        dialogs::CopyNameCheck::Done(check_project_name(&location, &name));
-                    cx.notify();
-                })
+            let result = cx
+                .background_executor()
+                .spawn(async move { check_project_name(&location, &name) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                let check = match &mut view.dialog {
+                    Some(ProjectDialog::Create(s)) => &mut s.check,
+                    Some(ProjectDialog::Copy(s)) => &mut s.check,
+                    _ => return,
+                };
+                *check = dialogs::NameCheck::Done(result);
+                cx.notify();
             });
-        })
-        .detach();
+        }));
+        cx.notify();
     }
 
     /// The copy dialog's "Select" button — the old `utilPickDirectory`:
@@ -1577,7 +1569,7 @@ impl ProjectsView {
                 if let Some(ProjectDialog::Copy(state)) = &mut self.dialog {
                     state.location = path;
                 }
-                self.schedule_copy_check(cx);
+                self.schedule_name_check(cx);
                 cx.notify();
             }
             // The copy flow parses raw — a selection is never invalid.
@@ -1632,43 +1624,7 @@ impl ProjectsView {
             return;
         };
         state.name_raw = name.to_string();
-        self.schedule_create_check(cx);
-    }
-
-    /// Reschedules the create dialog's name check — the old 500ms debounce
-    /// (a stale generation never lands).
-    pub(crate) fn schedule_create_check(&mut self, cx: &mut Context<Self>) {
-        self.create_check_generation += 1;
-        let generation = self.create_check_generation;
-        let Some(ProjectDialog::Create(state)) = &mut self.dialog else {
-            return;
-        };
-        state.check = dialogs::CopyNameCheck::Checking;
-        let location = state.location.to_string_lossy().into_owned();
-        let name = state.name_raw.trim().to_string();
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(500))
-                .await;
-            let Some(strong) = view.upgrade() else {
-                return;
-            };
-            cx.update(|app| {
-                strong.update(app, |view, cx| {
-                    if view.create_check_generation != generation {
-                        return;
-                    }
-                    let Some(ProjectDialog::Create(state)) = &mut view.dialog else {
-                        return;
-                    };
-                    state.check =
-                        dialogs::CopyNameCheck::Done(check_project_name(&location, &name));
-                    cx.notify();
-                })
-            });
-        })
-        .detach();
+        self.schedule_name_check(cx);
     }
 
     /// The create dialog's "Select" button — the old
@@ -1763,7 +1719,7 @@ impl ProjectsView {
                         }
                         // The location change re-runs the name check (the
                         // old query keys on the location).
-                        view.schedule_create_check(cx);
+                        view.schedule_name_check(cx);
                         cx.notify();
                     }
                 })
@@ -1802,7 +1758,7 @@ impl ProjectsView {
         let Some(ProjectDialog::Create(state)) = &self.dialog else {
             return;
         };
-        if !create::create_enabled(&state.check) {
+        if !dialogs::valid_project_name(&state.check) {
             return;
         }
         let location = state.location.to_string_lossy().into_owned();
@@ -2058,12 +2014,12 @@ impl ProjectsView {
             project_path,
             name_raw: format!("{old_name}-Copy"),
             location,
-            check: dialogs::CopyNameCheck::Checking,
+            check: dialogs::NameCheck::Checking,
             copying: None,
             navigate_on_success,
         }));
         self.dialog_field_fh = Some(cx.focus_handle());
-        self.schedule_copy_check(cx);
+        self.schedule_name_check(cx);
         cx.notify();
     }
 
@@ -2278,7 +2234,7 @@ impl ProjectsView {
         let Some(ProjectDialog::Copy(state)) = &self.dialog else {
             return;
         };
-        if !dialogs::copy_create_enabled(&state.check) {
+        if !dialogs::valid_project_name(&state.check) {
             return;
         }
         let project_path = state.project_path.clone();
@@ -6059,16 +6015,21 @@ mod tests {
         view.update(cx, |view, cx| {
             view.open_copy_dialog(project.to_string_lossy().into_owned(), true, cx);
         });
-        // Pin the name check (the capture-harness pattern): bump the
-        // generation so the debounced real check goes stale.
-        view.update(cx, |view, _| {
-            view.copy_check_generation += 1;
-            if let Some(ProjectDialog::Copy(state)) = &mut view.dialog {
-                state.check = dialogs::CopyNameCheck::Done(
-                    alcom_core::project_name::TauriProjectDirCheckResult::Ok,
-                );
-            }
-        });
+        // A stale successful check must not enable Copy for an invalid name.
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(300));
+        view.update(cx, |v, cx| v.set_copy_name("CON", cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| matches!(&v.dialog,
+            Some(ProjectDialog::Copy(state)) if matches!(state.check, dialogs::NameCheck::Checking))));
+        view.update(cx, |v, cx| v.set_copy_name("Sample-Copy", cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(550));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| matches!(&v.dialog,
+            Some(ProjectDialog::Copy(state)) if dialogs::valid_project_name(&state.check))));
         view.update(cx, |view, cx| view.copy_create(cx));
         let new_path = dir.path().join("Sample-Copy");
         drive_until(cx, "the copy settled", |cx| {
@@ -6882,6 +6843,20 @@ mod tests {
                 matches!(view.dialog, Some(ProjectDialog::Create(_)))
             })
         });
+        view.update(cx, |v, cx| v.set_create_name("First", cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(300));
+        view.update(cx, |v, cx| v.set_create_name("CON", cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| matches!(&v.dialog,
+            Some(ProjectDialog::Create(state)) if matches!(state.check, dialogs::NameCheck::Checking))));
+        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| matches!(&v.dialog,
+            Some(ProjectDialog::Create(state)) if matches!(state.check, dialogs::NameCheck::Done(
+                alcom_core::project_name::TauriProjectDirCheckResult::InvalidNameForFolderName)))));
     }
 
     /// Seam B continuation: continuing a migration-origin dialog runs

@@ -142,7 +142,7 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(550));
     drive_until(cx, "name check", |cx| {
-        view.read_with(cx,|v,_|matches!(&v.dialog,Some(ProjectDialog::Create(s)) if create::create_enabled(&s.check)))
+        view.read_with(cx,|v,_|matches!(&v.dialog,Some(ProjectDialog::Create(s)) if crate::projects::dialogs::valid_project_name(&s.check)))
     });
     view.update(cx, |v, cx| {
         let preview = v

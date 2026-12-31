@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use alcom_core::operations::projects::{TauriProjectCreationInformation, TauriProjectTemplateInfo};
-use alcom_core::project_name::TauriProjectDirCheckResult;
+
 use alcom_core::state::TemplatesState;
 
-use crate::projects::dialogs::CopyNameCheck;
+use crate::projects::dialogs::NameCheck;
 
 /// The create dialog's phase — the old `createProject`'s dialog states.
 pub(crate) enum CreatePhase {
@@ -61,7 +61,7 @@ pub(crate) struct CreateProjectDialogState {
     /// menu lists it first when the recent list does not contain it.
     pub(crate) last_picked_location: PathBuf,
     /// The debounced directory-name check (the old `useProjectNameCheck`).
-    pub(crate) check: CopyNameCheck,
+    pub(crate) check: NameCheck,
 }
 
 /// The initial template selection — the old `useState` initializer: the
@@ -108,21 +108,6 @@ pub(crate) fn initial_unity_version(
         .unwrap_or_default()
 }
 
-/// Whether the Create button is enabled — the old `canCreateProject`:
-/// not checking, and not `AlreadyExists`/`InvalidNameForFolderName`.
-/// (Warnings — compatibility symbols, wide characters — still allow
-/// creating, like the copy dialog's rule.)
-pub(crate) fn create_enabled(check: &CopyNameCheck) -> bool {
-    match check {
-        CopyNameCheck::Checking => false,
-        CopyNameCheck::Done(
-            TauriProjectDirCheckResult::AlreadyExists
-            | TauriProjectDirCheckResult::InvalidNameForFolderName,
-        ) => false,
-        CopyNameCheck::Done(_) => true,
-    }
-}
-
 /// The location menu's items — the old markup: `lastPickedLocation` first
 /// when the recent list does not already contain it, then the recent
 /// locations. The old component receives the config's order (most recent
@@ -155,13 +140,15 @@ pub(crate) fn initial_state(
         name_raw: "New Project".to_string(),
         location: location.clone(),
         last_picked_location: location,
-        check: CopyNameCheck::Checking,
+        check: NameCheck::Checking,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::projects::dialogs::valid_project_name;
+    use alcom_core::project_name::TauriProjectDirCheckResult;
 
     fn template(id: &str, versions: &[&str], available: bool) -> TauriProjectTemplateInfo {
         TauriProjectTemplateInfo {
@@ -229,19 +216,19 @@ mod tests {
 
     #[test]
     fn create_enabled_mirrors_the_old_bad_name_list() {
-        assert!(!create_enabled(&CopyNameCheck::Checking));
+        assert!(!valid_project_name(&NameCheck::Checking));
         for result in [
             TauriProjectDirCheckResult::Ok,
             TauriProjectDirCheckResult::MayCompatibilityProblem,
             TauriProjectDirCheckResult::WideChar,
         ] {
-            assert!(create_enabled(&CopyNameCheck::Done(result)));
+            assert!(valid_project_name(&NameCheck::Done(result)));
         }
         for result in [
             TauriProjectDirCheckResult::AlreadyExists,
             TauriProjectDirCheckResult::InvalidNameForFolderName,
         ] {
-            assert!(!create_enabled(&CopyNameCheck::Done(result)));
+            assert!(!valid_project_name(&NameCheck::Done(result)));
         }
     }
 
