@@ -1,0 +1,76 @@
+name: GPUI
+
+on:
+  push:
+    branches: [native/gpui]
+  pull_request:
+    paths:
+      - .github/workflows/ci-gpui.yml
+      - alcom-gpui/**
+      - vrc-get-vpm/**
+      - vrc-get-gui/icons/**
+      - vrc-get-gui/locales/**
+      - vrc-get-gui/project-templates/**
+      - vrc-get-gui/rosetta-helper/**
+      - Cargo.toml
+      - .cargo/**
+      - LICENSE
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: alcom-gpui
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: "1.100.0"
+
+jobs:
+  native:
+    name: ${{ matrix.job }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [Test]
+        os: [ubuntu-24.04, windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build and rendering dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libfontconfig1-dev libwayland-dev \
+            libx11-xcb-dev libxcb-xkb-dev libxkbcommon-x11-dev \
+            mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk
+
+      - name: Install Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: alcom-gpui
+          key: ${{ matrix.job }}-${{ matrix.os }}
+
+      - name: Check formatting and lints
+        if: matrix.job == 'Test' && runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run native GPUI and core tests
+        if: matrix.job == 'Test'
+        run: cargo test --workspace --locked ${{ runner.os == 'macOS' && '--features gpui_platform/runtime_shaders' || '' }}
