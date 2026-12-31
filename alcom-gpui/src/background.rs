@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use alcom_core::error::RustError;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
 /// A cooperative cancellation handle for one background operation.
@@ -85,6 +85,26 @@ pub enum TaskEvent<P, R> {
     Progress(P),
     /// The operation completed, with its result or localizable error.
     Finished(Result<R, RustError>),
+}
+
+/// A worker sends one terminal event. If it exits without one, release
+/// the waiting control through its usual failure path on the next drain.
+pub(crate) fn task_result<T>(
+    rx: &mut UnboundedReceiver<TaskEvent<(), T>>,
+    stopped: &'static str,
+) -> Option<Result<T, RustError>> {
+    use tokio::sync::mpsc::error::TryRecvError;
+
+    loop {
+        match rx.try_recv() {
+            Ok(TaskEvent::Finished(result)) => return Some(result),
+            Ok(_) => continue,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                return Some(Err(RustError::unrecoverable_str(stopped)));
+            }
+        }
+    }
 }
 
 /// A running tracked operation: the cooperative cancel token plus the
@@ -137,6 +157,27 @@ where
     spawn_task_with_wake(tokio, tx, cancel, fut, || {})
 }
 
+/// An unexpectedly dropped worker must release its waiting control even if
+/// no further input arrives. Explicit cancellation already closes the UI.
+struct TaskCompletion<P, R, W: FnOnce()> {
+    tx: UnboundedSender<TaskEvent<P, R>>,
+    cancel: CancelToken,
+    wake: Option<W>,
+}
+
+impl<P, R, W: FnOnce()> Drop for TaskCompletion<P, R, W> {
+    fn drop(&mut self) {
+        if let Some(wake) = self.wake.take()
+            && !self.cancel.is_cancelled()
+        {
+            let error =
+                RustError::unrecoverable_str("The background operation stopped unexpectedly");
+            let _ = self.tx.send(TaskEvent::Finished(Err(error)));
+            wake();
+        }
+    }
+}
+
 /// Notify a render-driven receiver after the result has been enqueued.
 /// A wake from inside the future can race the final channel send.
 pub(crate) fn spawn_task_with_wake<P, R, F>(
@@ -151,19 +192,18 @@ where
     R: Send + 'static,
     F: Future<Output = Result<R, RustError>> + Send + 'static,
 {
-    let tx = tx.clone();
+    let mut completion = TaskCompletion {
+        tx: tx.clone(),
+        cancel: cancel.clone(),
+        wake: Some(wake),
+    };
     let join = tokio.spawn(async move {
-        // The old GUI announced the start before the first progress event;
-        // sending from inside the worker keeps that order on the channel.
-        let _ = tx.send(TaskEvent::Started);
-        let event = match fut.await {
-            Ok(value) => TaskEvent::Finished(Ok(value)),
-            Err(err) => TaskEvent::Finished(Err(err)),
-        };
-        // A disconnected receiver (screen closed) is not an error: the
-        // operation still ran to completion.
-        let _ = tx.send(event);
-        wake();
+        let _ = completion.tx.send(TaskEvent::Started);
+        let result = fut.await;
+        let _ = completion.tx.send(TaskEvent::Finished(result));
+        if let Some(wake) = completion.wake.take() {
+            wake();
+        }
     });
     TrackedOperation {
         cancel: cancel.clone(),
@@ -283,6 +323,33 @@ mod tests {
             let outcome = op.into_join_handle().await;
             assert!(outcome.unwrap_err().is_cancelled());
             // The aborted worker announced nothing after `Started`.
+            assert!(rx.recv().await.is_none());
+        });
+    }
+
+    #[test]
+    fn interrupted_worker_wakes_the_view_with_a_terminal_error() {
+        let runtime = runtime();
+        runtime.block_on(async {
+            let (tx, mut rx): Channel<(), ()> = unbounded_channel();
+            let (wake, woken) = tokio::sync::oneshot::channel();
+            let op = spawn_task_with_wake(
+                runtime.handle(),
+                &tx,
+                &CancelToken::new(),
+                std::future::pending(),
+                move || {
+                    let _ = wake.send(());
+                },
+            );
+            drop(tx);
+            assert!(matches!(rx.recv().await, Some(TaskEvent::Started)));
+            // Losing the worker without a user cancellation leaves a control waiting.
+            let join = op.into_join_handle();
+            join.abort();
+            assert!(join.await.unwrap_err().is_cancelled());
+            assert!(woken.await.is_ok());
+            assert!(matches!(rx.try_recv(), Ok(TaskEvent::Finished(Err(_)))));
             assert!(rx.recv().await.is_none());
         });
     }

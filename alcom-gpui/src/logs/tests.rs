@@ -248,7 +248,7 @@ fn failed_level_write_rolls_back_and_throws() {
     // screen's drain applies the old `onError` to it.
     screen.writes.clear();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    screen.writes.push(PendingWrite {
+    screen.writes.push_back(PendingWrite {
         previous: before.clone(),
         rx,
     });
@@ -303,13 +303,13 @@ fn queued_level_failures_restore_the_last_saved_filter() {
     let mut screen = LogScreen::new(env);
     let initial = screen.levels.clone();
     let (first, rx) = unbounded_channel();
-    screen.writes.push(PendingWrite {
+    screen.writes.push_back(PendingWrite {
         previous: initial.clone(),
         rx,
     });
     screen.levels = vec![LogLevel::Error];
     let (second, rx) = unbounded_channel();
-    screen.writes.push(PendingWrite {
+    screen.writes.push_back(PendingWrite {
         previous: screen.levels.clone(),
         rx,
     });
@@ -339,4 +339,23 @@ fn opening_logs_waits_for_the_folder_result() {
     tx.send(TaskEvent::Finished(Ok(()))).unwrap();
     assert!(screen.drain().is_empty());
     assert!(screen.misc_rx.is_empty());
+}
+
+#[test]
+fn a_disconnected_filter_writer_does_not_block_later_saves() {
+    let (env, _dir, _rt) = test_env();
+    let mut screen = LogScreen::new(env);
+    let initial = screen.levels.clone();
+    let (tx, rx) = unbounded_channel();
+    screen.writes.push_back(PendingWrite {
+        previous: initial.clone(),
+        rx,
+    });
+    tx.send(TaskEvent::Started).unwrap();
+    drop(tx);
+    screen.levels.clear();
+
+    assert_eq!(screen.drain().len(), 1);
+    assert_eq!(screen.levels, initial);
+    assert!(screen.writes.is_empty());
 }

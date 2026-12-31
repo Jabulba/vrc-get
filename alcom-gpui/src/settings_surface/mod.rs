@@ -20,7 +20,9 @@ use alcom_core::operations::settings::{TauriEnvironmentSettings, TauriSyncWithLi
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
-use crate::background::{CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake};
+use crate::background::{
+    CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake, task_result,
+};
 use crate::i18n::Values;
 use crate::widgets::toast::ToastKind;
 
@@ -358,26 +360,22 @@ pub trait SettingsSurface {
     /// Drains the load's completion queue into the load state, throwing on
     /// failure (the old mutation's `onError`).
     fn drain_load(&mut self, effects: &mut Vec<SettingsSurfaceEffect>) {
-        if let Some(mut rx) = self.load_rx_mut().take() {
-            let mut finished = false;
-            while let Ok(event) = rx.try_recv() {
-                match event {
-                    TaskEvent::Finished(Ok(data)) => {
-                        *self.load_mut() = SettingsLoad::Loaded(Box::new(data));
-                        finished = true;
-                    }
-                    TaskEvent::Finished(Err(err)) => {
-                        *self.load_mut() = SettingsLoad::Failed(crate::thrown_error::message(&err));
-                        finished = true;
-                        effects.push(SettingsSurfaceEffect::Thrown(err));
-                    }
-                    _ => {}
-                }
+        let Some(rx) = self.load_rx_mut() else {
+            return;
+        };
+        let Some(result) = task_result(rx, "The settings loader stopped before finishing") else {
+            return;
+        };
+        *self.load_rx_mut() = None;
+        *self.load_op_mut() = None;
+        *self.load_mut() = match result {
+            Ok(data) => SettingsLoad::Loaded(Box::new(data)),
+            Err(err) => {
+                let message = crate::thrown_error::message(&err);
+                effects.push(SettingsSurfaceEffect::Thrown(err));
+                SettingsLoad::Failed(message)
             }
-            if !finished {
-                *self.load_rx_mut() = Some(rx);
-            }
-        }
+        };
     }
 
     /// Queue the save after earlier edits to this form.
@@ -498,15 +496,11 @@ pub trait SettingsSurface {
     fn drain_writes(&mut self, effects: &mut Vec<SettingsSurfaceEffect>) {
         // Writes are serialized. An earlier failure carries its rollback
         // value forward when a newer edit to the same field is pending.
-        use tokio::sync::mpsc::error::TryRecvError;
         while let Some(first) = self.writes_mut().front_mut() {
-            let result = match first.rx.try_recv() {
-                Ok(TaskEvent::Finished(result)) => result,
-                Ok(_) => continue,
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => Err(RustError::unrecoverable_str(
-                    "The settings writer stopped before saving",
-                )),
+            let Some(result) =
+                task_result(&mut first.rx, "The settings writer stopped before saving")
+            else {
+                break;
             };
             let previous = self.writes_mut().pop_front().unwrap().previous;
             if let Err(err) = result {

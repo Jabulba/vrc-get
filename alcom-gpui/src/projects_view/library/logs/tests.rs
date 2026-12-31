@@ -165,3 +165,36 @@ async fn scrolling_pauses_the_live_feed_until_jump(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("end");
     assert!(list.is_following_tail());
 }
+
+#[gpui::test]
+async fn reopening_logs_keeps_pending_filters(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.open_logs(cx);
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    let guard = rt.block_on(env.config.load_mut()).unwrap();
+    click(cx, "log-Error");
+    let first = view.read_with(cx, |v, _| v.logs.as_ref().unwrap().levels().to_vec());
+    assert_ne!(first, env.config.get().logs_level);
+    view.update(cx, |v, cx| {
+        v.open_projects(cx);
+        v.open_logs(cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.logs.as_ref().unwrap().levels(), first)
+    });
+    click(cx, "log-Info");
+    let latest = view.read_with(cx, |v, _| v.logs.as_ref().unwrap().levels().to_vec());
+    drop(guard);
+    drive_until(cx, "save both filters", |_| {
+        env.config.get().logs_level == latest
+    });
+}

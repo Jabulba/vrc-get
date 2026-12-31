@@ -304,6 +304,9 @@ pub struct ProjectsView {
     /// The log viewer (ticket #018): `Some` while the `/log` route is
     /// open; the page swaps its navbar and body.
     pub(crate) logs: Option<LogScreen>,
+    /// Off-screen edits still need their completion, rollback and error handling.
+    pending_settings: Option<Box<SettingsScreen>>,
+    pending_logs: Option<Box<LogScreen>>,
 }
 
 impl ProjectsView {
@@ -404,6 +407,8 @@ impl ProjectsView {
             packages: None,
             setup,
             logs: None,
+            pending_settings: None,
+            pending_logs: None,
         }
     }
 
@@ -466,8 +471,10 @@ impl ProjectsView {
         if self.settings.is_some() {
             return;
         }
-        let global = self.settings_global_info();
-        let mut screen = SettingsScreen::new(self.env.clone(), global);
+        let mut screen = match self.pending_settings.take() {
+            Some(pending) => *pending,
+            None => SettingsScreen::new(self.env.clone(), self.settings_global_info()),
+        };
         screen.load_on_open();
         self.close_transients();
         self.settings = Some(screen);
@@ -480,9 +487,11 @@ impl ProjectsView {
         if self.logs.is_some() {
             return;
         }
-        let env = self.env.clone();
         self.close_transients();
-        self.logs = Some(LogScreen::new(env));
+        self.logs = Some(match self.pending_logs.take() {
+            Some(pending) => pending.reopen(),
+            None => LogScreen::new(self.env.clone()),
+        });
         cx.notify();
     }
 
@@ -516,9 +525,13 @@ impl ProjectsView {
         self.library.query_selected = false;
         self.library.menu = None;
         self.manage = None;
-        self.settings = None;
+        if let Some(screen) = self.settings.take() {
+            self.pending_settings = screen.pending_edits();
+        }
         self.packages = None;
-        self.logs = None;
+        if let Some(screen) = self.logs.take() {
+            self.pending_logs = screen.pending_edits();
+        }
         self.dialog = None;
         self.open_menu = None;
         self.mismatch_open = None;
@@ -3730,8 +3743,16 @@ impl ProjectsView {
         let effects: Vec<SettingsSurfaceEffect> = self
             .settings
             .as_mut()
+            .or(self.pending_settings.as_deref_mut())
             .map(|screen| screen.drain())
             .unwrap_or_default();
+        if self
+            .pending_settings
+            .as_ref()
+            .is_some_and(|s| !s.saving_changes())
+        {
+            self.pending_settings = None;
+        }
         self.apply_settings_surface_effects(effects, cx);
     }
 
@@ -3842,8 +3863,16 @@ impl Render for ProjectsView {
         let log_errors: Vec<RustError> = self
             .logs
             .as_mut()
+            .or(self.pending_logs.as_deref_mut())
             .map(|screen| screen.drain())
             .unwrap_or_default();
+        if self
+            .pending_logs
+            .as_ref()
+            .is_some_and(|s| !s.saving_levels())
+        {
+            self.pending_logs = None;
+        }
         for err in log_errors {
             self.push_thrown_error(err, cx);
         }

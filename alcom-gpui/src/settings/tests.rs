@@ -802,3 +802,40 @@ fn failed_saves_restore_each_switch_and_the_original_enum_values() {
     );
     assert_eq!(saved.libxml2_missing_action, Libxml2MissingAction::Ignore);
 }
+
+#[test]
+fn interrupted_dialog_save_keeps_the_draft_and_allows_retry() {
+    let (env, _dir, _runtime) = test_env();
+    let mut screen = screen_with(env, empty_data());
+    screen.open_launch_arguments_dialog();
+    let (tx, rx) = unbounded_channel();
+    screen.dialog_save_rx = Some(rx);
+    tx.send(TaskEvent::Started).unwrap();
+    drop(tx);
+
+    assert!(matches!(
+        screen.drain().as_slice(),
+        [SettingsSurfaceEffect::Thrown(_)]
+    ));
+    assert!(screen.dialog.is_some());
+    assert!(!screen.saving_dialog());
+    assert!(screen.drain().is_empty());
+}
+
+#[test]
+fn interrupted_tasks_release_settings_and_editor_controls() {
+    let (env, _dir, _runtime) = test_env();
+    let mut screen = screen_with(env, empty_data());
+    screen.hub_sync = HubSync::Discovering(unbounded_channel().1);
+    screen.misc_rx.push(unbounded_channel().1);
+    assert_eq!(screen.drain().len(), 2);
+    assert!(!screen.saving_changes());
+    assert!(!screen.updating_unity_paths());
+    screen.load_rx = Some(unbounded_channel().1);
+    assert!(matches!(
+        screen.drain().as_slice(),
+        [SettingsSurfaceEffect::Thrown(_)]
+    ));
+    assert!(!screen.refreshing());
+    assert!(matches!(screen.load, SettingsLoad::Failed(_)));
+}

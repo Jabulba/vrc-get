@@ -15,7 +15,7 @@ use alcom_core::error::RustError;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
-use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake};
+use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake, task_result};
 use crate::projects::listing::compare_unity_version_string;
 use crate::settings::SettingsScreen;
 #[cfg(test)]
@@ -396,24 +396,20 @@ impl SetupScreen {
                     .iter()
                     .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)));
         }
-        if let Some(rx) = &mut self.saving {
-            while let Ok(event) = rx.try_recv() {
-                let TaskEvent::Finished(result) = event else {
-                    continue;
-                };
-                self.saving = None;
-                match (result, self.nav.page) {
-                    (Err(err), _) => effects.push(SettingsSurfaceEffect::Thrown(err)),
-                    (Ok(()), None) => effects.push(SettingsSurfaceEffect::Close),
-                    (Ok(()), Some(page)) => {
-                        self.nav.flags |= page.as_flag();
-                        self.nav.page = self.nav.next_page();
-                        if page == SetupPage::UnityHub && self.nav.page == Some(SetupPage::Unity) {
-                            self.settings.reload_unity_from_hub();
-                        }
+        if let Some(rx) = &mut self.saving
+            && let Some(result) = task_result(rx, "The Setup writer stopped before saving progress")
+        {
+            self.saving = None;
+            match (result, self.nav.page) {
+                (Err(err), _) => effects.push(SettingsSurfaceEffect::Thrown(err)),
+                (Ok(()), None) => effects.push(SettingsSurfaceEffect::Close),
+                (Ok(()), Some(page)) => {
+                    self.nav.flags |= page.as_flag();
+                    self.nav.page = self.nav.next_page();
+                    if page == SetupPage::UnityHub && self.nav.page == Some(SetupPage::Unity) {
+                        self.settings.reload_unity_from_hub();
                     }
                 }
-                break;
             }
         }
         effects

@@ -473,3 +473,21 @@ fn setup_checks_the_recommended_editor_in_both_hub_and_manual_installations() {
         assert!(screen.recommended_installed());
     }
 }
+
+#[test]
+fn interrupted_progress_save_leaves_the_current_step_ready_to_retry() {
+    let (env, _dir, _rt) = test_env();
+    let mut screen = setup_with(env, empty_data());
+    let (tx, rx) = unbounded_channel();
+    screen.saving = Some(rx);
+    tx.send(TaskEvent::Started).unwrap();
+    drop(tx);
+
+    assert!(matches!(
+        screen.drain().as_slice(),
+        [SettingsSurfaceEffect::Thrown(_)]
+    ));
+    assert!(!screen.saving());
+    assert_eq!(screen.page(), Some(SetupPage::Appearance));
+    assert_eq!(screen.nav().flags, 0);
+}

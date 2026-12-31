@@ -719,3 +719,54 @@ async fn setup_links_follow_the_build_and_save_for_next_launch(cx: &mut TestAppC
     click(cx, "exit-setup");
     view.read_with(cx, |v, _| assert!(v.setup.is_none() && v.library_open()));
 }
+
+#[gpui::test]
+async fn reopening_settings_keeps_pending_edits(cx: &mut TestAppContext) {
+    let (env, _dir, rt) = test_env();
+    let (view, cx) = open(cx, &env);
+    let guard = rt.block_on(env.config.load_mut()).unwrap();
+    click(cx, "Light");
+    click(cx, "Compact");
+    click(cx, "animations");
+    view.update(cx, |v, cx| {
+        v.open_projects(cx);
+        v.open_settings(cx);
+    });
+    cx.run_until_parked();
+    drop(guard);
+    drive_until(cx, "finish pending settings saves and reload", |cx| {
+        !env.config.get().gui_animation
+            && view.read_with(cx, |v, _| {
+                let screen = v.settings.as_ref().unwrap();
+                !screen.refreshing() && !screen.saving_changes()
+            })
+    });
+    view.read_with(cx, |v, _| {
+        let screen = v.settings.as_ref().unwrap();
+        assert_eq!(screen.theme(), "light");
+        assert!(screen.load.data().unwrap().gui_compact);
+        assert!(!screen.load.data().unwrap().gui_animation);
+    });
+    // The mirror also drives the duplicate-edit guard.
+    click(cx, "System");
+    drive_until(cx, "switch back to the previous theme", |_| {
+        env.config.get().theme == "system"
+    });
+}
+
+#[gpui::test]
+async fn a_failed_save_after_leaving_settings_reverts_the_theme(cx: &mut TestAppContext) {
+    let (env, dir, rt) = test_env();
+    let (view, cx) = open(cx, &env);
+    let guard = rt.block_on(env.config.load_mut()).unwrap();
+    // The temporary profile rejects atomic replacement, even when run as root.
+    std::fs::create_dir_all(dir.path().join("vrc-get/gui-config.json")).unwrap();
+    click(cx, "Light");
+    view.read_with(cx, |v, _| assert_eq!(v.theme_mode(), ThemeMode::Light));
+    view.update(cx, |v, cx| v.open_projects(cx));
+    cx.run_until_parked();
+    drop(guard);
+    drive_until(cx, "roll back the failed save while away", |cx| {
+        view.read_with(cx, |v, _| v.theme_mode() == ThemeMode::System)
+    });
+}

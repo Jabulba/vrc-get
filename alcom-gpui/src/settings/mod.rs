@@ -19,7 +19,9 @@ use std::collections::VecDeque;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
-use crate::background::{CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake};
+use crate::background::{
+    CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake, task_result,
+};
 use crate::i18n::Values;
 use crate::settings_surface::{
     PendingWrite, PickKind, PreviousSetting, SettingsData, SettingsGlobal, SettingsLoad,
@@ -259,6 +261,7 @@ pub struct SettingsScreen {
     /// The settings query's load state.
     pub(crate) load: SettingsLoad,
     pub(crate) changed: std::sync::Arc<tokio::sync::Notify>,
+    pub(crate) listener: Option<gpui::Task<()>>,
     last_write: Option<tokio::task::JoinHandle<()>>,
     /// The load's tracked operation and completion queue.
     load_op: Option<TrackedOperation>,
@@ -280,8 +283,7 @@ pub struct SettingsScreen {
     effects: Vec<SettingsSurfaceEffect>,
     /// In-flight field writes awaiting their outcome.
     writes: VecDeque<PendingWrite>,
-    /// In-flight fire-and-forget operations and their completion queue.
-    ops: Vec<TrackedOperation>,
+    /// Completion queues for fire-and-forget operations.
     misc_rx: Vec<UnboundedReceiver<TaskEvent<(), (MiscOp,)>>>,
     /// The dialog-save completion queue: close on success, stay open with a
     /// thrown toast on failure (the old `dialog.close(true)` /
@@ -300,6 +302,7 @@ impl SettingsScreen {
             env,
             load: SettingsLoad::NotLoaded,
             changed: Default::default(),
+            listener: None,
             last_write: None,
             load_op: None,
             load_rx: None,
@@ -312,10 +315,27 @@ impl SettingsScreen {
             dialog_field_fhs: Vec::new(),
             effects: Vec::new(),
             writes: VecDeque::new(),
-            ops: Vec::new(),
             misc_rx: Vec::new(),
             dialog_save_rx: None,
         }
+    }
+
+    /// Keep the optimistic fields and their worker notifications across a
+    /// route change. Leave dialogs, reloads and other page actions behind.
+    pub(crate) fn pending_edits(self) -> Option<Box<Self>> {
+        (!self.writes.is_empty()).then(|| {
+            Box::new(Self {
+                load: self.load,
+                language: self.language,
+                theme: self.theme,
+                writes: self.writes,
+                last_write: self.last_write,
+                changed: self.changed,
+                listener: self.listener,
+                effects: self.effects,
+                ..Self::new(self.env, self.global)
+            })
+        })
     }
 
     /// Installs a seeded surface for the capture harness: the loaded
@@ -618,13 +638,13 @@ impl SettingsScreen {
         let future = async move {
             alcom_core::operations::settings::set_default_unity_arguments(&config, value).await
         };
-        self.ops.push(spawn_task_with_wake(
+        spawn_task_with_wake(
             &self.env.tokio,
             &tx,
             &cancel,
             future,
             self.wake_after_task(),
-        ));
+        );
         self.dialog_save_rx = Some(rx);
     }
 
@@ -651,13 +671,13 @@ impl SettingsScreen {
             guard.save().await?;
             Ok(())
         };
-        self.ops.push(spawn_task_with_wake(
+        spawn_task_with_wake(
             &self.env.tokio,
             &tx,
             &cancel,
             future,
             self.wake_after_task(),
-        ));
+        );
         self.dialog_save_rx = Some(rx);
     }
 
@@ -800,44 +820,35 @@ impl SettingsScreen {
 
         match &mut self.hub_sync {
             HubSync::Discovering(rx) => {
-                while let Ok(event) = rx.try_recv() {
-                    if let TaskEvent::Finished(result) = event {
-                        self.hub_sync = match result {
-                            Ok(()) => {
-                                effects.push(SettingsSurfaceEffect::Reload);
-                                HubSync::Refreshing
-                            }
-                            Err(err) => {
-                                effects.push(SettingsSurfaceEffect::Thrown(err));
-                                HubSync::Idle
-                            }
-                        };
-                        break;
-                    }
+                if let Some(result) =
+                    task_result(rx, "Unity Hub discovery stopped before finishing")
+                {
+                    self.hub_sync = match result {
+                        Ok(()) => {
+                            effects.push(SettingsSurfaceEffect::Reload);
+                            HubSync::Refreshing
+                        }
+                        Err(err) => {
+                            effects.push(SettingsSurfaceEffect::Thrown(err));
+                            HubSync::Idle
+                        }
+                    };
                 }
             }
             HubSync::Refreshing if self.load_rx.is_none() => self.hub_sync = HubSync::Idle,
             _ => {}
         }
 
-        if let Some(mut rx) = self.dialog_save_rx.take() {
-            let mut finished = false;
-            while let Ok(event) = rx.try_recv() {
-                match event {
-                    TaskEvent::Finished(Ok(())) => {
-                        self.dialog = None;
-                        effects.push(SettingsSurfaceEffect::Reload);
-                        finished = true;
-                    }
-                    TaskEvent::Finished(Err(err)) => {
-                        effects.push(SettingsSurfaceEffect::Thrown(err));
-                        finished = true;
-                    }
-                    _ => {}
+        if let Some(rx) = &mut self.dialog_save_rx
+            && let Some(result) = task_result(rx, "The dialog writer stopped before saving")
+        {
+            self.dialog_save_rx = None;
+            match result {
+                Ok(()) => {
+                    self.dialog = None;
+                    effects.push(SettingsSurfaceEffect::Reload);
                 }
-            }
-            if !finished {
-                self.dialog_save_rx = Some(rx);
+                Err(err) => effects.push(SettingsSurfaceEffect::Thrown(err)),
             }
         }
 
@@ -847,11 +858,10 @@ impl SettingsScreen {
         let mut reload_hub = false;
         let mut finished = Vec::new();
         for (index, rx) in self.misc_rx.iter_mut().enumerate() {
-            let mut seen_finished = false;
-            while let Ok(event) = rx.try_recv() {
-                let seen_finished_here = matches!(event, TaskEvent::Finished(_));
-                match event {
-                    TaskEvent::Finished(Ok((op,))) => match op {
+            if let Some(result) = task_result(rx, "The settings operation stopped before finishing")
+            {
+                match result {
+                    Ok((op,)) => match op {
                         MiscOp::ClearPackageCache => effects.push(SettingsSurfaceEffect::Toast {
                             kind: ToastKind::Success,
                             key: "settings:toast:package cache cleared",
@@ -912,16 +922,8 @@ impl SettingsScreen {
                             effects.push(SettingsSurfaceEffect::Reload);
                         }
                     },
-                    TaskEvent::Finished(Err(err)) => {
-                        effects.push(SettingsSurfaceEffect::Thrown(err))
-                    }
-                    _ => {}
+                    Err(err) => effects.push(SettingsSurfaceEffect::Thrown(err)),
                 }
-                if seen_finished_here {
-                    seen_finished = true;
-                }
-            }
-            if seen_finished {
                 finished.push(index);
             }
         }

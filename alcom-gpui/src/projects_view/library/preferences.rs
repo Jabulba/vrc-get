@@ -73,7 +73,6 @@ pub(in crate::projects_view) struct Workspace {
     confirm: Option<Confirmation>,
     pub(super) focus: Option<FocusHandle>,
     license: Option<usize>,
-    listener: Option<gpui::Task<()>>,
     busy: bool,
     rechecking_hub: bool,
 }
@@ -277,11 +276,10 @@ impl ProjectsView {
                 }
             }
         }
-        let screen = self.settings_form().unwrap();
-        let changed = screen.changed.clone();
-        let ws = &mut self.library.preferences;
-        if ws.listener.is_none() {
-            ws.listener = Some(cx.spawn(async move |view, cx| {
+        let screen = self.settings_form_mut().unwrap();
+        if screen.listener.is_none() {
+            let changed = screen.changed.clone();
+            screen.listener = Some(cx.spawn(async move |view, cx| {
                 loop {
                     changed.notified().await;
                     if view.update(cx, |_, cx| cx.notify()).is_err() {

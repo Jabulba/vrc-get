@@ -22,11 +22,12 @@ pub(crate) mod session;
 mod tests;
 
 use crate::app::AppEnv;
-use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake};
+use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake, task_result};
 use alcom_core::error::RustError;
 use alcom_core::logging::{LogEntry, LogLevel, get_log_entries};
 use gpui::FocusHandle;
 use jiff::ZonedDateTime;
+use std::collections::VecDeque;
 use std::path::Path;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -55,7 +56,7 @@ pub struct LogScreen {
     pub(crate) expanded: std::collections::HashSet<String>,
 
     // The background writes, the settings screen's drain pattern.
-    writes: Vec<PendingWrite>,
+    writes: VecDeque<PendingWrite>,
     misc_rx: Vec<UnboundedReceiver<TaskEvent<(), ()>>>,
     last_write: Option<tokio::task::JoinHandle<()>>,
     pub(crate) changed: std::sync::Arc<tokio::sync::Notify>,
@@ -80,13 +81,17 @@ impl LogScreen {
     /// the entry snapshot, the config's level list, an empty search, and
     /// the auto-scroll fallback.
     pub fn new(env: AppEnv) -> Self {
+        Self::with_entries(env, get_log_entries())
+    }
+
+    fn with_entries(env: AppEnv, entries: Vec<LogEntry>) -> Self {
         Self {
-            entries: get_log_entries(),
+            entries,
             levels: env.config.get().logs_level.clone(),
             search: String::new(),
             search_fh: None,
             expanded: std::collections::HashSet::new(),
-            writes: Vec::new(),
+            writes: VecDeque::new(),
             misc_rx: Vec::new(),
             last_write: None,
             changed: Default::default(),
@@ -101,6 +106,30 @@ impl LogScreen {
             level_trigger_fh: None,
             env,
         }
+    }
+
+    pub(crate) fn saving_levels(&self) -> bool {
+        !self.writes.is_empty()
+    }
+
+    /// Keep only the filter edits and their completion listener. Release
+    /// the log snapshot and reset the search and scroll state on exit.
+    pub(crate) fn pending_edits(self) -> Option<Box<Self>> {
+        self.saving_levels().then(|| {
+            Box::new(Self {
+                levels: self.levels,
+                writes: self.writes,
+                last_write: self.last_write,
+                changed: self.changed,
+                listener: self.listener,
+                ..Self::with_entries(self.env, Vec::new())
+            })
+        })
+    }
+
+    pub(crate) fn reopen(mut self) -> Self {
+        self.entries = get_log_entries();
+        self
     }
 
     /// Installs a seeded surface for the capture harness: the fixture's
@@ -239,7 +268,7 @@ impl LogScreen {
             })
             .into_join_handle(),
         );
-        self.writes.push(PendingWrite { previous, rx });
+        self.writes.push_back(PendingWrite { previous, rx });
     }
 
     /// The old "Log Directory" button: `utilOpen(vpmHome/vrc-get/
@@ -274,50 +303,36 @@ impl LogScreen {
         // The level writes: a failure rolls the optimistic list back and
         // throws (the old `onError`); success settles silently (the old
         // `onSettled` reload reads the persisted value back).
-        while let Some(write) = self.writes.first_mut() {
-            let mut result = None;
-            while let Ok(event) = write.rx.try_recv() {
-                if let TaskEvent::Finished(res) = event {
-                    result = Some(res);
-                }
-            }
-            if let Some(result) = result {
-                let PendingWrite { previous, .. } = self.writes.remove(0);
-                if let Err(err) = result {
-                    // The old `onError`: `console.error` then the rollback
-                    // and the throw.
-                    log::error!("the log-level write failed: {err:?}");
-                    if let Some(next) = self.writes.first_mut() {
-                        next.previous = previous;
-                    } else {
-                        self.levels = previous;
-                    }
-                    errors.push(err);
-                }
-            } else {
+        while let Some(write) = self.writes.front_mut() {
+            let Some(result) =
+                task_result(&mut write.rx, "The log filter writer stopped before saving")
+            else {
                 break;
+            };
+            let previous = self.writes.pop_front().unwrap().previous;
+            if let Err(err) = result {
+                log::error!("the log-level write failed: {err:?}");
+                if let Some(next) = self.writes.front_mut() {
+                    next.previous = previous;
+                } else {
+                    self.levels = previous;
+                }
+                errors.push(err);
             }
         }
 
         // The log-directory opens: a failure logs only (the old
         // unhandled rejection), never a toast.
-        let mut index = 0;
-        while index < self.misc_rx.len() {
-            let mut finished = false;
-            while let Ok(event) = self.misc_rx[index].try_recv() {
-                if let TaskEvent::Finished(result) = event {
-                    if let Err(err) = result {
-                        log::error!("opening the log folder failed: {err:?}");
-                    }
-                    finished = true;
-                }
+        self.misc_rx.retain_mut(|rx| {
+            let Some(result) = task_result(rx, "Opening the log folder stopped unexpectedly")
+            else {
+                return true;
+            };
+            if let Err(err) = result {
+                log::error!("opening the log folder failed: {err:?}");
             }
-            if finished {
-                self.misc_rx.remove(index);
-            } else {
-                index += 1;
-            }
-        }
+            false
+        });
 
         errors
     }
