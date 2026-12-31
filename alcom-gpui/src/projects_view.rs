@@ -90,7 +90,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 gpui::actions!(
     projects,
@@ -219,9 +219,6 @@ pub struct ProjectsView {
     /// The search query filtering the visible projects.
     search_query: String,
     library: library::Library,
-    /// The clock (milliseconds since the Unix epoch) the date columns
-    /// render against; set from the capture seed, wall clock at runtime.
-    now_ms: i64,
     /// The app version the sidebar shows.
     app_version: String,
     /// The mismatch dialog's open state: `None` undecided (auto-open while
@@ -376,10 +373,6 @@ impl ProjectsView {
             project_list_job: None,
             appearance_sub: None,
             search_query: String::new(),
-            now_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_millis() as i64)
-                .unwrap_or_default(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             mismatch_open: None,
             keep_projects: Vec::new(),
@@ -425,7 +418,7 @@ impl ProjectsView {
         self.state = ProjectListState::Loaded(projects);
         self.theme_state.set_mode(seed.theme);
         self.sorting = listing::parse_sorting(&seed.sorting);
-        self.now_ms = seed.now_ms;
+        self.library.fixed_now_ms = Some(seed.now_ms);
         self.app_version = seed.app_version;
         self.search_query.clear();
         self.open_menu = None;

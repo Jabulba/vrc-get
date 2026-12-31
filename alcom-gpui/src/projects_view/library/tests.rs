@@ -13,6 +13,34 @@ fn library_view(env: AppEnv) -> ProjectsView {
     view
 }
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn library_updates_modification_times_while_open(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let clock = cx.executor().scheduler_executor().scheduler().clock();
+    let (view, cx) = cx.add_window_view(|_, _| library_view(env));
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    cx.run_until_parked();
+
+    // A project added several minutes after the window opened is new.
+    cx.executor().advance_clock(Duration::from_secs(240));
+    let mut data = serde_json::to_value(seeded_projects()).unwrap();
+    let added = clock.utc_now().duration_since(UNIX_EPOCH).unwrap();
+    data["projects"][0]["last_modified"] = (added.as_millis() as i64).into();
+    view.update(cx, |view, cx| {
+        view.state = ProjectListState::Loaded(serde_json::from_value(data).unwrap());
+        view.library.invalidate_order();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("metadata-Moments ago").is_some());
+
+    cx.executor().advance_clock(Duration::from_secs(120));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("metadata-2 min ago").is_some());
+}
+
 #[test]
 fn filters_and_selection_use_identity_not_display_name() {
     let (env, _dir, _runtime) = test_env();

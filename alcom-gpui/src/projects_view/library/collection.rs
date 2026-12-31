@@ -88,14 +88,16 @@ pub(super) fn favorite_icon(favorite: bool, ink: Rgba, size: f32) -> gpui::Svg {
 }
 
 fn metadata(icon: Icon, ink: Rgba, label: impl Into<SharedString>) -> Div {
+    let label = label.into();
     div()
+        .debug_selector(|| format!("metadata-{label}"))
         .flex()
         .min_w_0()
         .items_center()
         .gap(px(6.))
         .text_color(ink)
         .child(mark(icon, 14., ink))
-        .child(div().truncate().child(label.into()))
+        .child(div().truncate().child(label))
 }
 
 fn unavailable(p: &TauriProject, lang: Language) -> Option<&'static str> {
@@ -109,8 +111,39 @@ fn unavailable(p: &TauriProject, lang: Language) -> Option<&'static str> {
 }
 
 impl ProjectsView {
+    // Sample once for all visible rows. An idle library needs a redraw even
+    // when neither the project list nor Unity's status has changed.
+    fn refresh_modified_times(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let Some(now) = self.library.fixed_now_ms {
+            self.library.now_ms = now;
+            return;
+        }
+        self.library.now_ms = cx
+            .background_executor()
+            .scheduler_executor()
+            .scheduler()
+            .clock()
+            .utc_now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        self.library.modified_timer.get_or_insert_with(|| {
+            let timer = cx.background_executor().timer(Duration::from_secs(60));
+            cx.spawn(async move |view, cx| {
+                timer.await;
+                let _ = view.update(cx, |view, cx| {
+                    view.library.modified_timer = None;
+                    if view.library_open() {
+                        cx.notify();
+                    }
+                });
+            })
+        });
+    }
+
     pub(in crate::projects_view) fn library_body(
-        &self,
+        &mut self,
         c: Palette,
         s: Size,
         cx: &mut Context<Self>,
@@ -177,6 +210,7 @@ impl ProjectsView {
                     )
                 });
         }
+        self.refresh_modified_times(cx);
         match self.library.prefs.view {
             LibraryView::Gallery => self.gallery(order, c, s, cx),
             LibraryView::List => self.project_list(order, c, s, cx),
@@ -269,7 +303,7 @@ impl ProjectsView {
     }
 
     fn modified(&self, p: &TauriProject) -> String {
-        let (key, count) = listing::format_date_offset(p.last_modified(), self.now_ms);
+        let (key, count) = listing::format_date_offset(p.last_modified(), self.library.now_ms);
         if self.language == Language::En {
             if key == "general:last modified:minutes" && count > 0 {
                 return format!("{count} min ago");

@@ -60,6 +60,10 @@ pub(super) struct Library {
     pub(super) editor_dialog: Option<editors::EditorDialog>,
     prefs: ProjectLibrary,
     cover_revision: usize,
+    now_ms: i64,
+    #[cfg(test)]
+    pub(super) fixed_now_ms: Option<i64>,
+    modified_timer: Option<gpui::Task<()>>,
     sorted: OnceCell<Rc<[usize]>>,
     favorites: bool,
     filter: Filter,
