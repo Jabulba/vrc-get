@@ -272,8 +272,12 @@ pub enum OpPhase {
     CreatingChanges(Vec<TaskEvent<String, ChangesOutcome>>),
     /// The confirm dialog is open; Apply starts the apply phase.
     Confirming,
-    /// `projectApplyPendingChanges` is running; its wake task queues the
-    /// events.
+    /// A backup can be cancelled until the UI receives its result.
+    BackingUp {
+        version: u32,
+        queue: Vec<TaskEvent<String, ()>>,
+    },
+    /// Once package folders and the manifest can change, wait for the result.
     Applying(Vec<TaskEvent<String, ()>>),
 }
 
@@ -916,6 +920,9 @@ impl ManageScreen {
             OpPhase::CreatingChanges(queue) => {
                 settled = drain_queue(queue, &mut active.progress, Settled::Changes);
             }
+            OpPhase::BackingUp { version, queue } => {
+                settled = drain_queue(queue, &mut active.progress, |_| Settled::BackedUp(*version));
+            }
             OpPhase::Applying(queue) => {
                 settled = drain_queue(queue, &mut active.progress, |_| Settled::Applied);
             }
@@ -928,6 +935,10 @@ impl ManageScreen {
                 let operation = active.operation.clone();
                 self.op = op;
                 self.open_confirm(changes, operation, cx);
+            }
+            Some(Settled::BackedUp(version)) => {
+                self.op = op;
+                self.start_apply_step(version, false, cx);
             }
             Some(Settled::Applied) => {
                 self.workspace.review = Default::default();
@@ -1018,30 +1029,19 @@ impl ManageScreen {
         }
     }
 
-    /// Cancels the running operation (the old GUI's cancel: abort the
-    /// worker and drop the tracked state; the project keeps whatever the
-    /// aborted operation left behind). While the confirm dialog is open
-    /// there is nothing to abort: cancel closes the dialog and drops the
-    /// pending changes, settling the screen back to idle. Either way the
-    /// old `onSettled` ran on both paths: the selection and the anchor
-    /// clear and the queries invalidate, reloading the screen.
+    /// Resolution and backup have not changed the project. Applying a plan
+    /// can already have moved packages, and aborting would skip cleanup.
     pub fn cancel_operation(&mut self, cx: &mut Context<ProjectsView>) {
-        let confirming = matches!(
-            self.op.as_ref().map(|op| &op.phase),
-            Some(OpPhase::Confirming)
-        );
-        let Some(op) = self.op.take() else {
+        let Some(op) = &self.op else { return };
+        if matches!(op.phase, OpPhase::Applying(_)) {
             return;
-        };
-        if !confirming {
-            log::info!("cancelling manage operation");
-            op.token.cancel();
         }
+        op.token.cancel();
+        self.op = None;
         self.confirm = None;
-        self.selected.clear();
         self.workspace.review = Default::default();
-        self.anchor = None;
-        self.load(cx);
+        self.workspace.review_focus = None;
+        cx.notify();
     }
 
     /// Requests an operation: the old `applyChangesMutation`'s first step,
@@ -1202,22 +1202,28 @@ impl ManageScreen {
         let Some(confirm) = self.confirm.take() else {
             return;
         };
-        let Some(op) = self.op.as_mut() else {
-            return;
-        };
-        let version = confirm.changes.changes_version;
+        self.start_apply_step(confirm.changes.changes_version, backup, cx);
+    }
+
+    // Let GPUI commit to applying only after it has drained a successful
+    // backup. A worker cannot race ahead of a still-visible Cancel button.
+    fn start_apply_step(&mut self, version: u32, backup: bool, cx: &mut Context<ProjectsView>) {
+        let Some(op) = self.op.as_mut() else { return };
         let env = self.env.clone();
         let path = self.project_path.clone();
-        let cancel = crate::background::CancelToken::new();
-        let token_for_cancel = cancel.clone();
+        let cancel = CancelToken::new();
         let (tx, rx) = unbounded_channel();
-        let progress = tx.clone();
         let future = async move {
             if backup {
-                let _ = progress.send(TaskEvent::Progress("Creating backup…".to_string()));
-                super::backup::create_backup(&env.settings, &env.config, &env.io, &path, |_| {})
-                    .await?;
-                let _ = progress.send(TaskEvent::Progress("Applying changes…".to_string()));
+                return super::backup::create_backup(
+                    &env.settings,
+                    &env.config,
+                    &env.io,
+                    &path,
+                    |_| {},
+                )
+                .await
+                .map(|_| ());
             }
             alcom_core::operations::project::apply_pending_changes(
                 &env.changes,
@@ -1228,21 +1234,24 @@ impl ManageScreen {
             )
             .await
         };
-        op.token = spawn_task(&env.tokio, &tx, &token_for_cancel, future);
-        op.phase = OpPhase::Applying(Vec::new());
-        spawn_wake_task(
-            self.session.clone(),
-            rx,
-            cx,
-            move |manage: &mut ManageScreen, event: TaskEvent<String, ()>| {
-                if !cancel.is_cancelled()
-                    && let Some(op) = manage.op.as_mut()
-                    && let OpPhase::Applying(queue) = &mut op.phase
-                {
-                    queue.push(event);
-                }
-            },
-        );
+        op.token = spawn_task(&env.tokio, &tx, &cancel, future);
+        op.progress = None;
+        op.phase = if backup {
+            OpPhase::BackingUp {
+                version,
+                queue: Vec::new(),
+            }
+        } else {
+            OpPhase::Applying(Vec::new())
+        };
+        spawn_wake_task(self.session.clone(), rx, cx, move |m, event| {
+            if !cancel.is_cancelled()
+                && let Some(op) = &mut m.op
+                && let OpPhase::BackingUp { queue, .. } | OpPhase::Applying(queue) = &mut op.phase
+            {
+                queue.push(event);
+            }
+        });
         cx.notify();
     }
 
@@ -1447,13 +1456,17 @@ impl ManageScreen {
         effects
     }
 
-    /// Cancels the running migration (the old cancel button): aborts the
-    /// in-flight step and clears the flow. Neither rolls anything back — the
-    /// project keeps whatever state the completed steps left (the AC's
-    /// "same recoverable state"); the reload reflects it.
+    /// Ignore a late dismissal if the next step already started writing.
     pub fn cancel_migration(&mut self, cx: &mut Context<ProjectsView>) {
+        if !self
+            .migration
+            .as_ref()
+            .is_some_and(MigrationFlow::can_cancel)
+        {
+            return;
+        }
         if let Some(flow) = self.migration.take()
-            && let Some(operation) = &flow.operation
+            && let Some(operation) = flow.operation
         {
             operation.cancel();
         }
@@ -1536,8 +1549,7 @@ impl ManageScreen {
         *rechecking = true;
         // The old `onMutate: () => setNotFound(false)`.
         *not_found = false;
-        let target_version = flow.target_version.clone();
-        let may_use_china_variant = flow.may_use_china_variant;
+        let attempt = flow.attempt.clone();
         cx.notify();
 
         let env = self.env.clone();
@@ -1558,56 +1570,39 @@ impl ManageScreen {
             };
             cx.update(|app| {
                 strong.update(app, |view, cx| {
-                    // The flow may have been cancelled while the re-check
-                    // ran (the old dialog is gone then).
-                    let Some(manage) = view.manage.as_mut() else {
+                    // A shared Hub refresh may outlive the prompt that requested it.
+                    let Some(flow) = view
+                        .manage
+                        .as_mut()
+                        .and_then(|m| m.migration.as_mut())
+                        .filter(|flow| Arc::ptr_eq(&attempt, &flow.attempt))
+                    else {
                         return;
                     };
-                    let Some(mut flow) = manage.migration.take() else {
+                    let MigrationPhase::UnityNotFound {
+                        rechecking,
+                        not_found,
+                        ..
+                    } = &mut flow.phase
+                    else {
                         return;
                     };
+                    *rechecking = false;
                     match versions {
-                        Err(err) => {
-                            // The old `onError`: toast, the dialog stays.
-                            if let MigrationPhase::UnityNotFound { rechecking, .. } =
-                                &mut flow.phase
-                            {
-                                *rechecking = false;
-                            }
-                            manage.migration = Some(flow);
-                            view.push_thrown_error(err, cx);
-                        }
+                        Err(err) => view.push_thrown_error(err, cx),
                         Ok(versions) => {
                             let found = find_unity_for_unity_change(
                                 &versions,
-                                &target_version,
-                                may_use_china_variant,
+                                &flow.target_version,
+                                flow.may_use_china_variant,
                             );
                             match found {
                                 FindUnityForChange::Found { .. } => {
-                                    // The old `dialog.close(result)`: the
-                                    // flow continues at the backup-type
-                                    // dialog.
                                     let dialog_kind = confirm_dialog_kind(&flow.data);
                                     flow.found = found;
                                     flow.phase = MigrationPhase::ConfirmBackup { dialog_kind };
-                                    manage.migration = Some(flow);
                                 }
-                                FindUnityForChange::NotFound { .. } => {
-                                    // The old `setNotFound(true)`: the
-                                    // dialog stays with the warning; the
-                                    // install link is untouched.
-                                    if let MigrationPhase::UnityNotFound {
-                                        rechecking,
-                                        not_found,
-                                        ..
-                                    } = &mut flow.phase
-                                    {
-                                        *rechecking = false;
-                                        *not_found = true;
-                                    }
-                                    manage.migration = Some(flow);
-                                }
+                                FindUnityForChange::NotFound { .. } => *not_found = true,
                             }
                         }
                     }
@@ -1711,7 +1706,16 @@ impl ManageScreen {
         // helper keeps `tx` for the tracked operation's announcements.
         let future = build(flow, env, tx.clone());
         flow.operation = Some(spawn_task(&tokio, &tx, &cancel, future));
-        spawn_wake_task(self.session.clone(), rx, cx, wake);
+        let attempt = flow.attempt.clone();
+        spawn_wake_task(self.session.clone(), rx, cx, move |manage, event| {
+            if manage
+                .migration
+                .as_ref()
+                .is_some_and(|flow| Arc::ptr_eq(&attempt, &flow.attempt))
+            {
+                wake(manage, event);
+            }
+        });
     }
 
     /// Spawns the dependency check (`confirmUnityDependencies`) in batch
@@ -2048,6 +2052,7 @@ fn thrown_error_title(
 /// or failed.
 enum Settled {
     Changes(ChangesOutcome),
+    BackedUp(u32),
     Applied,
     Err(alcom_core::error::RustError),
 }

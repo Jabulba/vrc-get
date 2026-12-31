@@ -128,6 +128,12 @@ impl TrackedOperation {
         &self.cancel
     }
 
+    /// Tests can pause the UI between the worker finishing and its result being drained.
+    #[cfg(test)]
+    pub(crate) fn is_finished(&self) -> bool {
+        self.join.is_finished()
+    }
+
     /// Hands over the worker's join handle (the old GUI's abortable task
     /// handle) so the caller can await its completion.
     pub fn into_join_handle(self) -> JoinHandle<()> {

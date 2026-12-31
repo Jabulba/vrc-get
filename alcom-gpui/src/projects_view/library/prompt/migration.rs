@@ -173,6 +173,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         modal.title = "Change Unity version";
+        modal.locked = !flow.can_cancel();
         modal.width = 520.;
         let target = &flow.target_version;
         let current = self
@@ -274,7 +275,6 @@ impl ProjectsView {
                 } else {
                     "Creating backup"
                 };
-                modal.locked = copy;
                 modal.body = p
                     .body()
                     .child(header)
@@ -287,7 +287,6 @@ impl ProjectsView {
             }
             MigrationPhase::Migrating { .. } => {
                 modal.title = "Migrating project";
-                modal.locked = true;
                 modal.body = p
                     .body()
                     .child(header)

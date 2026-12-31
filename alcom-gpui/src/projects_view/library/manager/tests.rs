@@ -391,8 +391,8 @@ async fn dependency_warning_and_apply_delay_use_the_resolved_changes(cx: &mut Te
 /// Resolve two local versions through the same cache as a real project. Keep
 /// the network disabled and the library, package folders and backups temporary.
 #[gpui::test]
-async fn real_resolver_replans_and_a_failed_backup_prevents_writes(cx: &mut TestAppContext) {
-    use crate::manage::view::ManageEffect;
+async fn real_resolver_replans_and_only_applies_after_a_successful_backup(cx: &mut TestAppContext) {
+    use crate::manage::view::{ManageEffect, OpPhase};
     use std::fs;
     cx.executor().allow_parking();
     let (env, dir, runtime) = test_env();
@@ -501,10 +501,7 @@ async fn real_resolver_replans_and_a_failed_backup_prevents_writes(cx: &mut Test
             .unwrap()
             .show_prerelease_packages()
     );
-    for failing in [true, false] {
-        if !failing {
-            fs::remove_file(&backups).unwrap();
-        }
+    let begin = |cx: &mut TestAppContext| {
         view.update(cx, |v, cx| {
             let m = v.manage.as_mut().unwrap();
             m.selected = vec![package.into()];
@@ -514,17 +511,62 @@ async fn real_resolver_replans_and_a_failed_backup_prevents_writes(cx: &mut Test
         view.update(cx, |v, cx| {
             v.manage.as_mut().unwrap().apply_with_backup(true, cx)
         });
-        drive_until(cx, "apply settled", |cx| {
-            view.update(cx, |v, cx| {
-                let m = v.manage.as_mut().unwrap();
-                m.drain(&v.env.locales, v.language, cx);
-                m.op.is_none()
-            })
-        });
-        if failing {
-            assert_eq!(fs::read(&manifest).unwrap(), before);
-        }
-    }
+    };
+    let drain_apply = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            let m = v.manage.as_mut().unwrap();
+            m.drain(&v.env.locales, v.language, cx);
+            m.op.is_none()
+        })
+    };
+
+    begin(cx);
+    drive_until(cx, "failed backup", drain_apply);
+    assert_eq!(fs::read(&manifest).unwrap(), before);
+    fs::remove_file(&backups).unwrap();
+
+    // The worker has finished the ZIP, but GPUI still offers Cancel.
+    // A cancellation in that window must leave the project untouched.
+    begin(cx);
+    drive_until(cx, "completed backup before the next frame", |cx| {
+        view.read_with(cx, |v, _| {
+            v.manage
+                .as_ref()
+                .unwrap()
+                .op
+                .as_ref()
+                .unwrap()
+                .token
+                .is_finished()
+        })
+    });
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        m.dismiss_review(cx);
+        assert!(m.op.is_none());
+        assert_eq!(m.selected, [package]);
+    });
+    assert_eq!(fs::read(&manifest).unwrap(), before);
+    assert!(!project.join("Packages").join(package).exists());
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+    fs::rename(&backups, dir.path().join("Previous")).unwrap();
+
+    begin(cx);
+    drive_until(cx, "handed off to the installer", |cx| {
+        assert!(!drain_apply(cx), "backup failed before install");
+        view.read_with(cx, |v, _| {
+            matches!(
+                v.manage.as_ref().unwrap().op.as_ref().unwrap().phase,
+                OpPhase::Applying(_)
+            )
+        })
+    });
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        m.dismiss_review(cx);
+        assert!(m.op.is_some(), "Escape interrupted an active install");
+    });
+    drive_until(cx, "apply settled", drain_apply);
     assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
     let value: serde_json::Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
     assert_eq!(value["locked"][package]["version"], "1.0.0");
@@ -558,6 +600,113 @@ async fn real_resolver_replans_and_a_failed_backup_prevents_writes(cx: &mut Test
             .exists()
     );
 }
+#[gpui::test]
+async fn cancelled_migration_backup_cannot_complete_a_retry(cx: &mut TestAppContext) {
+    use crate::background::TaskEvent;
+    use crate::manage::{
+        migration::ProjectBackupType,
+        migration_flow::{MigrationFlow, MigrationPhase},
+    };
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let path = create_test_project(dir.path(), "Migration")
+        .to_string_lossy()
+        .into_owned();
+    runtime.block_on(async {
+        let mut edit = env.settings.load_mut(&env.io).await.unwrap();
+        edit.set_project_backup_path(dir.path().join("Backups").to_str().unwrap());
+        edit.require_save();
+        edit.save().await.unwrap();
+    });
+    let view = cx.new(|_| {
+        let mut v = ProjectsView::new(env.clone());
+        v.manage = Some(catalog(env.clone()));
+        v
+    });
+    let start = |m: &mut ManageScreen, cx: &mut Context<ProjectsView>| {
+        let mut flow = MigrationFlow::new(
+            "2022.3.62f1".into(),
+            "2019.4.31f1".into(),
+            true,
+            true,
+            &m.load.data().unwrap().unity_versions,
+            path.clone(),
+        );
+        flow.backup_type = Some(ProjectBackupType::BackupArchive);
+        m.migration = Some(flow);
+        m.advance_after_deps(cx);
+    };
+    // Finish the first worker without pumping GPUI, then cancel and restart
+    // while all of its progress and the terminal event are still queued.
+    let worker = view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        start(m, cx);
+        m.migration
+            .as_mut()
+            .unwrap()
+            .operation
+            .take()
+            .unwrap()
+            .into_join_handle()
+    });
+    runtime.block_on(worker).unwrap();
+    view.update(cx, |v, cx| v.manage.as_mut().unwrap().cancel_migration(cx));
+    let held = runtime.block_on(env.settings.load_mut(&env.io)).unwrap();
+    view.update(cx, |v, cx| start(v.manage.as_mut().unwrap(), cx));
+    cx.run_until_parked();
+    view.update(cx, |v, cx| {
+        let m = v.manage.as_mut().unwrap();
+        let MigrationPhase::BackingUp { queue, .. } = &m.migration.as_ref().unwrap().phase else {
+            panic!()
+        };
+        assert!(
+            queue
+                .iter()
+                .all(|event| matches!(event, TaskEvent::Started)),
+            "A cancelled backup delivered events to its retry"
+        );
+        m.cancel_migration(cx);
+    });
+    drop(held);
+}
+
+#[gpui::test]
+async fn escape_cannot_dismiss_unity_while_it_is_importing(cx: &mut TestAppContext) {
+    use crate::manage::migration_flow::{MigrationFlow, MigrationPhase};
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        let mut m = catalog(env.clone());
+        let mut flow = MigrationFlow::new(
+            "2022.3.62f1".into(),
+            "2019.4.31f1".into(),
+            true,
+            true,
+            &m.load.data().unwrap().unity_versions,
+            m.project_path.clone(),
+        );
+        flow.phase = MigrationPhase::CallingUnity {
+            output: Default::default(),
+            queue: vec![],
+        };
+        m.migration = Some(flow);
+        v.manage = Some(m);
+        v
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| {
+        assert!(
+            v.manage.as_ref().unwrap().migration.is_some(),
+            "Unity is still importing"
+        )
+    });
+    assert!(cx.debug_bounds("close-source-dialog").is_none());
+}
+
 #[gpui::test]
 async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppContext) {
     use crate::manage::{

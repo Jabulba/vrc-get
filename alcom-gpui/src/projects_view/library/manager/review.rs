@@ -177,10 +177,11 @@ impl ProjectsView {
         if let Some(op) = &m.op
             && !matches!(op.phase, OpPhase::Confirming)
         {
-            let fallback = if matches!(op.phase, OpPhase::CreatingChanges(_)) {
-                "Resolving package changes…"
-            } else {
-                "Applying changes…"
+            let fallback = match op.phase {
+                OpPhase::CreatingChanges(_) => "Resolving package changes…",
+                OpPhase::BackingUp { .. } => "Creating backup…",
+                OpPhase::Applying(_) => "Applying changes… Keep ALCOM open until this finishes.",
+                OpPhase::Confirming => unreachable!(),
             };
             return Some(
                 shade.child(
@@ -195,7 +196,9 @@ impl ProjectsView {
                                     op.progress.clone().unwrap_or_else(|| fallback.to_string()),
                                 )),
                         )
-                        .child(line().justify_end().child(cancel)),
+                        .when(!matches!(op.phase, OpPhase::Applying(_)), |panel| {
+                            panel.child(line().justify_end().child(cancel))
+                        }),
                 ),
             );
         }

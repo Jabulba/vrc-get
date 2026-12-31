@@ -21,7 +21,7 @@
 //! and the finalize toast — lives in [`super::migration`] (the contracts,
 //! committed first per the ticket). This module drives them.
 
-use std::process::Stdio;
+use std::{process::Stdio, sync::Arc};
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -126,6 +126,8 @@ pub enum MigrationPhase {
 /// The running Unity-version migration. The fields are the old
 /// `unityVersionChange`'s locals, kept across the flow's resumable steps.
 pub struct MigrationFlow {
+    /// A retry can target exactly the same project, editor and phase.
+    pub(super) attempt: Arc<()>,
     /// The Unity version the migration targets.
     pub target_version: String,
     /// Whether the Unity search may fall back to the China variant.
@@ -155,6 +157,17 @@ pub struct MigrationFlow {
 }
 
 impl MigrationFlow {
+    /// Dropping the worker cannot roll back a copy or SDK migration, or
+    /// stop a Unity process that is already importing the project.
+    pub(crate) fn can_cancel(&self) -> bool {
+        !matches!(
+            self.phase,
+            MigrationPhase::Copying { .. }
+                | MigrationPhase::Migrating { .. }
+                | MigrationPhase::CallingUnity { .. }
+        )
+    }
+
     /// Builds the flow from the seam's request, running the old
     /// `unityVersionChange`'s first steps synchronously: the change-kind
     /// detection and the Unity search (both pure, on the loaded versions).
@@ -189,6 +202,7 @@ impl MigrationFlow {
             },
         };
         Self {
+            attempt: Arc::new(()),
             target_version,
             may_use_china_variant,
             data,
