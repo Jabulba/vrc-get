@@ -257,12 +257,20 @@ async fn press_folds_downloading_then_reaches_relaunching() {
         CheckOutcome::Update(update) => update,
         CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
+    assert_eq!(update.status, expected_test_status());
     let slot_version = update.slot_version;
     let flow = UpdateFlow::open(update);
     assert!(
         matches!(flow, UpdateFlow::Confirming(_)),
         "the check must open the dialog confirming"
     );
+
+    if cfg!(windows) {
+        // A portable test executable has no matching Inno Setup registration.
+        assert!(flow.start_download().is_none());
+        assert_eq!(harness.server.requests().len(), 1);
+        return;
+    }
 
     // The press folds the flow into `downloading` with the old placeholder
     // progress (`CheckForUpdateMessage.tsx:48`) ahead of the command.
@@ -275,11 +283,6 @@ async fn press_folds_downloading_then_reaches_relaunching() {
             assert_eq!(progress.total, 100, "the press seeds the old placeholder");
         }
         other => panic!("the press must fold into downloading: {other:?}"),
-    }
-
-    if cfg!(windows) {
-        // No download phase on Windows (core suite, same gate).
-        return;
     }
 
     // The install runs with the press-fold sink standing in for the
@@ -318,13 +321,9 @@ async fn press_folds_downloading_then_reaches_relaunching() {
     );
 }
 
-/// (b) The stale slot: a second check replaced the versioned slot, and
-/// the dialog (opened for the first check) refuses on the press — the
-/// flow STAYS in `downloading` (the old `dialog.error` keeps the dialog
-/// mounted; nothing folds back), and the host surfaces the old text
-/// explicitly.
+/// A stale install request must leave the current dialog intact on every platform.
 #[tokio::test]
-async fn stale_slot_keeps_downloading_and_toasts_the_mismatch_text() {
+async fn stale_slot_preserves_the_dialog_and_toasts_the_mismatch_text() {
     let harness = UpdaterHarness::new();
     harness.serve_update("999.0.0", appimage_like_payload(0x92, 64));
     let service = harness.service().await;
@@ -340,26 +339,28 @@ async fn stale_slot_keeps_downloading_and_toasts_the_mismatch_text() {
         CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
 
-    // The dialog folds into downloading on the press; the stale install
-    // refuses before any event.
-    let sink = PressProgressSink::new(
-        UpdateFlow::open(update)
-            .start_download()
-            .expect("confirming starts the download"),
-    );
+    assert_eq!(update.status, expected_test_status());
+    let flow = UpdateFlow::open(update);
+    let before = if cfg!(windows) {
+        assert!(flow.clone().start_download().is_none());
+        flow
+    } else {
+        flow.start_download()
+            .expect("confirming starts the download")
+    };
+    let sink = PressProgressSink::new(before.clone());
+    let installer = RecordingInstaller::default();
     let error = service
-        .install_and_upgrade(slot_version, &sink, &RecordingInstaller::default())
+        .install_and_upgrade(slot_version, &sink, &installer)
         .await
         .expect_err("the stale slot version must be refused");
     assert!(
         matches!(error, InstallError::VersionMismatch),
         "unexpected error: {error:?}"
     );
-    let flow = sink.flow();
-    assert!(
-        matches!(flow, UpdateFlow::Downloading { .. }),
-        "the flow must stay downloading: {flow:?}"
-    );
+    assert_eq!(sink.flow(), before);
+    assert!(sink.events().is_empty());
+    assert!(installer.calls().is_empty());
 
     // The host surfaces the verbatim old text explicitly.
     match surface_install_failure(error) {

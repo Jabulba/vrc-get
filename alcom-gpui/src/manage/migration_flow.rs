@@ -369,21 +369,37 @@ mod tests {
 
     /// A fake Unity executable: records its argv, prints one line each to
     /// stdout and stderr, and exits with `code`.
-    fn fake_unity(path: &Path, args_file: &Path, code: i32) {
-        std::fs::write(
-            path,
+    fn fake_unity(dir: &Path, code: i32) -> std::path::PathBuf {
+        #[cfg(windows)]
+        let (name, script) = (
+            "fake-unity.cmd",
             format!(
-                "#!/bin/sh\necho \"$@\" > {}\necho \"unity-stdout-line\"\necho \"unity-stderr-line\" >&2\nexit {}\n",
-                args_file.display(),
-                code
+                "@echo off\r\n\
+                 >\"%~dp0args.txt\" echo %*\r\n\
+                 echo unity-stdout-line\r\n\
+                 >&2 echo unity-stderr-line\r\n\
+                 exit /b {code}\r\n"
             ),
-        )
-        .unwrap();
+        );
+        #[cfg(unix)]
+        let (name, script) = (
+            "fake-unity",
+            format!(
+                "#!/bin/sh\n\
+                 echo \"$@\" > \"${{0%/*}}/args.txt\"\n\
+                 echo unity-stdout-line\n\
+                 echo unity-stderr-line >&2\n\
+                 exit {code}\n"
+            ),
+        );
+        let path = dir.join(name);
+        std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        path
     }
 
     /// Runs `call_unity_for_migration` against the fake Unity, returning the
@@ -392,9 +408,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let project = temp.path().join("MyProject");
         fixture_project(&project);
-        let script = temp.path().join("fake-unity");
+        let script = fake_unity(temp.path(), code);
         let args_file = temp.path().join("args.txt");
-        fake_unity(&script, &args_file, code);
 
         let io = DefaultEnvironmentIo::new(temp.path().to_path_buf().into_boxed_path());
         let config_state = GuiConfigState::new_load(&io).await.unwrap();
@@ -440,7 +455,9 @@ mod tests {
             lines.contains(&"unity-stderr-line".to_string()),
             "lines: {lines:?}"
         );
-        // The argument order is load-bearing (the old `send_lines`).
+        // cmd.exe preserves the quotes around arguments in %*.
+        #[cfg(windows)]
+        let args = args.replace('"', "");
         assert!(
             args.starts_with("-quit -batchmode -ignorecompilererrors -logFile - -projectPath "),
             "args: {args}"
