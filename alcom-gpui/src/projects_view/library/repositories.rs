@@ -10,12 +10,12 @@ mod tests;
 
 use super::*;
 use crate::packages::{
-    TabLoad,
+    ImportDialog, TabLoad,
     repositories::{CURATED_REPO_ID, OFFICIAL_REPO_ID},
     sources::{Filter as SourceFilter, Source},
     user_packages::version_string,
 };
-use alcom_core::dto::TauriBasePackageInfo;
+use alcom_core::{dto::TauriBasePackageInfo, operations::packages::TauriDownloadRepository};
 use gpui::{MouseButton, rgb};
 use style::{Tone, mark};
 
@@ -57,23 +57,53 @@ fn package_count(n: usize) -> String {
 }
 
 enum PackageLayout {
-    Inline(Size),
+    Inline {
+        size: Size,
+        id: String,
+        url: Option<String>,
+    },
     Review,
 }
 
-fn package_list(packages: &[TauriBasePackageInfo], c: Palette, layout: PackageLayout) -> Div {
-    let (compact, stack) = match layout {
-        PackageLayout::Inline(s) => (s.compact, s.inner < 565.),
+impl PackageLayout {
+    fn packages<'a>(&self, screen: &'a PackagesScreen) -> Option<&'a [TauriBasePackageInfo]> {
+        match self {
+            Self::Inline { id, url, .. } => screen.sources.catalog.packages_for(id, url.as_deref()),
+            Self::Review => match screen.dialog()? {
+                PackagesDialog::AddRepository(AddRepositoryDialog::Confirming { info, .. }) => {
+                    Some(&info.packages)
+                }
+                PackagesDialog::Import(ImportDialog::ConfirmingPackages {
+                    pairs,
+                    open: Some(i),
+                }) => match &pairs.get(*i)?.1 {
+                    TauriDownloadRepository::Success { value } => Some(&value.packages),
+                    _ => None,
+                },
+                _ => None,
+            },
+        }
+    }
+}
+
+fn package_list(
+    count: usize,
+    c: Palette,
+    layout: PackageLayout,
+    cx: &Context<ProjectsView>,
+) -> Div {
+    let (compact, stack) = match &layout {
+        PackageLayout::Inline { size, .. } => (size.compact, size.inner < 565.),
         PackageLayout::Review => (false, true),
     };
-    let mut list = column()
+    let list = column()
         .flex_shrink_0()
         .bg(c.field)
         .rounded(px(9.))
         .border_1()
         .border_color(c.border)
         .overflow_hidden();
-    if packages.is_empty() {
+    if count == 0 {
         return list.child(
             div()
                 .p(px(13.))
@@ -81,71 +111,119 @@ fn package_list(packages: &[TauriBasePackageInfo], c: Palette, layout: PackageLa
                 .child("No packages in this repository."),
         );
     }
-    for (i, pkg) in packages.iter().enumerate() {
-        let title = pkg
-            .display_name
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&pkg.name);
-        let caption = div()
-            .truncate()
-            .min_w_0()
-            .text_size(px(13.5))
-            .text_color(c.text)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title.to_owned());
-        let id = div()
-            .truncate()
-            .min_w_0()
-            .text_size(px(12.5))
-            .text_color(c.sub)
-            .child(pkg.name.clone());
-        list = list.child(
-            line()
+    // The parent scrolls the entire page or dialog. Reserve the full list height
+    // here, and lay out just the rows inside its clip once the offset is known.
+    // Only regular desktop rows have a shorter first row (no separator).
+    let (row_height, first_row_adjustment) = match (stack, compact) {
+        (true, _) => (56., 0.),
+        (false, true) => (40., 0.),
+        (false, false) => (49., 1.),
+    };
+    let offset = move |i: usize| px((i as f32 * row_height - first_row_adjustment).max(0.));
+    let view = cx.entity();
+    list.child(
+        gpui::canvas(
+            move |bounds, window, cx| {
+                let visible = bounds.intersect(&window.content_mask().bounds);
+                if visible.is_empty() {
+                    return None;
+                }
+                let packages = layout.packages(view.read(cx).packages.as_ref()?)?;
+                let row_at = |y| (f32::from(y - bounds.top()) + first_row_adjustment) / row_height;
+                let start = row_at(visible.top()).floor() as usize;
+                let end = row_at(visible.bottom()).ceil() as usize;
+                let mut rows = column().w(bounds.size.width);
+                for (i, pkg) in packages.iter().enumerate().take(end).skip(start) {
+                    rows = rows.child(package_row(
+                        pkg,
+                        i,
+                        offset(i + 1) - offset(i),
+                        stack,
+                        &layout,
+                        c,
+                    ));
+                }
+                let mut rows = rows.into_any_element();
+                rows.prepaint_as_root(
+                    bounds.origin + gpui::point(px(0.), offset(start)),
+                    bounds.size.map(gpui::AvailableSpace::Definite),
+                    window,
+                    cx,
+                );
+                Some(rows)
+            },
+            |_, rows, window, cx| {
+                if let Some(mut rows) = rows {
+                    rows.paint(window, cx);
+                }
+            },
+        )
+        .flex_shrink_0()
+        .h(offset(count)),
+    )
+}
+
+fn package_row(
+    pkg: &TauriBasePackageInfo,
+    i: usize,
+    height: gpui::Pixels,
+    stack: bool,
+    layout: &PackageLayout,
+    c: Palette,
+) -> Div {
+    let title = pkg
+        .display_name
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&pkg.name);
+    let caption = div()
+        .truncate()
+        .min_w_0()
+        .text_size(px(13.5))
+        .text_color(c.text)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title.to_owned());
+    let id = div()
+        .truncate()
+        .min_w_0()
+        .text_size(px(12.5))
+        .text_color(c.sub)
+        .child(pkg.name.clone());
+    line()
+        .debug_selector(|| format!("source-package-{i}"))
+        .flex_shrink_0()
+        .gap(px(if stack { 9. } else { 12. }))
+        .px(px(if stack { 10. } else { 14. }))
+        .h(height)
+        .when(i > 0, |d| d.border_t_1().border_color(c.border))
+        .child(match layout {
+            PackageLayout::Inline { .. } => style::package_glyph(&pkg.name, c, true),
+            PackageLayout::Review => line()
+                .size(px(28.))
+                .justify_center()
                 .flex_shrink_0()
-                .gap(px(if stack { 9. } else { 12. }))
-                .px(px(if stack { 10. } else { 14. }))
-                .h(px(if stack {
-                    56.
-                } else if compact {
-                    40.
-                } else if i == 0 {
-                    48.
-                } else {
-                    49.
-                }))
-                .when(i > 0, |d| d.border_t_1().border_color(c.border))
-                .child(match layout {
-                    PackageLayout::Inline(_) => style::package_glyph(&pkg.name, c, true),
-                    PackageLayout::Review => line()
-                        .size(px(28.))
-                        .justify_center()
-                        .flex_shrink_0()
-                        .rounded(px(8.))
-                        .bg(c.warning.opacity(0.12))
-                        .child(mark(Icon::Package, 16., c.warning)),
-                })
-                .child(if stack {
-                    column().flex_1().child(caption).child(id)
-                } else {
-                    line().flex_1().child(caption.flex_1()).child(id.flex_1())
-                })
-                .child(
-                    div()
-                        .max_w(px(135.))
-                        .truncate()
-                        .rounded(px(5.))
-                        .px(px(7.))
-                        .py(px(2.))
-                        .bg(c.soft)
-                        .text_color(c.sub)
-                        .font_family("monospace")
-                        .text_size(px(11.5))
-                        .child(version_string(&pkg.version)),
-                ),
-        );
-    }
-    list
+                .rounded(px(8.))
+                .bg(c.warning.opacity(0.12))
+                .child(mark(Icon::Package, 16., c.warning)),
+        })
+        .child(if stack {
+            column().flex_1().child(caption).child(id)
+        } else {
+            line().flex_1().child(caption.flex_1()).child(id.flex_1())
+        })
+        .child(
+            div()
+                .max_w(px(135.))
+                .truncate()
+                .rounded(px(5.))
+                .px(px(7.))
+                .py(px(2.))
+                .bg(c.soft)
+                .text_color(c.sub)
+                .font_family("monospace")
+                .text_size(px(11.5))
+                .child(version_string(&pkg.version)),
+        )
 }
 
 impl ProjectsView {
@@ -670,7 +748,16 @@ impl ProjectsView {
                     }),
             );
         if let Some(packages) = row.packages {
-            details = details.child(package_list(packages, c, PackageLayout::Inline(s)));
+            details = details.child(package_list(
+                packages.len(),
+                c,
+                PackageLayout::Inline {
+                    size: s,
+                    id: row.id.to_owned(),
+                    url: row.url.map(str::to_owned),
+                },
+                cx,
+            ));
         } else {
             let screen = self.packages.as_ref().unwrap();
             details = details.child(

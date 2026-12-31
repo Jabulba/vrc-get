@@ -374,7 +374,12 @@ impl ProjectsView {
                                             .rounded(px(6.)),
                                     ),
                             )
-                            .child(package_list(&info.packages, c, PackageLayout::Review)),
+                            .child(package_list(
+                                info.packages.len(),
+                                c,
+                                PackageLayout::Review,
+                                cx,
+                            )),
                     );
                 Dialog::new("Review repository", body).wide().action(
                     Submit::Add,
@@ -937,9 +942,10 @@ impl ProjectsView {
                     .child(line().gap(px(12.)).child(checkbox).child(title))
                     .when(expanded, |d| {
                         d.child(div().ml(px(28.)).my(px(10.)).child(package_list(
-                            &info.packages,
+                            info.packages.len(),
                             c,
                             PackageLayout::Review,
+                            cx,
                         )))
                     })
                     .child(note(c, meta).ml(px(28.)).truncate()),

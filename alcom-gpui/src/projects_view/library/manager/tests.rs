@@ -182,6 +182,60 @@ fn selection_survives_search_tabs_and_source_changes_without_widening() {
 }
 
 #[gpui::test]
+async fn large_catalog_keeps_sdk_matches_in_order_and_selects_a_single_versioned_package(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        let mut m = catalog(env);
+        let data = m.load.data_mut().unwrap();
+        let avatars = package("com.vrchat.avatars", 3, 9, "").base;
+        data.details.installed_packages = vec![(avatars.name.clone(), avatars)];
+        data.packages = (0..1_000)
+            .map(|i| {
+                let mut pkg = package(&format!("dev.tool.{i:03}"), 2, 0, "");
+                let sdk = if i % 2 == 0 {
+                    "com.vrchat.worlds"
+                } else {
+                    "com.vrchat.avatars"
+                };
+                pkg.base.vpm_dependencies.push(sdk.into());
+                pkg
+            })
+            .collect();
+        data.packages.push(package("com.vrchat.worlds", 3, 9, ""));
+        data.packages.push(package("dev.tool.999", 3, 0, "beta.1"));
+        m.set_show_prerelease(true);
+        v.manage = Some(m);
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let rows = &v.manage.as_ref().unwrap().rows;
+        assert_eq!(rows.len(), 501);
+        assert_eq!(rows[0].id, "com.vrchat.avatars");
+        assert_eq!(rows[1].id, "dev.tool.001");
+        assert_eq!(rows[500].id, "dev.tool.999");
+        assert_eq!(rows[500].unity_compatible.len(), 2);
+    });
+    cx.simulate_click(point(px(416.), px(272.)), Modifiers::default());
+    cx.simulate_input("tool.999");
+    cx.run_until_parked();
+    cx.simulate_click(point(px(290.), px(385.)), Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert_eq!(Results::new(m).visible, vec![500]);
+        assert_eq!(m.selected, ["dev.tool.999"]);
+    });
+}
+
+#[gpui::test]
 async fn native_table_details_shift_select_filters_and_back(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (env, _dir, _runtime) = test_env();

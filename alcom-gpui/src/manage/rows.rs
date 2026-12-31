@@ -26,11 +26,12 @@
 //! dropped, and hidden repositories contribute sources but never versions.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use alcom_core::dto::{TauriBasePackageInfo, TauriPackage, TauriPackageSource, TauriVersion};
 use alcom_core::operations::packages::TauriUserRepository;
 use alcom_core::operations::project::TauriProjectDetails;
+use indexmap::IndexMap;
 
 use super::changes::is_upgrading_majorly;
 
@@ -258,10 +259,10 @@ pub fn combine_packages_and_project_details(
     // setting on, and user/hidden-repository packages go to own buckets.
     let mut yanked_versions: HashSet<(String, String)> = HashSet::new();
     // Ordered like a JS Map: insertion order, first occurrence wins.
-    let mut packages_per_repository: Vec<(String, Vec<TauriPackage>)> = Vec::new();
-    let mut hidden_packages_per_repository: Vec<(String, Vec<TauriPackage>)> = Vec::new();
-    let mut user_packages: Vec<TauriPackage> = Vec::new();
-    let mut hidden_user_packages: Vec<TauriPackage> = Vec::new();
+    let mut packages_per_repository: IndexMap<&str, Vec<&TauriPackage>> = IndexMap::new();
+    let mut hidden_packages_per_repository: IndexMap<&str, Vec<&TauriPackage>> = IndexMap::new();
+    let mut user_packages = Vec::new();
+    let mut hidden_user_packages = Vec::new();
     for pkg in packages {
         if !show_prerelease_packages && !pkg.base.version.pre.is_empty() {
             continue;
@@ -273,9 +274,9 @@ pub fn combine_packages_and_project_details(
         match &pkg.source {
             TauriPackageSource::LocalUser => {
                 if hide_local_user_packages {
-                    hidden_user_packages.push(pkg.clone());
+                    hidden_user_packages.push(pkg);
                 } else {
-                    user_packages.push(pkg.clone());
+                    user_packages.push(pkg);
                 }
             }
             TauriPackageSource::Remote { id, .. } => {
@@ -284,17 +285,15 @@ pub fn combine_packages_and_project_details(
                 } else {
                     &mut packages_per_repository
                 };
-                match buckets.iter_mut().find(|(repository, _)| repository == id) {
-                    Some((_, packages)) => packages.push(pkg.clone()),
-                    None => buckets.push((id.clone(), vec![pkg.clone()])),
-                }
+                buckets.entry(id).or_default().push(pkg);
             }
         }
     }
 
-    let mut table: Vec<PackageRowInfo> = Vec::new();
+    // Preserve first-seen order without scanning every prior row for each version.
+    let mut table = IndexMap::new();
     let project_unity = project.map(|project| project.unity);
-    let add = |pkg: &TauriPackage, table: &mut Vec<PackageRowInfo>| {
+    let add = |pkg, table: &mut IndexMap<_, _>| {
         add_package(
             table,
             pkg,
@@ -306,16 +305,16 @@ pub fn combine_packages_and_project_details(
 
     // predefined repositories, in the old UI's fixed order
     for repository in ["com.vrchat.repos.official", "com.vrchat.repos.curated"] {
-        if let Some(packages) = take_repository(&mut packages_per_repository, repository) {
-            for pkg in &packages {
+        if let Some(packages) = packages_per_repository.shift_remove(repository) {
+            for pkg in packages {
                 add(pkg, &mut table);
             }
         }
     }
-    for pkg in &user_packages {
+    for pkg in user_packages {
         add(pkg, &mut table);
     }
-    for pkg in &hidden_user_packages {
+    for pkg in hidden_user_packages {
         // hidden user packages contribute their source name only
         let row = get_row_info(&mut table, &pkg.base);
         row.is_there_source = true;
@@ -323,21 +322,22 @@ pub fn combine_packages_and_project_details(
     }
     // defined repositories, in the settings' order
     for repository in defined_repositories {
-        if let Some(packages) = take_repository(&mut packages_per_repository, &repository.id) {
-            for pkg in &packages {
+        if let Some(packages) = packages_per_repository.get_mut(repository.id.as_str()) {
+            // Drain the bucket in place so later repositories keep their order.
+            for pkg in packages.drain(..) {
                 add(pkg, &mut table);
             }
         }
     }
     // in case a repository is not defined: the remainder, insertion order
     for (_, packages) in packages_per_repository {
-        for pkg in &packages {
+        for pkg in packages {
             add(pkg, &mut table);
         }
     }
     // hidden repositories: sources only, never versions
     for (_, packages) in hidden_packages_per_repository {
-        for pkg in &packages {
+        for pkg in packages {
             let row = get_row_info(&mut table, &pkg.base);
             row.is_there_source = true;
             if let TauriPackageSource::Remote { display_name, .. } = &pkg.source {
@@ -347,7 +347,7 @@ pub fn combine_packages_and_project_details(
     }
 
     // sort versions newest first
-    for row in &mut table {
+    for row in table.values_mut() {
         row.unity_compatible
             .sort_by(|a, b| compare_version(&a.1.base.version, &b.1.base.version).reverse());
         row.unity_incompatible
@@ -355,7 +355,7 @@ pub fn combine_packages_and_project_details(
     }
 
     // set latest info
-    for row in &mut table {
+    for row in table.values_mut() {
         let latest_package = row.unity_compatible.first().map(|(_, pkg)| pkg.clone());
         if let Some(latest_package) = latest_package {
             let has_unity_incompatible_latest =
@@ -437,133 +437,89 @@ pub fn combine_packages_and_project_details(
         }
     }
 
-    // if either avatars or worlds sdk is installed, remove the packages
-    // for the other SDK — and every dependant, recursively.
-    let is_avatars_sdk_installed = table
-        .iter()
-        .find(|row| row.id == "com.vrchat.avatars")
-        .is_some_and(|row| row.installed.is_some());
-    let is_worlds_sdk_installed = table
-        .iter()
-        .find(|row| row.id == "com.vrchat.worlds")
-        .is_some_and(|row| row.installed.is_some());
-    if is_avatars_sdk_installed != is_worlds_sdk_installed {
-        // collect dependant packages: dependency id → dependants that
-        // declare it through their latest version
-        let mut dependant_packages: Vec<(String, Vec<String>)> = Vec::new();
-        for row in &table {
-            if let Some(latest_package) = row.latest.pkg() {
-                for dependency in &latest_package.base.vpm_dependencies {
-                    match dependant_packages
-                        .iter_mut()
-                        .find(|(dependency_id, _)| dependency_id == dependency)
-                    {
-                        Some((_, dependants)) => {
-                            if !dependants.contains(&row.id) {
-                                dependants.push(row.id.clone());
-                            }
-                        }
-                        None => dependant_packages.push((dependency.clone(), vec![row.id.clone()])),
-                    }
+    // Mark exclusions first, then filter in insertion order. Removing a row
+    // at a time would shift the rest of a large catalog on every exclusion.
+    let mut excluded = HashSet::new();
+    let installed = |id: &str| table.get(id).is_some_and(|row| row.installed.is_some());
+    let other_sdk = match (
+        installed("com.vrchat.avatars"),
+        installed("com.vrchat.worlds"),
+    ) {
+        (true, false) => Some("com.vrchat.worlds"),
+        (false, true) => Some("com.vrchat.avatars"),
+        _ => None,
+    };
+    if let Some(other_sdk) = other_sdk
+        && table.contains_key(other_sdk)
+    {
+        // Walk the reverse dependencies of the latest versions. An installed
+        // package stops the cascade, and an already visited id may be a cycle.
+        let mut dependants: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (&id, row) in &table {
+            if let Some(latest) = row.latest.pkg() {
+                for dependency in &latest.base.vpm_dependencies {
+                    dependants.entry(dependency).or_default().push(id);
                 }
             }
         }
-
-        let mut to_remove = vec![
-            if is_avatars_sdk_installed {
-                "com.vrchat.worlds"
-            } else {
-                "com.vrchat.avatars"
-            }
-            .to_string(),
-        ];
-
-        // update forAvatars and forWorlds recursively
-        while let Some(pkg_id) = to_remove.pop() {
-            let Some(position) = table.iter().position(|row| row.id == pkg_id) else {
-                continue;
-            };
-            if table[position].installed.is_some() {
+        let mut pending = vec![other_sdk];
+        while let Some(id) = pending.pop() {
+            if installed(id) || !excluded.insert(id) {
                 continue;
             }
-            let dependants = dependant_packages
-                .iter()
-                .find(|(dependency, _)| *dependency == pkg_id)
-                .map(|(_, dependants)| dependants.clone())
-                .unwrap_or_default();
-            table.remove(position);
-            to_remove.extend(dependants);
+            if let Some(ids) = dependants.remove(id) {
+                pending.extend(ids);
+            }
         }
     }
 
-    // legacy packages of installed packages are dropped from the list
+    // Legacy ids of installed packages are hidden without cascading.
     if let Some(project) = project {
         for (_, pkg) in &project.installed_packages {
-            for legacy_package in &pkg.legacy_packages {
-                let Some(position) = table.iter().position(|row| row.id == *legacy_package) else {
-                    continue;
-                };
-                if table[position].installed.is_some() {
-                    continue;
-                }
-                table.remove(position);
-            }
+            excluded.extend(pkg.legacy_packages.iter().map(String::as_str));
         }
     }
+    let mut table = table
+        .into_iter()
+        .filter_map(|(id, row)| (row.installed.is_some() || !excluded.contains(id)).then_some(row))
+        .collect::<Vec<_>>();
 
     // put installed first (stable, like the old UI's sort)
     table.sort_by_key(|row| std::cmp::Reverse(row.installed.is_some()));
     table
 }
 
-/// Removes and returns one repository's package list, keeping the
-/// insertion order of the remainder (the old UI's `Map.delete`).
-fn take_repository(
-    packages_per_repository: &mut Vec<(String, Vec<TauriPackage>)>,
-    id: &str,
-) -> Option<Vec<TauriPackage>> {
-    let position = packages_per_repository
-        .iter()
-        .position(|(repository, _)| repository == id)?;
-    Some(packages_per_repository.remove(position).1)
-}
-
 /// The row of `pkg`, created on first sight exactly like the old
 /// `getRowInfo`: the display fields come from the first package seen.
-fn get_row_info<'a>(
-    table: &'a mut Vec<PackageRowInfo>,
-    pkg: &TauriBasePackageInfo,
+fn get_row_info<'a, 'pkg>(
+    table: &'a mut IndexMap<&'pkg str, PackageRowInfo>,
+    pkg: &'pkg TauriBasePackageInfo,
 ) -> &'a mut PackageRowInfo {
-    if let Some(position) = table.iter().position(|row| row.id == pkg.name) {
-        &mut table[position]
-    } else {
-        table.push(PackageRowInfo {
-            id: pkg.name.clone(),
-            info_source: pkg.version.clone(),
-            display_name: pkg.display_name.clone().unwrap_or_else(|| pkg.name.clone()),
-            description: pkg.description.clone().unwrap_or_default(),
-            keywords: pkg.keywords.clone(),
-            unity_compatible: Vec::new(),
-            unity_incompatible: Vec::new(),
-            sources: Vec::new(),
-            is_there_source: false,
-            visible_sources: Vec::new(),
-            installed: None,
-            latest: PackageLatestInfo::None,
-            stable_latest: PackageLatestInfo::None,
-            non_breaking_stable_latest: PackageLatestInfo::None,
-            changelog_url: None,
-            documentation_url: None,
-        });
-        table.last_mut().expect("just pushed")
-    }
+    table.entry(&pkg.name).or_insert_with(|| PackageRowInfo {
+        id: pkg.name.clone(),
+        info_source: pkg.version.clone(),
+        display_name: pkg.display_name.clone().unwrap_or_else(|| pkg.name.clone()),
+        description: pkg.description.clone().unwrap_or_default(),
+        keywords: pkg.keywords.clone(),
+        unity_compatible: Vec::new(),
+        unity_incompatible: Vec::new(),
+        sources: Vec::new(),
+        is_there_source: false,
+        visible_sources: Vec::new(),
+        installed: None,
+        latest: PackageLatestInfo::None,
+        stable_latest: PackageLatestInfo::None,
+        non_breaking_stable_latest: PackageLatestInfo::None,
+        changelog_url: None,
+        documentation_url: None,
+    })
 }
 
 /// Folds one repository (or user) package into its row: sources, URLs,
 /// the newest version's display fields, and the Unity buckets.
-fn add_package(
-    table: &mut Vec<PackageRowInfo>,
-    pkg: &TauriPackage,
+fn add_package<'pkg>(
+    table: &mut IndexMap<&'pkg str, PackageRowInfo>,
+    pkg: &'pkg TauriPackage,
     project_unity: Option<(u16, u8)>,
     hidden_repositories: &HashSet<&str>,
     hide_local_user_packages: bool,
@@ -1041,6 +997,30 @@ mod tests {
             combine_packages_and_project_details(&packages, Some(&details), &[], false, &[], false);
         let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, vec!["com.vrchat.avatars"]);
+    }
+
+    #[test]
+    fn sdk_exclusion_handles_cycles_and_stops_at_installed_packages() {
+        let depends = |id: &str, dependencies: &[&str]| {
+            let mut pkg = official(id, version(1, 0, 0));
+            pkg.base.vpm_dependencies = dependencies.iter().map(|s| s.to_string()).collect();
+            pkg
+        };
+        let packages = vec![
+            official("com.vrchat.worlds", version(3, 9, 0)),
+            depends("cycle.a", &["com.vrchat.worlds", "cycle.b"]),
+            depends("cycle.b", &["cycle.a"]),
+            depends("installed", &["cycle.b"]),
+            depends("retained", &["installed"]),
+        ];
+        let details = project(vec![
+            installed_entry("com.vrchat.avatars", version(3, 9, 0)),
+            installed_entry("installed", version(1, 0, 0)),
+        ]);
+        let rows =
+            combine_packages_and_project_details(&packages, Some(&details), &[], false, &[], false);
+        let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["installed", "com.vrchat.avatars", "retained"]);
     }
 
     /// Legacy packages of installed packages are dropped from the list.

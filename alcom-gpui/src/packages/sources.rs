@@ -110,6 +110,17 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    pub(crate) fn packages_for(
+        &self,
+        id: &str,
+        url: Option<&str>,
+    ) -> Option<&[TauriBasePackageInfo]> {
+        self.packages
+            .get(id)
+            .or_else(|| url.and_then(|url| self.packages.get(url)))
+            .map(Vec::as_slice)
+    }
+
     async fn load(env: AppEnv, refresh: bool) -> Result<Self, RustError> {
         if refresh {
             api::refetch_packages(
@@ -183,11 +194,7 @@ impl<'a> Groups<'a> {
         let query = query.trim().to_lowercase();
         let mut add =
             |id: &'a str, name: &'a str, url: Option<&'a str>, position: Option<usize>| {
-                let packages = catalog
-                    .packages
-                    .get(id)
-                    .or_else(|| url.and_then(|url| catalog.packages.get(url)))
-                    .map(Vec::as_slice);
+                let packages = catalog.packages_for(id, url);
                 if !repositories::search_matches(id, url, name, &query)
                     && !packages.is_some_and(|pkgs| {
                         pkgs.iter().any(|pkg| {

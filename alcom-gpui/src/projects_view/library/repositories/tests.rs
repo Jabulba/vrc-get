@@ -441,3 +441,141 @@ async fn drag_and_keyboard_reorder_the_vpm_sources(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down");
     drive_until(cx, "keyboard move down", |cx| first(cx, "one"));
 }
+
+fn package_catalog() -> Vec<TauriBasePackageInfo> {
+    (0..1_000)
+        .map(|i| TauriBasePackageInfo {
+            name: format!("dev.tools.{i}"),
+            display_name: Some(format!("Tool {i}")),
+            description: None,
+            keywords: vec![],
+            version: alcom_core::dto::TauriVersion {
+                major: 1,
+                minor: 0,
+                patch: 0,
+                pre: String::new(),
+                build: String::new(),
+            },
+            unity: None,
+            changelog_url: None,
+            documentation_url: None,
+            vpm_dependencies: vec![],
+            legacy_packages: vec![],
+            is_yanked: false,
+        })
+        .collect()
+}
+
+#[gpui::test]
+async fn expanded_repository_scrolls_the_full_catalog_without_building_offscreen_rows(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut view = repository_view(env);
+        view.packages
+            .as_mut()
+            .unwrap()
+            .sources
+            .catalog
+            .packages
+            .insert("https://tools.test/vpm.json".into(), package_catalog());
+        view
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    cx.simulate_click(point(px(482.), px(470.)), Modifiers::default());
+    cx.run_until_parked();
+    for (width, compact, first_height, next_height) in [
+        (1440., true, 40., 40.),
+        (480., true, 56., 56.),
+        (1440., false, 48., 49.),
+    ] {
+        view.update(cx, |v, cx| {
+            v.theme_state.set_compact(compact);
+            cx.notify();
+        });
+        cx.simulate_resize(size(px(width), px(900.)));
+        cx.run_until_parked();
+        let first = cx.debug_bounds("source-package-0").unwrap();
+        let second = cx.debug_bounds("source-package-1").unwrap();
+        assert_eq!(first.size.height, px(first_height));
+        assert_eq!(first.bottom(), second.top());
+        assert_eq!(second.size.height, px(next_height));
+        assert!(cx.debug_bounds("source-package-999").is_none());
+    }
+    let first = cx.debug_bounds("source-package-0").unwrap();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: first.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let last = cx.debug_bounds("source-package-999").unwrap();
+    assert!(last.top() > px(0.) && last.bottom() <= px(900.));
+    assert!(cx.debug_bounds("source-package-0").is_none());
+    cx.simulate_click(point(px(375.), px(110.)), Modifiers::default());
+    cx.simulate_input("dev.tools.999");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.packages.as_ref().unwrap().groups().counts, [1, 1, 0])
+    });
+}
+
+#[gpui::test]
+async fn repository_reviews_scroll_large_package_lists_above_fixed_actions(
+    cx: &mut TestAppContext,
+) {
+    use alcom_core::operations::packages::TauriRemoteRepositoryInfo;
+
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| repository_view(env));
+    cx.simulate_resize(size(px(910.), px(600.)));
+    for import in [false, true] {
+        view.update(cx, |v, cx| {
+            let screen = v.packages.as_mut().unwrap();
+            let info = TauriRemoteRepositoryInfo {
+                display_name: "Preview".into(),
+                id: "dev.preview".into(),
+                url: "https://preview.test/vpm.json".into(),
+                packages: package_catalog(),
+            };
+            screen.open_add_dialog();
+            *screen.dialog_mut().unwrap() = if import {
+                PackagesDialog::Import(ImportDialog::ConfirmingPackages {
+                    pairs: vec![(
+                        descriptor(&info.url, &[]).unwrap(),
+                        Download::Success { value: info },
+                    )],
+                    open: Some(0),
+                })
+            } else {
+                PackagesDialog::AddRepository(AddRepositoryDialog::Confirming {
+                    url: info.url.clone(),
+                    info,
+                    headers: Default::default(),
+                })
+            };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let first = cx.debug_bounds("source-package-0").unwrap();
+        let submit = cx.debug_bounds("submit-source").unwrap();
+        assert_eq!(first.size.height, px(56.));
+        assert!(cx.debug_bounds("source-package-999").is_none());
+        cx.simulate_event(gpui::ScrollEvent {
+            position: first.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let last = cx.debug_bounds("source-package-999").unwrap();
+        assert!(last.top() > px(0.) && last.bottom() <= submit.top());
+        assert!(cx.debug_bounds("source-package-0").is_none());
+        assert_eq!(cx.debug_bounds("submit-source").unwrap(), submit);
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
