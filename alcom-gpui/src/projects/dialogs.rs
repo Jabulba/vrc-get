@@ -169,6 +169,8 @@ pub(crate) struct BackupDialogState {
     pub(crate) progress: BackupProgress,
     /// The running backup operation; the Cancel button cancels it.
     pub(crate) operation: Option<crate::background::TrackedOperation>,
+    /// Keep progress and completion scoped to this dialog instance.
+    pub(crate) _events: gpui::Task<()>,
 }
 
 /// The Unity-install dialog's state.

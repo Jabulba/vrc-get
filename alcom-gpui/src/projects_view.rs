@@ -203,7 +203,7 @@ pub struct ProjectsView {
     /// The UI language (ticket #011): initialized from the persisted GUI
     /// config, cycled by the dev switcher bindings.
     language: Language,
-    /// Serialize favorite changes and list reads in input order. A refresh
+    /// Serialize project edits and list reads in input order. A refresh
     /// immediately after a click must see the saved value.
     project_list_job: Option<tokio::sync::oneshot::Receiver<()>>,
     /// Completion of the most recently queued preference write.
@@ -235,9 +235,8 @@ pub struct ProjectsView {
     search_fh: Option<FocusHandle>,
     /// One focus handle per row-menu item — the menu panel indexes them.
     menu_handles: Vec<FocusHandle>,
-    /// A background refresh is in flight — the old react-query
-    /// `isFetching`: the loaded list stays visible and dims.
-    refreshing: bool,
+    /// Only the latest refresh may install a result and re-enable the rows.
+    refresh_task: Option<gpui::Task<()>>,
     /// The background project-list sync is in progress — the old
     /// `useProjectUpdateInProgress`; only the header's refresh feedback
     /// ORs it in, the rows receive `isFetching` alone.
@@ -267,6 +266,8 @@ pub struct ProjectsView {
     /// One focus handle per argument row of the launch-options dialog
     /// (ticket #029); resized to the displayed list on each render.
     launch_options_fhs: Vec<FocusHandle>,
+    /// Discard an unfinished dialog request on navigation or a newer request.
+    launch_options_load: Option<gpui::Task<()>>,
     /// One project's Unity status, polled while the list is loaded.
     unity_statuses: HashMap<String, UnityStatusInfo>,
     /// Whether the Unity status poll task is running.
@@ -382,7 +383,7 @@ impl ProjectsView {
             open_menu: None,
             search_fh: None,
             menu_handles: Vec::new(),
-            refreshing: false,
+            refresh_task: None,
             in_progress: false,
             dialog: None,
             update_dialog: None,
@@ -393,6 +394,7 @@ impl ProjectsView {
             updates: Default::default(),
             dialog_field_fh: None,
             launch_options_fhs: Vec::new(),
+            launch_options_load: None,
             unity_statuses: HashMap::new(),
             unity_poll_active: false,
             unity_flow: None,
@@ -424,7 +426,7 @@ impl ProjectsView {
         self.open_menu = None;
         self.mismatch_open = None;
         self.keep_projects.clear();
-        self.refreshing = false;
+        self.refresh_task = None;
         self.in_progress = false;
         self.dialog = None;
         self.dialog_field_fh = None;
@@ -519,6 +521,7 @@ impl ProjectsView {
     /// installs none (the projects page is what remains). The setup wizard
     /// is an exclusive root, never a route change's casualty.
     fn close_transients(&mut self) {
+        self.launch_options_load = None;
         self.library.editor_dialog = None;
         self.library.templates = Default::default();
         self.library.preferences = Default::default();
@@ -977,7 +980,6 @@ impl ProjectsView {
         if !matches!(self.state, ProjectListState::Loaded(_)) {
             self.state = ProjectListState::Loading;
         }
-        self.refreshing = true;
         cx.notify();
 
         let env = self.env.clone();
@@ -985,7 +987,7 @@ impl ProjectsView {
         let task = self.queue_project_list_job(async move {
             get_projects(&env.settings, &env.io, listener).await
         });
-        cx.spawn(async move |view, cx| {
+        self.refresh_task = Some(cx.spawn(async move |view, cx| {
             let state = match task.await {
                 Ok(Ok(projects)) => {
                     let count = projects.projects().len();
@@ -1001,22 +1003,17 @@ impl ProjectsView {
                     ProjectListState::Failed("the project list worker stopped".to_string())
                 }
             };
-            if let Some(view) = view.upgrade() {
-                cx.update(|app| {
-                    view.update(app, |view, cx| {
-                        view.refreshing = false;
-                        let loaded = matches!(state, ProjectListState::Loaded(_));
-                        view.state = state;
-                        view.sync_mismatch_state();
-                        if loaded {
-                            view.start_unity_status_poll(cx);
-                        }
-                        cx.notify();
-                    });
-                });
-            }
-        })
-        .detach();
+            let _ = view.update(cx, |view, cx| {
+                view.refresh_task = None;
+                let loaded = matches!(state, ProjectListState::Loaded(_));
+                view.state = state;
+                view.sync_mismatch_state();
+                if loaded {
+                    view.start_unity_status_poll(cx);
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// Starts the background-sync listener drain (ticket #013): the core
@@ -1064,7 +1061,7 @@ impl ProjectsView {
     /// receive `result.isFetching` alone; the background-sync flag feeds
     /// only the header's refresh feedback.
     fn loading(&self) -> bool {
-        self.refreshing
+        self.refresh_task.is_some()
     }
 
     /// Starts the Unity status poll once the list is loaded — the old
@@ -2042,14 +2039,9 @@ impl ProjectsView {
     /// arguments, then open the dialog with the fetched values. The old
     /// flow leaves a fetch rejection unhandled (no dialog, console error);
     /// this logs it instead.
-    pub(crate) fn open_launch_options_dialog(
-        &mut self,
-        project_path: String,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn open_launch_options_dialog(&mut self, path: String, cx: &mut Context<Self>) {
         let env = self.env.clone();
-        let path = project_path.clone();
-        spawn_foreground(&self.env, cx, async move |view, cx| {
+        self.launch_options_load = Some(spawn_foreground(&self.env, cx, async move |view, cx| {
             let custom = get_custom_unity_args(&env.io, path.clone()).await;
             let defaults = get_default_unity_arguments(&env.config);
             let Some(strong) = view.upgrade() else {
@@ -2058,6 +2050,9 @@ impl ProjectsView {
             cx.update(|app| {
                 strong.update(app, |view, cx| match (custom, defaults) {
                     (Ok(custom), Ok(defaults)) => {
+                        if view.dialog.is_some() {
+                            return;
+                        }
                         view.dialog = Some(ProjectDialog::LaunchOptions(
                             dialogs::LaunchOptionsDialogState::new(path, custom, defaults),
                         ));
@@ -2073,8 +2068,7 @@ impl ProjectsView {
                     }
                 })
             });
-        })
-        .detach();
+        }));
     }
 
     /// The launch-options dialog's Save — the old `saveAndClose`: close
@@ -2198,10 +2192,7 @@ impl ProjectsView {
         self.rename_mutate(trimmed, false, cx);
     }
 
-    /// The rename mutation — the old `changeDisplayName`: the core calls
-    /// are fire-and-forget (the old UI never awaits them), so the dialog
-    /// closes, toasts, and refetches immediately; a core failure only logs
-    /// (the old rejection went unhandled).
+    /// Keep the list and manage header in sync with the saved display name.
     fn rename_mutate(&mut self, new_name: String, clear: bool, cx: &mut Context<Self>) {
         let Some(ProjectDialog::Rename(state)) = &self.dialog else {
             return;
@@ -2213,32 +2204,46 @@ impl ProjectsView {
             clear || new_name.is_empty() || new_name == dialogs::name_from_path(&project_path);
         let env = self.env.clone();
         let manage_path = project_path.clone();
-        spawn_foreground(&self.env, cx, async move |_view, _cx| {
-            let result = if clear {
-                clear_display_name(&env.io, project_path.clone()).await
+        let task = self.queue_project_list_job(async move {
+            if clear {
+                clear_display_name(&env.io, project_path).await
             } else {
-                set_display_name(&env.io, project_path.clone(), new_name.clone()).await
-            };
-            if let Err(err) = result {
-                log::error!("failed to change the project display name: {err:?}");
+                set_display_name(&env.io, project_path, new_name).await
             }
+        });
+        self.dialog = None;
+        // The same queue orders the reload after the write, including
+        // partial failures where only the database was updated.
+        self.refresh(cx);
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |view, cx| {
+                match result {
+                    Ok(Ok(true)) => view.push_toast(
+                        ToastKind::Success,
+                        view.tr("projects:toast:project display name changed"),
+                        cx,
+                    ),
+                    Ok(Err(err)) => view.push_thrown_error(err, cx),
+                    Ok(Ok(false)) => view.push_toast(
+                        ToastKind::Error,
+                        "The project is no longer in the project list",
+                        cx,
+                    ),
+                    Err(_) => view.push_toast(
+                        ToastKind::Error,
+                        "Could not save the project display name",
+                        cx,
+                    ),
+                }
+                if let Some(manage) = &mut view.manage
+                    && manage.project_path == manage_path
+                {
+                    manage.load(cx);
+                }
+            });
         })
         .detach();
-        self.dialog = None;
-        self.push_toast(
-            ToastKind::Success,
-            self.tr("projects:toast:project display name changed"),
-            cx,
-        );
-        self.refresh(cx);
-        // The old manage entry invalidates the project's details after the
-        // dialog closes (the manage header reads `display_name` from them);
-        // the manage screen reloads when it shows the renamed project.
-        if let Some(manage) = &mut self.manage
-            && manage.project_path == manage_path
-        {
-            manage.load(cx);
-        }
     }
 
     /// "Create" — starts the copy (the old `copyProject`: the copying
@@ -2351,11 +2356,6 @@ impl ProjectsView {
     /// background.rs plumbing; the wake loop drains its events onto the
     /// dialog (#013's copy-flow pattern).
     pub(crate) fn open_backup_dialog(&mut self, project_path: String, cx: &mut Context<Self>) {
-        self.dialog = Some(ProjectDialog::Backup(dialogs::BackupDialogState {
-            project_path: project_path.clone(),
-            progress: standalone::BackupProgress::initial(),
-            operation: None,
-        }));
         let env = self.env.clone();
         let tokio = env.tokio.clone();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -2363,24 +2363,21 @@ impl ProjectsView {
         // backup's progress sender rides into the future.
         let tx_task = tx.clone();
         let cancel = CancelToken::new();
+        let backup_path = project_path.clone();
         let future = async move {
             standalone::run_standalone_backup(
                 &env.settings,
                 &env.config,
                 &env.io,
-                &project_path,
+                &backup_path,
                 &tx,
             )
             .await
         };
-        if let Some(ProjectDialog::Backup(state)) = &mut self.dialog {
-            state.operation = Some(spawn_task(&tokio, &tx_task, &cancel, future));
-        }
-        // The wake loop: progress snapshots adopt into the dialog's
-        // state; completion closes the dialog and raises the outcome
-        // toast. A canceled backup aborts the worker — no finished event
-        // arrives; the cancel handler owns that close + toast.
-        cx.spawn(async move |view, cx| {
+        let operation = spawn_task(&tokio, &tx_task, &cancel, future);
+        // Dropping this dialog must also discard its queued events. Even
+        // a retry for the same path gets a fresh receiver.
+        let events = cx.spawn(async move |view, cx| {
             while let Some(event) = rx.recv().await {
                 let Some(strong) = view.upgrade() else {
                     return;
@@ -2395,13 +2392,6 @@ impl ProjectsView {
                             }
                         }
                         TaskEvent::Finished(result) => {
-                            // A completion racing the cancel finds the
-                            // dialog gone: drop the event (the old
-                            // listener unregistered after the first
-                            // resolution).
-                            if !matches!(view.dialog, Some(ProjectDialog::Backup(_))) {
-                                return;
-                            }
                             view.dialog = None;
                             match result {
                                 Ok(archive_path) => view.push_backup_outcome_toast(
@@ -2417,8 +2407,13 @@ impl ProjectsView {
                     })
                 });
             }
-        })
-        .detach();
+        });
+        self.dialog = Some(ProjectDialog::Backup(dialogs::BackupDialogState {
+            project_path,
+            progress: standalone::BackupProgress::initial(),
+            operation: Some(operation),
+            _events: events,
+        }));
         cx.notify();
     }
 
@@ -4668,6 +4663,34 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn overlapping_refreshes_keep_the_list_busy_until_the_latest_read(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (env, _dir, runtime) = test_env();
+        let view = cx.new(|_| ProjectsView::new(env.clone()));
+        // Complete the first read without delivering its result to GPUI.
+        let first = view.update(cx, |v, cx| {
+            v.refresh(cx);
+            v.queue_project_list_job(async {})
+        });
+        runtime.block_on(first).unwrap();
+        let held = runtime.block_on(env.settings.load_mut(&env.io)).unwrap();
+        view.update(cx, |v, cx| v.refresh(cx));
+        cx.run_until_parked();
+        assert!(
+            view.read_with(cx, |v, _| v.loading()),
+            "a stale completion enabled the rows"
+        );
+        drop(held);
+        drive_until(cx, "latest project refresh", |cx| {
+            view.read_with(cx, |v, _| {
+                !v.loading() && matches!(v.state, ProjectListState::Loaded(_))
+            })
+        });
+    }
+
+    #[gpui::test]
     async fn overlapping_favorite_changes(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let (env, dir, runtime) = test_env();
@@ -4714,7 +4737,7 @@ mod tests {
         view.update(cx, |view, cx| view.refresh(cx));
         drop(held);
         drive_until(cx, "reload after both favorites", |cx| {
-            view.read_with(cx, |view, _| !view.refreshing)
+            view.read_with(cx, |view, _| !view.loading())
         });
         assert!(view.read_with(cx, |view, _| favorite_of(view, &real.to_string_lossy())));
         assert!(view.read_with(cx, |view, _| favorite_of(view, &other.to_string_lossy())));
@@ -6027,6 +6050,47 @@ mod tests {
         );
     }
 
+    #[gpui::test]
+    async fn cancelled_backup_events_cannot_close_the_next_backup(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (env, dir, runtime) = test_env();
+        let path = create_test_project(dir.path(), "Sample")
+            .to_string_lossy()
+            .into_owned();
+        runtime.block_on(async {
+            let mut settings = env.settings.load_mut(&env.io).await.unwrap();
+            settings.set_project_backup_path(dir.path().join("Backups").to_str().unwrap());
+            settings.require_save();
+            settings.save().await.unwrap();
+        });
+        let view = cx.new(|_| ProjectsView::new(env.clone()));
+        // Queue a real completion before GPUI has consumed any events.
+        let worker = view.update(cx, |v, cx| {
+            v.open_backup_dialog(path.clone(), cx);
+            let Some(ProjectDialog::Backup(state)) = &mut v.dialog else {
+                unreachable!()
+            };
+            state.operation.take().unwrap().into_join_handle()
+        });
+        runtime.block_on(worker).unwrap();
+        // Keep the retry blocked while the cancelled run's events drain.
+        let held = runtime.block_on(env.settings.load_mut(&env.io)).unwrap();
+        view.update(cx, |v, cx| {
+            v.cancel_backup_dialog(cx);
+            v.open_backup_dialog(path, cx);
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| {
+            assert!(
+                matches!(v.dialog, Some(ProjectDialog::Backup(_))),
+                "the retry must stay open"
+            );
+            assert_eq!(v.toasts.len(), 1, "only the cancellation may toast");
+        });
+        view.update(cx, |v, cx| v.cancel_backup_dialog(cx));
+        drop(held);
+    }
+
     /// The manage menu's copy entry navigates to the copy's manage
     /// screen on success (the old `copyProject(projectPath, navigate)`'s
     /// replace-navigation tail), with the success toast.
@@ -6085,6 +6149,59 @@ mod tests {
             }),
             "toasts: {toasts:?}"
         );
+    }
+
+    #[gpui::test]
+    async fn launch_options_cannot_replace_a_new_dialog_or_reopen_after_navigation(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (env, dir, runtime) = test_env();
+        let path = create_test_project(dir.path(), "Sample")
+            .to_string_lossy()
+            .into_owned();
+        runtime
+            .block_on(add_projects_from_paths(
+                &env.settings,
+                &env.io,
+                vec![path.clone()],
+            ))
+            .unwrap();
+        let view = cx.new(|_| ProjectsView::new(env.clone()));
+        for navigate in [false, true] {
+            let held = runtime
+                .block_on(vrc_get_vpm::environment::VccDatabaseConnection::connect(
+                    &env.io,
+                ))
+                .unwrap();
+            view.update(cx, |v, cx| v.open_launch_options_dialog(path.clone(), cx));
+            cx.run_until_parked();
+            view.update(cx, |v, cx| {
+                if navigate {
+                    v.open_logs(cx);
+                    v.open_projects(cx);
+                } else {
+                    v.open_rename_dialog(path.clone(), cx);
+                }
+                // Queue a later read of the same database as a barrier.
+                v.refresh(cx);
+            });
+            drop(held);
+            drive_until(cx, "reload after launch options", |cx| {
+                view.read_with(cx, |v, _| !v.loading())
+            });
+            view.update(cx, |v, _| {
+                if navigate {
+                    assert!(v.dialog.is_none(), "navigation dismissed the request");
+                } else {
+                    assert!(
+                        matches!(v.dialog, Some(ProjectDialog::Rename(_))),
+                        "rename was replaced"
+                    );
+                    v.dialog = None;
+                }
+            });
+        }
     }
 
     /// The launch-options dialog opens after the old flow's two fetches
@@ -6531,17 +6648,73 @@ mod tests {
         );
     }
 
-    /// The manage menu's "set display name" reuses the shared rename
-    /// dialog (ticket #013's single implementation): the input starts at
-    /// the project's display name, Cancel closes without persisting, and
-    /// Save closes with the success toast while the manage screen refetches
-    /// (the old entry's details invalidation — the fixture path is not
-    /// registered, so the core call fails and only logs, as the old
-    /// unawaited mutation did).
+    #[gpui::test]
+    async fn rename_waits_for_the_write_before_reporting_success_and_reloading(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (env, dir, runtime) = test_env();
+        let project = create_test_project(dir.path(), "Sample");
+        let path = project.to_string_lossy().into_owned();
+        runtime
+            .block_on(add_projects_from_paths(
+                &env.settings,
+                &env.io,
+                vec![path.clone()],
+            ))
+            .unwrap();
+        let view = cx.new(|_| ProjectsView::new(env.clone()));
+        view.update(cx, |v, cx| v.refresh(cx));
+        drive_until(cx, "initial project list", |cx| {
+            view.read_with(cx, |v, _| !v.loading())
+        });
+        let held = runtime
+            .block_on(vrc_get_vpm::environment::VccDatabaseConnection::connect(
+                &env.io,
+            ))
+            .unwrap();
+        view.update(cx, |v, cx| {
+            v.open_rename_dialog(path.clone(), cx);
+            let Some(ProjectDialog::Rename(state)) = &mut v.dialog else {
+                unreachable!()
+            };
+            state.name = " Updated ".to_string();
+            v.rename_save(cx);
+        });
+        cx.run_until_parked();
+        assert!(
+            view.read_with(cx, |v, _| v.toasts.is_empty()),
+            "rename is still blocked"
+        );
+        drop(held);
+        drive_until(cx, "rename and refresh", |cx| {
+            view.read_with(cx, |v, _| !v.loading() && !v.toasts.is_empty())
+        });
+        view.read_with(cx, |v, _| {
+            assert!(v.toasts.iter().any(|toast| toast.kind == ToastKind::Success
+                && toast.title.contains("Project display name changed")));
+            assert!(matches!(&v.state, ProjectListState::Loaded(list)
+                if list.projects().iter().any(|p| p.path() == path && p.display_name() == Some("Updated"))));
+        });
+        assert_eq!(
+            std::fs::read_to_string(project.join("UserSettings/ProjectName.txt")).unwrap(),
+            "Updated"
+        );
+    }
+
+    /// Both entry points share the dialog. A project disappearing before
+    /// Save should leave the manage screen open and report the failure.
     #[gpui::test]
     async fn manage_menu_rename_reuses_the_shared_dialog(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
-        let (env, _dir, _runtime) = test_env();
+        let (env, _dir, runtime) = test_env();
+        runtime
+            .block_on(get_projects(
+                &env.settings,
+                &env.io,
+                Arc::new(LoggingProjectListListener),
+            ))
+            .unwrap();
         let view = cx.new(|_| ProjectsView::new(env.clone()));
         view.update(cx, |view, _| {
             view.seed_for_capture(seeded_projects(), capture_seed());
@@ -6572,8 +6745,7 @@ mod tests {
             "the cancel must not toast"
         );
 
-        // Save: the dialog closes, the toast raises, and the manage
-        // screen stays (its refetch re-runs the load).
+        // The fixture project was never registered in the database.
         view.update(cx, |view, cx| view.open_rename_dialog(path.clone(), cx));
         view.update(cx, |view, cx| {
             if let Some(ProjectDialog::Rename(state)) = &mut view.dialog {
@@ -6591,18 +6763,17 @@ mod tests {
                 "the manage screen must stay"
             );
         });
-        let toasts = view.read_with(cx, |view, _| {
-            view.toasts
-                .iter()
-                .map(|toast| (toast.kind, toast.title.to_string()))
-                .collect::<Vec<_>>()
+        drive_until(cx, "rename result", |cx| {
+            view.read_with(cx, |v, _| !v.toasts.is_empty())
         });
-        assert!(
-            toasts.iter().any(|(kind, title)| {
-                *kind == ToastKind::Success && title.contains("Project display name changed")
-            }),
-            "toasts: {toasts:?}"
-        );
+        view.read_with(cx, |v, _| {
+            assert!(
+                !v.toasts
+                    .iter()
+                    .any(|toast| toast.kind == ToastKind::Success)
+            );
+            assert!(v.toasts.iter().any(|toast| toast.kind == ToastKind::Error));
+        });
     }
 
     /// The manage menu's "open directory" on a missing directory is a
