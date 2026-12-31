@@ -2,7 +2,6 @@
 
 //! Shared controls for resource pages.
 use super::*;
-use crate::packages::ImportDialog;
 use crate::packages::{local::Filter as LocalFilter, sources::Filter as SourceFilter};
 use gpui::rgba;
 use style::Tone;
@@ -206,14 +205,10 @@ impl ProjectsView {
             return;
         }
         let screen = self.packages.as_mut().unwrap();
-        if matches!(
-            screen.dialog(),
-            Some(PackagesDialog::Import(ImportDialog::Adding))
-        ) {
+        if !screen.cancel_dialog() {
             return;
         }
         screen.local.dismiss();
-        screen.cancel_dialog();
         self.library.query_selected = false;
         window.blur(cx);
         cx.notify();

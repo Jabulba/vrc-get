@@ -860,6 +860,7 @@ impl ProjectsView {
             return;
         };
         *field = url.to_string();
+        screen.sources.error = None;
         screen.sources.origin = None;
         self.library.query_selected = false;
         cx.notify();
@@ -877,6 +878,7 @@ impl ProjectsView {
         };
         if let Some(row) = rows.get_mut(index) {
             row.name = value.to_string();
+            screen.sources.error = None;
             self.library.query_selected = false;
         }
         cx.notify();
@@ -894,6 +896,7 @@ impl ProjectsView {
         };
         if let Some(row) = rows.get_mut(index) {
             row.value = value.to_string();
+            screen.sources.error = None;
             self.library.query_selected = false;
         }
         cx.notify();
@@ -4361,6 +4364,7 @@ impl EntityInputHandler for ProjectsView {
                 if let Some(screen) = self.packages.as_mut() {
                     self.library.query_selected = false;
                     screen.sources.list = next;
+                    screen.sources.excluded.clear();
                     screen.sources.origin = None;
                     screen.sources.error = None;
                     cx.notify();

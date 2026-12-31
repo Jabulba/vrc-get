@@ -66,6 +66,15 @@ fn note(c: Palette, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+fn review_error(c: Palette, message: String) -> Stateful<Div> {
+    note(c, message.clone())
+        .text_color(c.warning)
+        .id("source-review-error")
+        .role(gpui::Role::Alert)
+        .aria_label(message)
+        .debug_selector(|| "source-review-error".into())
+}
+
 fn caption(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(13.))
@@ -98,10 +107,7 @@ impl ProjectsView {
         let screen = self.packages.as_mut().unwrap();
         match action {
             Submit::Review => screen.review_repository(),
-            Submit::Add => {
-                screen.confirm_add_from_info();
-                screen.clear_review();
-            }
+            Submit::Add => screen.confirm_add_from_info(),
             Submit::Edit => screen.edit_repository(),
             Submit::ReviewList => screen.review_list(),
             Submit::Import => screen.confirm_import_packages(),
@@ -294,7 +300,10 @@ impl ProjectsView {
                                 }),
                             )),
                     )
-                    .child(self.header_fields(rows, *headers_open, c, window, cx));
+                    .child(self.header_fields(rows, *headers_open, c, window, cx))
+                    .when_some(screen.sources.error.clone(), |body, error| {
+                        body.child(review_error(c, error))
+                    });
                 if let Err(err) = &validation
                     && !url.is_empty()
                 {
@@ -307,7 +316,7 @@ impl ProjectsView {
                         c,
                         "Reviewing this source sends the request headers to it.",
                     ));
-                } else {
+                } else if screen.sources.error.is_none() {
                     body = body.child(note(
                         c,
                         "You’ll review the package list before adding this source.",
@@ -322,6 +331,7 @@ impl ProjectsView {
             AddRepositoryDialog::Downloading => {
                 Dialog::progress("Downloading package list…".into(), false)
             }
+            AddRepositoryDialog::Adding => Dialog::progress("Adding repository…".into(), true),
             AddRepositoryDialog::Duplicated {
                 duplicated_name, ..
             } => Dialog::new(
@@ -508,6 +518,7 @@ impl ProjectsView {
                                 rows.push(HeaderRow::default());
                             }
                         }
+                        screen.sources.error = None;
                         screen.url_fh.as_ref().unwrap().focus(window, cx);
                         this.library.query_selected = false;
                         cx.notify();
@@ -811,7 +822,7 @@ impl ProjectsView {
                             .child(field),
                     )
                     .when_some(state.error.clone(), |d, error| {
-                        d.child(note(c, error).text_color(c.warning))
+                        d.child(review_error(c, error))
                     })
                     .child(
                         line().child(

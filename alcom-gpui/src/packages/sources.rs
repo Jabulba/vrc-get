@@ -630,6 +630,22 @@ impl PackagesScreen {
         self.sources.list = list;
         self.sources.excluded.clear();
         self.sources.error = None;
+        self.show_import_list();
+    }
+
+    pub(super) fn retry_import(&mut self) {
+        if self.sources.native {
+            // The text and its indices are unchanged, so keep unchecked rows.
+            self.sources.error =
+                Some("Couldn’t finish the import. Review the list and try again.".into());
+            self.show_import_list();
+        } else {
+            self.dialog = None;
+            self.clear_review();
+        }
+    }
+
+    fn show_import_list(&mut self) {
         self.dialog = Some(PackagesDialog::Import(ImportDialog::ConfirmingList {
             parsed: TauriParsedRepositories {
                 repositories: Vec::new(),

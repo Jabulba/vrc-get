@@ -22,8 +22,9 @@ use std::sync::Arc;
 
 use alcom_core::error::RustError;
 use alcom_core::operations::packages::{
-    AddUserPackagesOutcome, TauriDownloadRepository, TauriDuplicatedReason,
-    TauriRemoteRepositoryInfo, TauriRepositoriesInfo, TauriRepositoryDescriptor, TauriUserPackage,
+    AddUserPackagesOutcome, TauriAddRepositoryResult, TauriDownloadRepository,
+    TauriDuplicatedReason, TauriRemoteRepositoryInfo, TauriRepositoriesInfo,
+    TauriRepositoryDescriptor, TauriUserPackage,
 };
 use alcom_core::operations::projects::TauriProjectCreationInformation;
 use alcom_core::state::TemplatesState;
@@ -164,6 +165,8 @@ pub enum AddRepositoryDialog {
     },
     /// `LoadingRepository`: the download is in flight.
     Downloading,
+    /// The reviewed source is being written to settings.
+    Adding,
     /// `Duplicated`: the repository was already added.
     Duplicated {
         /// Why it is duplicated.
@@ -368,8 +371,7 @@ pub struct PackagesScreen {
     remove_repo: Option<Slot<(), ()>>,
     /// The add-repository download's task.
     add_download: Option<Slot<(), TauriDownloadRepository>>,
-    /// The add-repository download's request context (url, headers) for
-    /// the Confirming phase.
+    /// Request to restore if the download or the final save fails.
     add_download_ctx: Option<AddDownloadCtx>,
     /// The add-repository's post-confirm add task.
     add_confirm: Option<Slot<(), ()>>,
@@ -774,9 +776,11 @@ impl PackagesScreen {
         self.add_download = Some(self.spawn_op(future));
     }
 
-    /// The Confirming phase's Add button (the old flow: close the dialog,
-    /// run the add, toast, invalidate).
+    /// Hold the request until the write succeeds. A retry must review it again.
     pub fn confirm_add_from_info(&mut self) {
+        if self.add_confirm.is_some() {
+            return;
+        }
         let Some(PackagesDialog::AddRepository(AddRepositoryDialog::Confirming {
             url,
             headers,
@@ -786,11 +790,11 @@ impl PackagesScreen {
             return;
         };
         self.sources.adding = Some(info.id);
+        self.add_download_ctx = Some((url.clone(), headers.clone()));
+        self.dialog = Some(PackagesDialog::AddRepository(AddRepositoryDialog::Adding));
         let env = self.env.clone();
         let future = async move {
-            // The old UI ignores the command's result (a `BadUrl` cannot
-            // happen after a successful download of the same url).
-            alcom_core::operations::packages::add_repository(
+            match alcom_core::operations::packages::add_repository(
                 &env.settings,
                 &env.packages,
                 &env.io,
@@ -798,14 +802,22 @@ impl PackagesScreen {
                 url,
                 headers,
             )
-            .await?;
-            Ok(())
+            .await?
+            {
+                TauriAddRepositoryResult::Success => Ok(()),
+                TauriAddRepositoryResult::BadUrl => {
+                    Err(RustError::unrecoverable_str("Invalid repository URL"))
+                }
+            }
         };
         self.add_confirm = Some(self.spawn_op(future));
     }
 
     /// Close the dialog, discard temporary header values and cancel downloads.
-    pub fn cancel_dialog(&mut self) {
+    pub fn cancel_dialog(&mut self) -> bool {
+        if self.add_confirm.is_some() || self.import_add.is_some() {
+            return false;
+        }
         if let Some(slot) = self.add_download.take() {
             slot.token.cancel();
         }
@@ -818,6 +830,7 @@ impl PackagesScreen {
         if importing && let Some(slot) = self.import_download.take() {
             slot.token.cancel();
         }
+        true
     }
 
     /// The import flow's entry (the old `importRepositories`): the picker
@@ -873,6 +886,9 @@ impl PackagesScreen {
     /// `add`): the successful downloads' descriptors are added, the toast
     /// and the invalidate follow.
     pub fn confirm_import_packages(&mut self) {
+        if self.import_add.is_some() {
+            return;
+        }
         let Some(PackagesDialog::Import(ImportDialog::ConfirmingPackages { pairs, .. })) =
             self.dialog.take()
         else {
@@ -1345,18 +1361,26 @@ impl PackagesScreen {
                     "vpm repositories:toast:repository added",
                     Values::new(),
                 );
+                self.dialog = None;
                 self.after_source_added();
             }
             Drained::Finished(Err(err)) => {
                 self.sources.adding = None;
                 effects.push(PackagesEffect::Thrown(err));
+                if self.sources.native {
+                    self.edit_repository();
+                    self.sources.error = Some(
+                        "Couldn’t add the repository. Review its packages and try again.".into(),
+                    );
+                } else {
+                    self.dialog = None;
+                    self.clear_review();
+                }
             }
             _ => {}
         }
 
-        // The import download: progress feeds the dialog; the outcome
-        // replaces it; the failure closes the dialog and throws (the old
-        // `using` scope disposed the dialog on the rejection).
+        // Only the active import can replace the review dialog.
         match poll_slot(&mut self.import_download) {
             Drained::Progress(downloaded) => {
                 // The old `setDownloaded` state; later events win.
@@ -1396,14 +1420,13 @@ impl PackagesScreen {
                 );
                 if importing {
                     effects.push(PackagesEffect::Thrown(err));
-                    self.dialog = None;
+                    self.retry_import();
                 }
             }
             _ => {}
         }
 
-        // The post-confirm import add: success toasts, closes and
-        // invalidates; the failure closes and throws.
+        // Refresh even on error so the next review can detect partial imports.
         match poll_slot(&mut self.import_add) {
             Drained::Finished(Ok(())) => {
                 self.push_toast(
@@ -1417,8 +1440,7 @@ impl PackagesScreen {
             Drained::Finished(Err(err)) => {
                 self.sources.adding = None;
                 effects.push(PackagesEffect::Thrown(err));
-                self.dialog = None;
-                self.clear_review();
+                self.retry_import();
                 self.reload_tab(PackagesTab::Repositories);
             }
             _ => {}

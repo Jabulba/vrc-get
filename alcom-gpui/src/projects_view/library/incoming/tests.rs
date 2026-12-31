@@ -149,6 +149,88 @@ async fn startup_and_forwarded_links_review_one_at_a_time(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+async fn cancelled_repository_check_and_failed_save_can_be_retried(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, runtime) = offline();
+    let http = MockUpdateServer::start();
+    let url = repo(&http, "retry");
+    let (view, cx) = open(env.clone(), cx);
+    let link = format!("alcom://vpm/addRepo?url={url}&headers[]=X-Test%3Adraft");
+    view.update(cx, |v, cx| v.deliver_cli_args(cx, vec![link.clone(), link]));
+    drive_until(cx, "first link", |cx| {
+        view.read_with(cx, |v, _| entering(v, &url))
+    });
+
+    let held = runtime.block_on(env.settings.load_mut(&env.io)).unwrap();
+    click(cx, "submit-source");
+    view.read_with(cx, |v, _| {
+        assert!(matches!(
+            v.packages.as_ref().unwrap().dialog(),
+            Some(PackagesDialog::AddRepository(
+                AddRepositoryDialog::Downloading
+            ))
+        ))
+    });
+    cx.simulate_keystrokes("escape");
+    drop(held);
+    drive_until(cx, "second link", |cx| {
+        view.read_with(cx, |v, _| entering(v, &url) && v.incoming.len() == 0)
+    });
+
+    let review = |cx: &mut VisualTestContext| {
+        click(cx, "submit-source");
+        drive_until(cx, "repository review", |cx| {
+            view.read_with(cx, |v, _| {
+                matches!(
+                    v.packages.as_ref().unwrap().dialog(),
+                    Some(PackagesDialog::AddRepository(
+                        AddRepositoryDialog::Confirming { .. }
+                    ))
+                )
+            })
+        });
+    };
+    review(cx);
+    http.set_route("/retry.json", MockResponse::Status(503));
+    let held = runtime.block_on(env.settings.load_mut(&env.io)).unwrap();
+    click(cx, "submit-source");
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| {
+        assert!(matches!(
+            v.packages.as_ref().unwrap().dialog(),
+            Some(PackagesDialog::AddRepository(AddRepositoryDialog::Adding))
+        ))
+    });
+    drop(held);
+    drive_until(cx, "failed save", |cx| {
+        view.read_with(cx, |v, _| !v.packages.as_ref().unwrap().repository_busy())
+    });
+    view.read_with(cx, |v, _| {
+        let screen = v.packages.as_ref().unwrap();
+        assert!(screen.groups().custom.is_empty());
+        assert!(entering(v, &url), "Failed repository save lost the URL");
+        assert!(screen.sources.error.is_some());
+        let Some(PackagesDialog::AddRepository(AddRepositoryDialog::Entering { rows, .. })) =
+            screen.dialog()
+        else {
+            unreachable!()
+        };
+        assert_eq!(rows[0].name, "X-Test");
+        assert_eq!(rows[0].value, "draft");
+    });
+    assert!(cx.debug_bounds("source-review-error").is_some());
+    repo(&http, "retry");
+    review(cx);
+    click(cx, "submit-source");
+    drive_until(cx, "retry added the repository", |cx| {
+        view.read_with(cx, |v, _| {
+            let s = v.packages.as_ref().unwrap();
+            s.dialog().is_none() && s.groups().custom.len() == 1
+        })
+    });
+}
+
+#[gpui::test]
 async fn dropped_lists_wait_for_review_and_import_only_the_selection(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (env, dir, _runtime) = offline();
@@ -202,6 +284,35 @@ async fn dropped_lists_wait_for_review_and_import_only_the_selection(cx: &mut Te
         assert_eq!(s.sources.lines, [2, 3, 5]);
     });
     click(cx, "source-import-check-1");
+    http.set_route("/first.json", MockResponse::Status(503));
+    click(cx, "submit-source");
+    drive_until(cx, "import failed", |cx| {
+        view.read_with(cx, |v, _| !v.packages.as_ref().unwrap().repository_busy())
+    });
+    view.read_with(cx, |v, _| {
+        let s = v.packages.as_ref().unwrap();
+        assert!(s.groups().custom.is_empty());
+        assert!(s.sources.list.contains(&second), "Import lost the list");
+        assert!(s.sources.error.is_some());
+        assert!(s.sources.excluded.contains(&1));
+        assert!(matches!(
+            s.dialog(),
+            Some(PackagesDialog::Import(ImportDialog::ConfirmingList { .. }))
+        ));
+    });
+    assert!(cx.debug_bounds("source-review-error").is_some());
+    repo(&http, "first");
+    click(cx, "submit-source");
+    drive_until(cx, "review again", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(
+                v.packages.as_ref().unwrap().dialog(),
+                Some(PackagesDialog::Import(
+                    ImportDialog::ConfirmingPackages { .. }
+                ))
+            )
+        })
+    });
     click(cx, "submit-source");
     drive_until(cx, "selection saved", |cx| {
         view.read_with(cx, |v, _| {
