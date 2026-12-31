@@ -1574,3 +1574,12 @@ impl PackagesScreen {
         effects
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+impl PackagesScreen {
+    pub(crate) fn seed_templates(&mut self, info: TauriProjectCreationInformation) {
+        self.tab = PackagesTab::Templates;
+        self.repos_load = None;
+        self.creation = TabLoad::Loaded(info);
+    }
+}

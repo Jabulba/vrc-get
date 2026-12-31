@@ -4,7 +4,7 @@ use super::*;
 use crate::projects_view::tests::{drive_until, seeded_projects, test_env};
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, size};
 
-fn entry(level: LogLevel, message: &str) -> LogEntry {
+pub(in crate::projects_view::library) fn entry(level: LogLevel, message: &str) -> LogEntry {
     serde_json::from_value(serde_json::json!({
         "time":"2026-12-30T13:41:36.123456Z[UTC]", "level":level, "message":message,
         "target":"vrc_get_vpm::environment::repo_holder", "gui_toast":false,

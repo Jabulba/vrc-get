@@ -238,7 +238,7 @@ async fn review_register_install_and_unlist_a_selected_folder(cx: &mut TestAppCo
         );
     });
 }
-fn seeded_view(env: AppEnv) -> ProjectsView {
+pub(in crate::projects_view::library) fn seeded_view(env: AppEnv) -> ProjectsView {
     use alcom_core::dto::{TauriBasePackageInfo, TauriVersion};
     let mut v = ProjectsView::new(env.clone());
     v.setup = None;

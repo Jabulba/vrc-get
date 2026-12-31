@@ -208,7 +208,7 @@ fn native_changes_round_trip_through_vpm_and_the_picker() {
     assert_eq!(screen.groups().custom.len(), 1);
     assert_eq!(screen.groups().custom[0].id, "test.first");
 }
-fn repository_view(env: AppEnv) -> ProjectsView {
+pub(in crate::projects_view::library) fn repository_view(env: AppEnv) -> ProjectsView {
     let mut view = ProjectsView::new(env.clone());
     view.setup = None;
     view.state = ProjectListState::Loaded(seeded_projects());

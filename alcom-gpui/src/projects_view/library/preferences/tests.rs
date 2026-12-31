@@ -859,3 +859,10 @@ async fn translated_template_link_keeps_the_vcc_directory_name(cx: &mut TestAppC
     let path = action["aria"]["description"].as_str().expect("folder path");
     assert!(std::path::Path::new(path).ends_with("Templates"), "{path}");
 }
+
+#[cfg(target_os = "linux")]
+impl Workspace {
+    pub(in crate::projects_view::library) fn preview_reset(&mut self) {
+        self.confirm = Some(Confirmation::Reset);
+    }
+}

@@ -1,0 +1,123 @@
+{
+  "only_in_vcc": [],
+  "only_in_vrc_get": [],
+  "projects": [
+    {
+      "name": "SunsetLine",
+      "path": "/home/creator/Projects/SunsetLine",
+      "project_type": "Worlds",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Sunset Line",
+      "last_modified": 1798472880000,
+      "created_at": 1768521600000,
+      "favorite": true,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "ReiKitsune",
+      "path": "/home/creator/Projects/ReiKitsune",
+      "project_type": "Avatars",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Rei — Kitsune",
+      "last_modified": 1798466400000,
+      "created_at": 1772150400000,
+      "favorite": true,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "AzureCove",
+      "path": "/home/creator/Projects/AzureCove",
+      "project_type": "Worlds",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Azure Cove",
+      "last_modified": 1798455600000,
+      "created_at": 1775779200000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "KAI03",
+      "path": "/home/creator/Projects/KAI03",
+      "project_type": "Avatars",
+      "unity": "2022.3.22f1",
+      "unity_revision": null,
+      "display_name": "KAI / 03",
+      "last_modified": 1798387200000,
+      "created_at": 1774137600000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "LanternShrine",
+      "path": "/home/creator/Projects/LanternShrine",
+      "project_type": "Worlds",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Lantern Shrine",
+      "last_modified": 1798300800000,
+      "created_at": 1778716800000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "Mikan",
+      "path": "/home/creator/Projects/Mikan",
+      "project_type": "Avatars",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Mikan",
+      "last_modified": 1798128000000,
+      "created_at": 1767571200000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "ArcticStation",
+      "path": "/home/creator/Projects/ArcticStation",
+      "project_type": "Worlds",
+      "unity": "2022.3.22f1",
+      "unity_revision": null,
+      "display_name": "Arctic Station",
+      "last_modified": 1797868800000,
+      "created_at": 1763769600000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "Kuro",
+      "path": "/home/creator/Projects/Kuro",
+      "project_type": "Avatars",
+      "unity": "2022.3.62f1",
+      "unity_revision": null,
+      "display_name": "Kuro",
+      "last_modified": 1796659200000,
+      "created_at": 1760054400000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    },
+    {
+      "name": "WindmillIsles",
+      "path": "/home/creator/Projects/WindmillIsles",
+      "project_type": "LegacyWorlds",
+      "unity": "2019.4.31f1",
+      "unity_revision": null,
+      "display_name": "Windmill Isles",
+      "last_modified": 1793116800000,
+      "created_at": 1689033600000,
+      "favorite": false,
+      "is_exists": true,
+      "is_valid": true
+    }
+  ]
+}

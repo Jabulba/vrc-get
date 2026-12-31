@@ -391,3 +391,24 @@ async fn first_migration_waits_for_an_uncached_repository(cx: &mut TestAppContex
     verify_success(&view, cx, &source, WORLD);
     assert!(server.requests().iter().any(|r| r.path() == "/sdk.zip"));
 }
+
+#[cfg(target_os = "linux")]
+impl ProjectsView {
+    pub(in crate::projects_view::library) fn preview_legacy_copy(&mut self) {
+        let project = self
+            .library_source()
+            .iter()
+            .find(|p| p.name() == "WindmillIsles")
+            .unwrap()
+            .clone();
+        self.dialog = Some(ProjectDialog::LegacyMigration(LegacyMigration {
+            project,
+            choice: ProjectBackupType::Copy,
+            phase: Phase::Review {
+                copy: Some("/home/creator/Projects/WindmillIsles-Copy".into()),
+                backup_dir: Some("/home/creator/Backups".into()),
+            },
+            task: gpui::Task::ready(()),
+        }));
+    }
+}

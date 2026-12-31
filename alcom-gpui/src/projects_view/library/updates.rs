@@ -4,7 +4,7 @@
 
 mod content;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::updater::{

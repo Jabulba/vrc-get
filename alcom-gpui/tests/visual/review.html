@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ALCOM visual tests</title>
+<style>
+:root { color-scheme:dark; font:14px/1.4 system-ui,sans-serif; color:#f5f7fc; background:#101116; --mint:#65e4c4 }
+body { max-width:1500px; margin:0 auto; padding:16px }
+header,nav { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px }
+h1 { font-size:18px; margin:0 10px 0 0 }
+#summary { color:var(--mint) }
+#summary.failed { color:#ffad90 }
+#meta { margin-left:auto; color:#b3bece }
+select,button,a { font:inherit; padding:6px 11px; border:1px solid #414651; border-radius:7px; background:#1d2028; color:inherit; text-decoration:none; cursor:pointer }
+select { max-width:100% }
+button:hover,a:hover,button[aria-pressed=true] { color:var(--mint); border-color:var(--mint) }
+:focus-visible { outline:2px solid var(--mint); outline-offset:3px }
+#frame { position:relative; margin:auto; max-width:100%; --split:50% }
+img { display:block; width:100% }
+#before,#handle,#divider { position:absolute; inset:0 }
+#before { clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+#handle { width:100%; height:100%; margin:0; opacity:0; cursor:ew-resize; touch-action:pan-y }
+#divider { border-left:2px solid var(--mint); left:var(--split); pointer-events:none }
+#divider::after { content:"↔"; position:absolute; top:50%; transform:translate(-52%,-50%); background:var(--mint); color:#101116; border-radius:18px; padding:3px 8px; font-size:18px }
+#frame:focus-within { outline:2px solid var(--mint) }
+[hidden] { display:none }
+p { margin:10px auto; text-align:center; color:#bac2d0 }
+</style>
+<header>
+  <h1>ALCOM visual tests</h1>
+  <strong id="summary"></strong>
+  <span id="meta"></span>
+</header>
+<nav aria-label="Screens">
+  <button id="prev" aria-label="Previous screen">←</button>
+  <select id="cases" aria-label="Screen"></select>
+  <button id="next" aria-label="Next screen">→</button>
+  <button id="diff" aria-pressed="false">Highlight changes</button>
+  <a id="reference" target="_blank" title="Open the approved image at full size">Approved</a>
+  <a id="current" target="_blank" title="Open the current image at full size">Current</a>
+</nav>
+<div id="frame">
+  <img id="after" alt="Current capture">
+  <img id="before" hidden alt="Approved capture">
+  <div id="divider" hidden></div>
+  <input hidden id="handle" aria-label="Share of approved image" type="range" min="0" max="100" value="50">
+</div>
+<p id="hint"></p>
+<script>
+const data = /*CASES*/
+const byId = id => document.getElementById(id)
+const select = byId("cases"), frame = byId("frame"), handle = byId("handle")
+byId("prev").hidden = byId("next").hidden = data.length === 1
+const changed = data.filter(item => item.status !== "Match").length
+byId("summary").textContent = (data.length - changed) + " of " + data.length + " matched"
+byId("summary").classList.toggle("failed", changed > 0)
+for (const item of data) select.add(new Option(item.name.replaceAll("-", " ") + " · " + item.status, item.name))
+function show(index, highlight = false) {
+    select.selectedIndex = (index + data.length) % data.length
+    const {name, size, scale, language, theme, status} = data[select.selectedIndex]
+    const compare = status === "Changed"
+    const split = compare && !highlight
+    const current = "current/" + name + ".png", approved = "approved/" + name + ".png"
+    byId("meta").textContent = [language, theme, size.join(" × "), scale * 100 + "%"].join("  ·  ")
+    byId("current").href = current
+    byId("reference").hidden = !compare && status !== "Resized"
+    byId("reference").href = approved
+    byId("diff").hidden = !compare
+    byId("diff").setAttribute("aria-pressed", String(highlight))
+    byId("diff").textContent = highlight ? "Compare images" : "Highlight changes"
+    byId("after").src = highlight ? "diff/" + name + ".png" : current
+    byId("after").alt = name + (highlight ? " with changed pixels in pink" : " current capture")
+    byId("before").hidden = byId("divider").hidden = handle.hidden = !split
+    if (split) byId("before").src = approved
+    frame.style.width = Math.min(size[0] * scale, Math.max(480, innerHeight - 180) * size[0] / size[1]) + "px"
+    byId("hint").textContent = {
+        Match: "The current image matches the approved image.",
+        Missing: "No approved image yet. Review the current capture before saving a reference.",
+        Resized: "The window dimensions changed. Open both images to compare them at full size.",
+        Changed: highlight ? "Pink marks every changed pixel." : "Drag the divider. The approved image is on the left and the current capture is on the right."
+    }[status]
+}
+select.onchange = () => show(select.selectedIndex)
+byId("prev").onclick = () => show(select.selectedIndex - 1)
+byId("next").onclick = () => show(select.selectedIndex + 1)
+byId("diff").onclick = () => show(select.selectedIndex, byId("diff").getAttribute("aria-pressed") !== "true")
+handle.oninput = () => frame.style.setProperty("--split", handle.value + "%")
+show(changed ? data.findIndex(item => item.status !== "Match") : 0)
+</script>
+</html>

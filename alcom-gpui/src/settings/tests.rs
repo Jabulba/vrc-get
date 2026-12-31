@@ -27,7 +27,7 @@ use crate::settings_surface::{
 };
 
 /// The global info a Linux test run sees (the old fixture's shape).
-fn linux_global() -> SettingsGlobal {
+pub(crate) fn linux_global() -> SettingsGlobal {
     SettingsGlobal {
         default_unity_arguments: vec![],
         os_type: "Linux".to_string(),
@@ -51,7 +51,7 @@ fn screen_with(env: AppEnv, data: SettingsData) -> SettingsScreen {
     screen
 }
 
-fn empty_data() -> SettingsData {
+pub(crate) fn empty_data() -> SettingsData {
     SettingsData {
         default_project_path: String::new(),
         project_backup_path: String::new(),

@@ -6,7 +6,7 @@
 mod dialogs;
 mod menu;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::packages::{

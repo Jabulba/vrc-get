@@ -606,3 +606,51 @@ fn preview_resolves_vcc_dependencies_without_writing_the_original_folder() {
         assert!(!folder.join("Packages").join(TOOLKIT).exists());
     });
 }
+
+#[cfg(target_os = "linux")]
+impl ProjectsView {
+    pub(in crate::projects_view::library) fn show_builtin_templates(&mut self) {
+        let env = &self.env;
+        let mut screen = PackagesScreen::new(env.clone());
+        let store = screen.templates_state().clone();
+        let info = env
+            .tokio
+            .block_on(get_project_creation_information(
+                &env.settings,
+                &store,
+                &env.config,
+                &env.io,
+            ))
+            .unwrap();
+        let version = info.templates_version();
+        let catalog = env
+            .tokio
+            .block_on(Catalog::load(env.clone(), store, version, self.language))
+            .unwrap();
+        screen.seed_templates(info);
+        self.library.templates.loaded = Some((version, self.language));
+        self.library.templates.catalog = Some(Arc::new(catalog));
+        self.packages = Some(screen);
+    }
+
+    pub(in crate::projects_view::library) fn preview_world_project(&mut self) {
+        self.show_builtin_templates();
+        let screen = self.packages.as_ref().unwrap();
+        let mut state = create::initial_state(
+            screen.creation_load_state().data().unwrap().clone(),
+            screen.templates_state().clone(),
+        );
+        let ws = &mut self.library.templates;
+        let world = &ws.catalog.as_ref().unwrap().entries[WORLDS_TEMPLATE_ID];
+        state.template_id = world.info.id.clone();
+        state.unity_version = world.info.unity_versions[0].clone();
+        state.name_raw = "Evening".into();
+        state.location = "/home/creator/Projects".into();
+        state.last_picked_location = state.location.clone();
+        state.check = crate::projects::dialogs::NameCheck::Done(
+            alcom_core::project_name::TauriProjectDirCheckResult::Ok,
+        );
+        ws.preview.result = Some(Ok(world.contents.clone()));
+        self.dialog = Some(ProjectDialog::Create(state));
+    }
+}

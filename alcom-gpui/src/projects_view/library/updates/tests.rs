@@ -48,7 +48,7 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
-fn offer(status: UpdaterStatus) -> UpdateFlow {
+pub(in crate::projects_view::library) fn offer(status: UpdaterStatus) -> UpdateFlow {
     UpdateFlow::open(AvailableUpdate {
         current_version: "2.3.0".into(),
         latest_version: "2.4.0".into(),

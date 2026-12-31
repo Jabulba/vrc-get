@@ -43,7 +43,7 @@ fn package(id: &str, major: u64, minor: u64, pre: &str) -> TauriPackage {
     }
 }
 
-fn catalog(env: AppEnv) -> ManageScreen {
+pub(in crate::projects_view::library) fn catalog(env: AppEnv) -> ManageScreen {
     use alcom_core::operations::{
         packages::TauriRepositoriesInfo, project::TauriProjectDetails, settings::TauriUnityVersions,
     };

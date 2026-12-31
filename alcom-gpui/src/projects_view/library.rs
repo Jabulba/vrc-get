@@ -24,6 +24,8 @@ mod templates;
 mod tests;
 mod updates;
 mod user_packages;
+#[cfg(all(test, target_os = "linux"))]
+mod visual;
 
 use super::*;
 use alcom_core::config::{LibraryAccent, LibraryView, ProjectLibrary};

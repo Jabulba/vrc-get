@@ -1025,4 +1025,4 @@ impl SettingsSurface for SettingsScreen {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

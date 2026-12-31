@@ -3,7 +3,7 @@
 //! Native log viewer backed by LogScreen.
 mod row;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::logs::{level_name, session::LEVELS};

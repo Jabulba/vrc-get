@@ -7,7 +7,7 @@ mod controls;
 mod review;
 mod table;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::manage::{
