@@ -70,34 +70,72 @@ impl ProjectsView {
             .shadow_lg()
             .overflow_hidden();
         if let Some(missing) = &m.missing_dependencies {
-            let title = self.tr("projects:manage:dialog:missing dependencies");
-            let description = self
-                .env
-                .locales
-                .translate_rich(
-                    self.language,
-                    "projects:manage:dialog:missing dependencies description",
-                    &Values::new(),
+            let (title, description) = if self.language == Language::En {
+                (
+                    "Missing dependencies".into(),
+                    "ALCOM couldn’t find these package versions. Add a repository that provides them, then try again.".into(),
                 )
-                .to_plain_text();
-            let content =
-                div()
-                    .id("missing-dependencies")
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .max_h((size.height - px(120.)).max(px(30.)))
-                    .px(px(padding))
-                    .py(px(22.))
-                    .child(
-                        div()
-                            .text_size(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(div().my(px(12.)).text_color(c.sub).child(description))
-                    .children(missing.iter().map(|(name, version)| {
-                        div().py(px(4.)).child(format!("{name}  {version}"))
-                    }));
+            } else {
+                (
+                    self.tr("projects:manage:dialog:missing dependencies"),
+                    self.env
+                        .locales
+                        .translate_rich(
+                            self.language,
+                            "projects:manage:dialog:missing dependencies description",
+                            &Values::new(),
+                        )
+                        .to_plain_text(),
+                )
+            };
+            let content = div()
+                .id("missing-dependencies")
+                .min_h_0()
+                .overflow_y_scroll()
+                .max_h((size.height - px(120.)).max(px(30.)))
+                .px(px(padding))
+                .pt(px(22.))
+                .pb(px(14.))
+                .child(
+                    line()
+                        .gap(px(9.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_size(px(18.))
+                                .line_height(px(24.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .child(badge(c.sub, missing.len().to_string())),
+                )
+                .child(div().my(px(12.)).text_color(c.sub).child(description))
+                .children(missing.iter().enumerate().map(|(i, (name, version))| {
+                    line()
+                        .debug_selector(move || format!("missing-package-{i}"))
+                        .justify_between()
+                        .flex_wrap()
+                        .gap_x(px(8.))
+                        .py(px(7.))
+                        .border_t_1()
+                        .border_color(c.border)
+                        .child(div().max_w_full().child(name.clone()))
+                        .child(version_chip(c, version.clone()).max_w_full())
+                }));
+            let catalog = c
+                .button(
+                    "missing-dependencies-catalog",
+                    "VPM Catalog",
+                    Some(Icon::ExternalLink),
+                    Tone::Active,
+                    s.control,
+                )
+                .debug_selector(|| "missing-dependencies-catalog".into())
+                .on_click(|_, _, _| {
+                    if let Err(err) = alcom_core::os::open_that("https://vpm-catalog.vercel.app/") {
+                        log::error!("Could not open VPM Catalog: {err}");
+                    }
+                });
             let close = c
                 .button(
                     "close-missing-dependencies",
@@ -112,11 +150,9 @@ impl ProjectsView {
                         m.dismiss_review(cx);
                     }
                 }));
-            let footer = line()
-                .flex_shrink_0()
-                .justify_end()
-                .px(px(padding))
-                .pb(px(18.))
+            let footer = review_footer(c, padding)
+                .justify_between()
+                .child(catalog)
                 .child(close);
             return Some(shade.child(panel.child(content).child(footer)));
         }
@@ -393,34 +429,23 @@ impl ProjectsView {
                     "VRChat SDK changes to the second version number count as major upgrades.",
                 ));
         }
-        let footer = line()
-            .w_full()
-            .justify_end()
-            .gap(px(10.))
-            .flex_shrink_0()
-            .bg(c.field)
-            .border_t_1()
-            .border_color(c.border)
-            .py(px(16.))
-            .px(px(padding))
-            .child(cancel)
-            .child(
-                c.button(
-                    "apply-package-changes",
-                    "Apply changes",
-                    None,
-                    Tone::Primary,
-                    s.control,
-                )
-                .when(!apply, |b| b.opacity(0.45).cursor_default())
-                .when(apply, |b| {
-                    b.on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(m) = this.manage.as_mut() {
-                            m.apply_with_backup(backup, cx);
-                        }
-                    }))
-                }),
-            );
+        let footer = review_footer(c, padding).justify_end().child(cancel).child(
+            c.button(
+                "apply-package-changes",
+                "Apply changes",
+                None,
+                Tone::Primary,
+                s.control,
+            )
+            .when(!apply, |b| b.opacity(0.45).cursor_default())
+            .when(apply, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(m) = this.manage.as_mut() {
+                        m.apply_with_backup(backup, cx);
+                    }
+                }))
+            }),
+        );
         let top = if size.height > px(830.) {
             px(70.)
         } else {
@@ -435,6 +460,30 @@ impl ProjectsView {
             ),
         )
     }
+}
+
+fn review_footer(c: Palette, padding: f32) -> Div {
+    line()
+        .w_full()
+        .gap(px(10.))
+        .flex_shrink_0()
+        .bg(c.field)
+        .rounded_b(px(16.))
+        .border_t_1()
+        .border_color(c.border)
+        .py(px(16.))
+        .px(px(padding))
+}
+
+fn version_chip(c: Palette, version: String) -> Div {
+    div()
+        .px(px(7.))
+        .py(px(2.))
+        .bg(c.soft)
+        .rounded(px(5.))
+        .text_size(px(12.))
+        .font_family("monospace")
+        .child(version)
 }
 
 fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> Div {
@@ -512,17 +561,7 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> Div {
                         }),
                 ),
         )
-        .child(
-            div()
-                .max_w(gpui::relative(0.5))
-                .px(px(7.))
-                .py(px(2.))
-                .bg(c.soft)
-                .rounded(px(5.))
-                .text_size(px(12.))
-                .font_family("monospace")
-                .child(version),
-        )
+        .child(version_chip(c, version).max_w(gpui::relative(0.5)))
 }
 
 fn review_warnings(plan: &ConfirmChanges) -> Vec<String> {

@@ -555,7 +555,7 @@ async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-async fn missing_dependencies_can_be_dismissed_on_a_small_window(cx: &mut TestAppContext) {
+async fn missing_dependencies_scroll_above_the_actions_on_a_small_window(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (env, _dir, _runtime) = test_env();
     let (view, cx) = cx.add_window_view(|_, _| {
@@ -573,8 +573,23 @@ async fn missing_dependencies_can_be_dismissed_on_a_small_window(cx: &mut TestAp
     });
     cx.simulate_resize(size(px(370.), px(480.)));
     cx.run_until_parked();
+    let catalog = cx.debug_bounds("missing-dependencies-catalog").unwrap();
     let close = cx.debug_bounds("close-missing-dependencies").unwrap();
+    assert!(catalog.right() <= close.left());
+    assert!(catalog.bottom() <= px(480.));
     assert!(close.bottom() <= px(480.));
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(px(180.), px(240.)),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let last = cx.debug_bounds("missing-package-29").unwrap();
+    assert!(last.top() >= px(0.) && last.bottom() <= close.top());
+    assert_eq!(
+        cx.debug_bounds("close-missing-dependencies").unwrap(),
+        close
+    );
     cx.simulate_click(close.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| {
