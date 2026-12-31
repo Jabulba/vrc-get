@@ -298,15 +298,19 @@ impl ProjectsView {
                     .body()
                     .child(header)
                     .child("Keep ALCOM open while Unity finishes importing the project.")
-                    .child(
-                        column()
-                            .bg(p.c.field)
-                            .rounded(px(8.))
-                            .p(px(10.))
-                            .font_family(crate::i18n::RichStyle::default().mono_family)
-                            .text_size(px(12.))
-                            .children(output.lines().iter().map(|l| div().child(l.text.clone()))),
-                    );
+                    .when(!output.lines().is_empty(), |body| {
+                        body.child(
+                            column()
+                                .bg(p.c.field)
+                                .rounded(px(8.))
+                                .p(px(10.))
+                                .font_family(crate::i18n::RichStyle::default().mono_family)
+                                .text_size(px(12.))
+                                .children(
+                                    output.lines().iter().map(|l| div().child(l.text.clone())),
+                                ),
+                        )
+                    });
             }
             MigrationPhase::ConfirmDeps { .. } | MigrationPhase::DependencyDialog => unreachable!(),
         }
