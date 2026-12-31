@@ -30,7 +30,7 @@ fn open<'a>(
                 v.app_version.parse().unwrap(),
                 Some(test_executable_path(dir)),
             )
-            .with_endpoint_override(server.url("/").parse().unwrap()),
+            .with_test_endpoint(server.url("/").parse().unwrap()),
         );
         v
     });
@@ -308,6 +308,55 @@ async fn manual_offers_and_locked_stages_have_only_applicable_controls(cx: &mut 
         }
     }
     assert!(server.requests().is_empty());
+}
+
+#[gpui::test]
+async fn disabled_update_actions_cannot_open_a_check_or_start_a_download(cx: &mut TestAppContext) {
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env);
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v
+    });
+    view.update(cx, |v, cx| {
+        v.check_for_update(cx);
+        assert!(v.update_dialog.is_none());
+        // A queued action must still be refused even if an offer was visible.
+        v.seed_update_dialog_for_capture(offer(UpdaterStatus::Updatable));
+        v.start_update_install(cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-dialog").is_none());
+    assert!(cx.debug_bounds("update-reminder").is_none());
+}
+
+#[gpui::test]
+async fn startup_leaves_the_shared_update_marker_and_channel_untouched(cx: &mut TestAppContext) {
+    let (env, _dir, rt) = test_env();
+    let version = env!("CARGO_PKG_VERSION");
+    rt.block_on(async {
+        let mut config = env.config.load_mut().await.unwrap();
+        config.pending_update_version = Some(version.into());
+        config.release_channel = "beta".into();
+        config.save().await.unwrap();
+    });
+    let (_view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.confirm_installed_update(cx);
+        v
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-dialog").is_none());
+    assert!(cx.debug_bounds("update-reminder").is_none());
+    assert_eq!(
+        env.config.get().pending_update_version.as_deref(),
+        Some(version)
+    );
+    assert_eq!(env.config.get().release_channel, "beta");
 }
 
 #[gpui::test]

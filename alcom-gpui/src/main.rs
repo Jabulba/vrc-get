@@ -17,7 +17,9 @@ use alcom_gpui::{app, cli, i18n::LocaleSet, identity, single_instance};
 
 fn main() {
     #[cfg(target_os = "macos")]
-    alcom_core::updater::macos::try_run_updater_helper();
+    if alcom_gpui::updater::UpdaterService::has_built_in_feeds() {
+        alcom_core::updater::macos::try_run_updater_helper();
+    }
 
     if let Err(err) = real_main() {
         // The logger may not be up yet; report on stderr directly.

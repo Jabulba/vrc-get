@@ -769,24 +769,28 @@ impl Page {
     fn about(self, groups: &mut Groups<'_>, d: &SettingsData, cx: &mut Context<ProjectsView>) {
         let global = groups.view.settings.as_ref().unwrap().global();
         let mut updates = vec![];
-        let action = div().when(global.check_for_updates, |d| {
-            d.child(
+        let action = if global.check_for_updates {
+            div().child(
                 self.button("check-alcom", "Check for updates", Some(Icon::RefreshCw))
                     .on_click(cx.listener(|v, _, _, cx| v.check_for_update(cx))),
             )
-        });
-        let description = if global.check_for_updates {
-            format!("Version {} · GPUI", global.version)
         } else {
-            format!(
-                "Version {} · Use your installation source to update ALCOM.",
-                global.version
-            )
+            line()
+                .debug_selector(|| "app-updates-disabled".into())
+                .gap(px(7.))
+                .text_size(px(13.))
+                .text_color(self.c.sub)
+                .child(mark(Icon::Info, 15., self.c.sub))
+                .child("App updates disabled in this build")
         };
         updates.push(
-            Row::new("ALCOM", description, action)
-                .icon(Icon::Box)
-                .stack(440.),
+            Row::new(
+                "ALCOM",
+                format!("Version {} · GPUI", global.version),
+                action,
+            )
+            .icon(Icon::Box)
+            .stack(520.),
         );
         if global.check_for_updates {
             updates.push(Row::new(

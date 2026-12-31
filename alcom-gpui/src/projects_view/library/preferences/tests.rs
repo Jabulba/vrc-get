@@ -105,6 +105,25 @@ async fn appearance_persists_and_reset_preserves_covers_and_language(cx: &mut Te
 }
 
 #[gpui::test]
+async fn about_explains_disabled_app_updates_and_keeps_package_updates_available(
+    cx: &mut TestAppContext,
+) {
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = open(cx, &env);
+    click(cx, "settings-About");
+    assert!(cx.debug_bounds("check-alcom").is_none());
+    assert!(cx.debug_bounds("beta-updates").is_none());
+    assert!(cx.debug_bounds("app-updates-disabled").is_some());
+    click(cx, "settings-Packages");
+    click(cx, "show-prerelease");
+    view.read_with(cx, |v, _| {
+        let data = v.settings.as_ref().unwrap().load.data().unwrap();
+        assert!(data.show_prerelease_packages);
+        assert_eq!(data.release_channel, "stable");
+    });
+}
+
+#[gpui::test]
 async fn search_keeps_package_prereleases_separate_from_app_updates(cx: &mut TestAppContext) {
     let (env, _dir, rt) = test_env();
     let (view, cx) = open(cx, &env);

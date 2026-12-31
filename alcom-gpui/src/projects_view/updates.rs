@@ -43,9 +43,12 @@ impl Drop for Check {
 }
 
 impl ProjectsView {
-    /// The normal build is a dev identity. As before, opening the app does
-    /// not contact the upstream feed. Only acknowledge an actual install.
+    /// A shared profile can contain another build's pending update. A build
+    /// without a feed cannot have installed it, even if the versions match.
     pub(crate) fn confirm_installed_update(&mut self, cx: &mut Context<Self>) {
+        if !self.updater_service.enabled() {
+            return;
+        }
         let config = self.env.config.get();
         let Some(version) = &config.pending_update_version else {
             return;
@@ -107,6 +110,10 @@ impl ProjectsView {
     }
 
     fn begin_check(&mut self, retry: Option<String>, cx: &mut Context<Self>) {
+        if !self.updater_service.enabled() {
+            self.clear_unavailable_update(cx);
+            return;
+        }
         let service = self.updater_service.clone();
         let stable = !self.updates.beta;
         self.show_update(UpdateFlow::Checking, cx);
@@ -147,6 +154,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         match outcome {
+            CheckOutcome::Disabled => self.clear_unavailable_update(cx),
             CheckOutcome::NoUpdate => {
                 self.available_update = None;
                 self.show_update(UpdateFlow::UpToDate, cx);
@@ -165,7 +173,19 @@ impl ProjectsView {
         }
     }
 
+    fn clear_unavailable_update(&mut self, cx: &mut Context<Self>) {
+        self.updates = Session::default();
+        self.available_update = None;
+        self.update_dialog = None;
+        self.pending_update_dialog_focus = false;
+        cx.notify();
+    }
+
     pub(super) fn start_update_install(&mut self, cx: &mut Context<Self>) {
+        if !self.updater_service.enabled() {
+            self.clear_unavailable_update(cx);
+            return;
+        }
         let Some(UpdateFlow::Confirming(update)) = self.update_dialog.as_ref() else {
             return;
         };
@@ -265,7 +285,9 @@ fn install_problem(error: InstallError) -> InstallProblem {
     // in the existing log, out of the global toast stack.
     log::error!(gui_toast=false; "ALCOM update failed: {error:?}");
     match error {
-        InstallError::NoUpdateResponse | InstallError::VersionMismatch => InstallProblem::Expired,
+        InstallError::Disabled | InstallError::NoUpdateResponse | InstallError::VersionMismatch => {
+            InstallProblem::Expired
+        }
         InstallError::Updater(Error::Network(_) | Error::Reqwest(_)) => InstallProblem::Interrupted,
         InstallError::Updater(
             Error::Signature(_) | Error::SignatureUtf8(_) | Error::InvalidBase64(_),

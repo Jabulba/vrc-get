@@ -86,7 +86,7 @@ impl UpdaterHarness {
             Version::parse(CURRENT_VERSION).unwrap(),
             Some(self.executable_path()),
         )
-        .with_endpoint_override(Url::parse(&self.server.url("/")).unwrap())
+        .with_test_endpoint(Url::parse(&self.server.url("/")).unwrap())
         .with_test_signing_key(self.keys.public_key.clone())
     }
 
@@ -255,7 +255,7 @@ async fn press_folds_downloading_then_reaches_relaunching() {
     // the dialog opens in the confirming state.
     let update = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
     let slot_version = update.slot_version;
     let flow = UpdateFlow::open(update);
@@ -331,13 +331,13 @@ async fn stale_slot_keeps_downloading_and_toasts_the_mismatch_text() {
 
     let update = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
     let slot_version = update.slot_version;
     // A second check replaces the slot (the old query's refetch).
     let _second = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
 
     // The dialog folds into downloading on the press; the stale install
@@ -428,7 +428,7 @@ async fn signature_failure_toasts_exactly_the_masked_line() {
 
     let update = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
     if cfg!(windows) {
         // No download phase on Windows (core suite, same gate).
@@ -519,11 +519,11 @@ async fn slot_failures_emit_no_log_entries() {
     // The stale shape: a second check replaced the slot.
     let first = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
     let _second = match service.check_for_update().await.unwrap() {
         CheckOutcome::Update(update) => update,
-        CheckOutcome::NoUpdate => panic!("an update must be available"),
+        CheckOutcome::Disabled | CheckOutcome::NoUpdate => panic!("an update must be available"),
     };
     let error = service
         .install_and_upgrade(

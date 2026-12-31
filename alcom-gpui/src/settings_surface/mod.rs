@@ -242,7 +242,8 @@ pub fn global_info(vpm_home_folder: &str) -> SettingsGlobal {
         commit_hash: option_env!("COMMIT_HASH").map(str::to_string),
         app_data: app_data_dir(),
         vpm_home_folder: vpm_home_folder.to_string(),
-        check_for_updates: cfg!(any(target_os = "macos", target_os = "windows")) || is_appimage,
+        check_for_updates: crate::updater::UpdaterService::has_built_in_feeds()
+            && (cfg!(any(target_os = "macos", target_os = "windows")) || is_appimage),
         should_install_deep_link: crate::cutover::registration_supported(
             crate::cutover::REGISTRATION_POLICY,
             is_appimage,

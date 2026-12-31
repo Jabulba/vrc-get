@@ -239,12 +239,7 @@ impl Modal {
     }
 
     fn guidance(self, v: &ProjectsView, update: &AvailableUpdate) -> Div {
-        let upstream = v.updater_service.endpoint_for(!v.updates.beta).host_str()
-            == Some("vrc-get.anatawa12.com");
         let text = match update.status {
-            UpdaterStatus::Updatable if upstream => {
-                "Installing upstream ALCOM will replace this GPUI build and restart the app.".into()
-            }
             UpdaterStatus::Updatable => {
                 "ALCOM will restart automatically after the download.".into()
             }

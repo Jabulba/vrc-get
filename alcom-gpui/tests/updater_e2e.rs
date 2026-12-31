@@ -30,7 +30,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use alcom_core::state::GuiConfigState;
-use alcom_core::updater::common::get_updater_url;
 use alcom_core::updater::testharness::*;
 use alcom_core::updater::{
     Error, InstallOs, InstallRequest, UpdateInstaller, UpdateProgress, UpdateProgressSink,
@@ -96,7 +95,7 @@ impl UpdaterHarness {
             Version::parse(CURRENT_VERSION).unwrap(),
             Some(self.executable_path()),
         )
-        .with_endpoint_override(Url::parse(&self.server.url("/")).unwrap())
+        .with_test_endpoint(Url::parse(&self.server.url("/")).unwrap())
         .with_test_signing_key(self.keys.public_key.clone())
     }
 
@@ -332,7 +331,7 @@ async fn full_install_flow_downloads_verifies_and_reaches_relaunch() {
         Version::parse("999.0.0").unwrap(),
         Some(harness.executable_path()),
     )
-    .with_endpoint_override(Url::parse(&harness.server.url("/")).unwrap())
+    .with_test_endpoint(Url::parse(&harness.server.url("/")).unwrap())
     .with_test_signing_key(harness.keys.public_key.clone());
     assert!(matches!(
         restarted.check_for_update().await.unwrap(),
@@ -534,39 +533,82 @@ async fn polling_loop_delivers_the_version_and_stops_on_cancel() {
 // The endpoint and the failure shapes
 // ---------------------------------------------------------------------------
 
-/// The endpoint follows the configured release channel (stable by default,
-/// beta when the config says so) and the override wins over both.
+/// The application shares a profile with ALCOM. Neither release channel may
+/// start a request until this fork has a feed. Even on failure the proxy keeps
+/// every attempt on the test machine.
 #[tokio::test]
-async fn endpoint_follows_the_release_channel_and_the_override() {
+async fn unconfigured_channels_do_not_contact_a_release_server() {
     let harness = UpdaterHarness::new();
+    let client = reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all(harness.server.url("/")).unwrap())
+        .build()
+        .unwrap();
+    for channel in ["stable", "beta"] {
+        let service = UpdaterService::new(
+            client.clone(),
+            harness.config(Some(channel)).await,
+            Version::parse(CURRENT_VERSION).unwrap(),
+            Some(harness.executable_path()),
+        );
+        assert!(service.endpoint().is_none());
+        assert!(matches!(
+            service.check_for_update().await,
+            Ok(CheckOutcome::Disabled)
+        ));
+        assert!(matches!(
+            service.check_for_update_background().await,
+            Ok(None)
+        ));
+        assert!(
+            harness.server.requests().is_empty(),
+            "{channel} contacted the proxy"
+        );
+    }
+}
 
-    let stable = UpdaterService::new(
+#[tokio::test(start_paused = true)]
+async fn disabled_updater_never_starts_a_polling_loop() {
+    let harness = UpdaterHarness::new();
+    let service = UpdaterService::new(
         reqwest::Client::new(),
         harness.config(None).await,
         Version::parse(CURRENT_VERSION).unwrap(),
         Some(harness.executable_path()),
     );
-    assert_eq!(
-        stable.endpoint(),
-        Url::parse(&get_updater_url(true)).unwrap()
-    );
+    let (_keep_alive, cancel) = tokio::sync::watch::channel(false);
+    tokio::time::timeout(
+        Duration::from_millis(100),
+        run_background_checks(&service, Duration::from_secs(60), cancel, |_| {
+            panic!("disabled updater reported a check")
+        }),
+    )
+    .await
+    .expect("disabled polling must return without waiting for a tick or cancellation");
+}
 
-    let beta = UpdaterService::new(
+#[tokio::test]
+async fn disabled_install_is_refused_before_consulting_a_release_slot() {
+    let harness = UpdaterHarness::new();
+    let service = UpdaterService::new(
         reqwest::Client::new(),
-        harness.config(Some("beta")).await,
+        harness.config(None).await,
         Version::parse(CURRENT_VERSION).unwrap(),
         Some(harness.executable_path()),
     );
-    assert_eq!(
-        beta.endpoint(),
-        Url::parse(&get_updater_url(false)).unwrap()
-    );
-
-    let overridden = beta.with_endpoint_override(Url::parse(&harness.server.url("/")).unwrap());
-    assert_eq!(
-        overridden.endpoint(),
-        Url::parse(&harness.server.url("/")).unwrap()
-    );
+    let progress = FlowProgressSink::new(UpdateFlow::Idle);
+    let installer = RecordingInstaller::default();
+    let error = service
+        .install_and_upgrade(1, &progress, &installer)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        alcom_gpui::updater::surface_install_failure(error),
+        alcom_gpui::updater::InstallFailure::ExplicitToast(
+            "App updates are disabled in this build."
+        )
+    ));
+    assert!(progress.events().is_empty());
+    assert!(installer.calls().is_empty());
 }
 
 /// A failed check surfaces the core's error shapes at the service
@@ -596,7 +638,7 @@ async fn failed_check_reports_the_network_and_send_error_shapes() {
         Version::parse(CURRENT_VERSION).unwrap(),
         Some(harness.executable_path()),
     )
-    .with_endpoint_override(Url::parse("http://127.0.0.1:1/").unwrap());
+    .with_test_endpoint(Url::parse("http://127.0.0.1:1/").unwrap());
     let error = unreachable
         .check_for_update()
         .await
