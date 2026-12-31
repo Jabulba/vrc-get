@@ -56,7 +56,7 @@ impl Modal {
             )),
             UpdateFlow::CheckFailed => body.child(self.error(self.c.language.message(
                 "updates.check_error",
-                crate::i18n::Values::new().var("version", (v.app_version).to_string()),
+                Values::new().var("version", v.app_version.to_string()),
             ))),
             UpdateFlow::InstallFailed { update, problem } => {
                 let detail = match problem {
@@ -81,9 +81,9 @@ impl Modal {
                     self.error(
                         self.c.language.message(
                             "updates.install_error",
-                            crate::i18n::Values::new()
-                                .var("detail", (detail).to_string())
-                                .var("version", (update.current_version).to_string()),
+                            Values::new()
+                                .var("detail", detail.to_string())
+                                .var("version", update.current_version.to_string()),
                         ),
                     ),
                 )
@@ -112,12 +112,12 @@ impl Modal {
             UpdateFlow::Installing { update } => body
                 .child(message(self.c.language.message(
                     "updates.installing",
-                    crate::i18n::Values::new().var("version", (update.latest_version).to_string()),
+                    Values::new().var("version", update.latest_version.to_string()),
                 )))
                 .child(self.progress(None)),
             UpdateFlow::Relaunching { update } => body.child(message(self.c.language.message(
                 "updates.opening",
-                crate::i18n::Values::new().var("version", (update.latest_version).to_string()),
+                Values::new().var("version", update.latest_version.to_string()),
             ))),
             UpdateFlow::Complete => body.child(
                 line()
@@ -125,7 +125,7 @@ impl Modal {
                     .child(mark(Icon::CircleCheck, 20., c.accent))
                     .child(message(self.c.language.message(
                         "updates.running",
-                        crate::i18n::Values::new().var("version", (v.app_version).to_string()),
+                        Values::new().var("version", v.app_version.to_string()),
                     ))),
             ),
         }
@@ -344,10 +344,14 @@ impl Modal {
     }
 }
 
-pub(super) fn transfer(
-    progress: DownloadProgressState,
-    lang: crate::i18n::Language,
-) -> (String, Option<f32>) {
+pub(super) fn transfer(progress: DownloadProgressState, lang: Language) -> (String, Option<f32>) {
+    let megabytes = |bytes: u64| {
+        let number = format!("{:.1}", bytes as f64 / 1e6);
+        match lang {
+            Language::De | Language::Es | Language::Fr | Language::Ru => number.replace('.', ","),
+            _ => number,
+        }
+    };
     if progress.received_without_length.is_some() || progress.total == 0 {
         let bytes = progress
             .received_without_length
@@ -355,8 +359,7 @@ pub(super) fn transfer(
         return (
             lang.message(
                 "updates.received",
-                crate::i18n::Values::new()
-                    .var("mb", (format!("{:.1}", bytes as f64 / 1e6)).to_string()),
+                Values::new().var("mb", megabytes(bytes as u64)),
             ),
             None,
         );
@@ -364,15 +367,13 @@ pub(super) fn transfer(
     let downloaded = (progress.downloaded as u64).min(progress.total);
     let fraction = downloaded as f32 / progress.total as f32;
     let percent = u128::from(downloaded) * 100 / u128::from(progress.total);
-    let mb = progress.downloaded as f64 / 1e6;
-    let total = progress.total as f64 / 1e6;
     (
         lang.message(
             "updates.transfer",
-            crate::i18n::Values::new()
-                .var("mb", (format!("{mb:.1}")).to_string())
-                .var("total", (format!("{total:.1}")).to_string())
-                .var("percent", (percent).to_string()),
+            Values::new()
+                .var("mb", megabytes(downloaded))
+                .var("total", megabytes(progress.total))
+                .var("percent", percent.to_string()),
         ),
         Some(fraction),
     )

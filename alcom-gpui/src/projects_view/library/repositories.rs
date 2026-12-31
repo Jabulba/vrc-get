@@ -52,7 +52,7 @@ fn source_icon(id: &str, name: &str, c: Palette, size: f32) -> Div {
         .child(mark(icon, size * 0.5, ink))
 }
 
-fn package_count(n: usize, lang: crate::i18n::Language) -> String {
+fn package_count(n: usize, lang: Language) -> String {
     lang.quantity("packages.count", n)
 }
 
@@ -378,6 +378,7 @@ impl ProjectsView {
             .font_weight(FontWeight::BOLD)
             .child(c.language.ui("common.repositories"));
         let actions = line()
+            .flex_wrap()
             .gap(px(if stacked { 7. } else { 10. }))
             .when(stacked, |d| d.w_full())
             .children(
@@ -398,7 +399,7 @@ impl ProjectsView {
                         s.control,
                     )
                     .when(narrow, |b| b.px(px(10.)).gap(px(6.)).text_size(px(13.)))
-                    .when(stacked && i == 2, |b| b.ml_auto())
+                    .when(stacked, |b| b.flex_grow(1.))
                     .when(!enabled, |b| b.opacity(0.48).unavailable(c.language))
                     .when(enabled, |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| {
@@ -418,7 +419,11 @@ impl ProjectsView {
         let head = if stacked {
             column().gap(px(13.))
         } else {
-            line().justify_between().h(px(s.control))
+            line()
+                .justify_between()
+                .gap(px(10.))
+                .flex_wrap()
+                .min_h(px(s.control))
         };
         head.flex_shrink_0()
             .mb(px(if narrow {
@@ -443,8 +448,10 @@ impl ProjectsView {
         let hint = rows.len() > 1 && rows[0].position.is_some();
         let loading = self.packages.as_ref().unwrap().catalog_loading();
         let header = line()
-            .gap(px(10.))
-            .h(px(if compact { 21. } else { 24. }))
+            .flex_wrap()
+            .gap_x(px(10.))
+            .gap_y(px(5.))
+            .min_h(px(if compact { 21. } else { 24. }))
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
@@ -613,7 +620,7 @@ impl ProjectsView {
             .control(
                 c.language.message(
                     "repositories.show_named",
-                    crate::i18n::Values::new().var("name", (row.name).to_string()),
+                    Values::new().var("name", row.name.to_string()),
                 ),
                 c,
             )
@@ -709,7 +716,7 @@ impl ProjectsView {
                 )
                 .aria_label(c.language.message(
                     "repositories.actions_for",
-                    crate::i18n::Values::new().var("name", (row.name).to_string()),
+                    Values::new().var("name", row.name.to_string()),
                 ))
                 .on_click(cx.listener(
                     move |this, event: &gpui::ClickEvent, window, cx| {

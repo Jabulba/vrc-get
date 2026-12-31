@@ -59,14 +59,17 @@ impl RepositoryFiles {
                 "repositories.opened_from",
                 crate::i18n::Values::new().var(
                     "name",
-                    (path.file_name().unwrap_or_default().to_string_lossy()).to_string(),
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
                 ),
             ),
             _ => lang.message(
                 "repositories.read_files",
                 crate::i18n::Values::new()
-                    .var("loaded", (loaded).to_string())
-                    .var("total", (paths.len()).to_string()),
+                    .var("loaded", loaded.to_string())
+                    .var("total", paths.len().to_string()),
             ),
         };
         let error = match failed {
@@ -541,7 +544,7 @@ pub(crate) fn masked_input(lang: crate::i18n::Language, text: &str) -> String {
                         } else {
                             lang.message(
                                 "repositories.hidden_headers",
-                                crate::i18n::Values::new().var("url", (d.url).to_string()),
+                                crate::i18n::Values::new().var("url", d.url.to_string()),
                             )
                         }
                     })
@@ -683,12 +686,13 @@ impl PackagesScreen {
         parsed.repositories.clear();
         self.sources.lines.clear();
         self.sources.invalid.clear();
+        let lang = self.env.language();
         for (idx, line) in self.sources.list.lines().enumerate() {
             let line = line.split('#').next().unwrap_or_default().trim();
             if line.is_empty() {
                 continue;
             }
-            match descriptor(self.env.language(), line, &[]) {
+            match descriptor(lang, line, &[]) {
                 Ok(repo) => {
                     parsed.repositories.push(repo);
                     self.sources.lines.push(idx + 1);
@@ -699,9 +703,7 @@ impl PackagesScreen {
         if parsed.repositories.is_empty() {
             if self.sources.invalid.is_empty() {
                 self.sources.error = Some(
-                    self.env
-                        .language()
-                        .ui("repositories.enter_at_least_one_repository_url")
+                    lang.ui("repositories.enter_at_least_one_repository_url")
                         .into(),
                 );
             } else {

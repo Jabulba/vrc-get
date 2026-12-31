@@ -3,6 +3,19 @@
 use super::*;
 use gpui::{Rgba, rgb, rgba};
 
+/// Measure a single-line control label in the window's font. GPUI caches
+/// shaped runs. Tables share the result across all visible rows.
+pub(super) fn label_width(window: &Window, label: impl Into<SharedString>, size: f32) -> f32 {
+    let label = label.into();
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::SEMIBOLD;
+    let run = style.to_run(label.len());
+    let line = window
+        .text_system()
+        .shape_line(label, px(size), &[run], None);
+    f32::from(line.width).ceil()
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::projects_view) struct Palette {
     pub language: Language,

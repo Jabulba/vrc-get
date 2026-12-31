@@ -9,7 +9,7 @@ mod progress;
 use super::*;
 use crate::setup::SetupNav;
 
-fn label(page: Option<SetupPage>, lang: crate::i18n::Language) -> &'static str {
+fn label(page: Option<SetupPage>, lang: Language) -> &'static str {
     match page {
         Some(SetupPage::Appearance) => lang.ui("common.appearance"),
         Some(SetupPage::UnityHub) => "Unity Hub",
@@ -21,7 +21,7 @@ fn label(page: Option<SetupPage>, lang: crate::i18n::Language) -> &'static str {
     }
 }
 
-fn heading(page: Option<SetupPage>, lang: crate::i18n::Language) -> (&'static str, String) {
+fn heading(page: Option<SetupPage>, lang: Language) -> (&'static str, String) {
     match page {
         Some(SetupPage::Appearance) => (
             lang.ui("setup.welcome_to_alcom"),
@@ -35,9 +35,9 @@ fn heading(page: Option<SetupPage>, lang: crate::i18n::Language) -> (&'static st
             lang.ui("setup.check_your_unity_editor"),
             lang.message(
                 "setup.editor_recommendation",
-                crate::i18n::Values::new().var(
+                Values::new().var(
                     "version",
-                    (vrc_get_vpm::VRCHAT_RECOMMENDED_6000_0_UNITY).to_string(),
+                    vrc_get_vpm::VRCHAT_RECOMMENDED_6000_0_UNITY.to_string(),
                 ),
             ),
         ),

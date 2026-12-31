@@ -38,7 +38,13 @@ fn filters_and_selection_use_identity_not_display_name() {
     view.search_query = "avatar".into();
     assert!(view.library_projects().is_empty());
     view.library.filter = Filter::Avatars;
-    for text in ["AVATAR", "2022.3.62", "/tester/projects/"] {
+    view.language = Language::Ja;
+    for text in [
+        "AVATAR",
+        "2022.3.62",
+        "/tester/projects/",
+        view.language.ui("common.avatar"),
+    ] {
         view.search_query = text.into();
         assert_eq!(current(&view).as_deref(), Some(selected));
     }
@@ -326,7 +332,11 @@ fn split_summary_reads_local_data_without_loading_repositories() {
     assert_eq!(result.installed, Some(0));
     assert_eq!(result.updates, None);
     assert!(env.packages.get().is_none());
-    assert_eq!(result.arguments.as_deref(), Some("Unity defaults"));
+    assert_eq!(result.arguments_label(Language::En), "Unity defaults");
+    assert_eq!(
+        result.arguments_label(Language::Ja),
+        Language::Ja.ui("common.unity_defaults")
+    );
 }
 
 #[cfg(target_os = "linux")]

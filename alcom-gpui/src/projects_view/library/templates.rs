@@ -34,7 +34,8 @@ pub(in crate::projects_view) struct Workspace {
     expanded: Option<String>,
     reveal: Option<gpui::ScrollAnchor>,
     catalog: Option<Arc<Catalog>>,
-    version: Option<u32>,
+    // The snapshot also contains translated source names and validation errors.
+    loaded: Option<(u32, Language)>,
     catalog_task: Option<gpui::Task<()>>,
     error: Option<String>,
     pub(in crate::projects_view) menu: Option<Menu>,
@@ -110,10 +111,10 @@ impl ProjectsView {
     }
     fn ensure_catalog(&mut self, store: Arc<TemplatesState>, version: u32, cx: &mut Context<Self>) {
         let ws = &mut self.library.templates;
-        if ws.version == Some(version) {
+        if ws.loaded == Some((version, self.language)) {
             return;
         }
-        ws.version = Some(version);
+        ws.loaded = Some((version, self.language));
         ws.catalog = None;
         ws.error = None;
         self.load_template_catalog(store, version, false, cx);
@@ -129,20 +130,21 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) {
         let env = self.env.clone();
+        let lang = self.language;
         let task = self.env.tokio.spawn(async move {
             if refresh {
                 env.packages
                     .load_fully(&env.settings, &env.io, &env.http, &env.config)
                     .await?;
             }
-            Catalog::load(env, store, version).await
+            Catalog::load(env, store, version, lang).await
         });
         let ws = &mut self.library.templates;
         ws.catalog_task = Some(cx.spawn(async move |view, cx| {
             let result = task.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = view.update(cx, |v, cx| {
                 let ws = &mut v.library.templates;
-                if ws.version != Some(version) {
+                if ws.loaded != Some((version, lang)) {
                     return;
                 }
                 ws.catalog_task = None;
@@ -194,6 +196,7 @@ impl ProjectsView {
                 .when(!ready, |b| b.opacity(0.55).unavailable(c.language))
         };
         let actions = line()
+            .flex_wrap()
             .gap(px(10.))
             .when(small, |d| d.w_full().justify_between())
             .child(
@@ -221,7 +224,7 @@ impl ProjectsView {
         let heading = if small {
             column().gap(px(12.))
         } else {
-            line().justify_between()
+            line().justify_between().gap(px(10.)).flex_wrap()
         };
         let heading = heading
             .flex_shrink_0()
@@ -289,7 +292,9 @@ impl ProjectsView {
         let rows = templates_ordered(info.templates(), favorites)
             .into_iter()
             .filter_map(|i| catalog.entries.get(&info.templates()[i].id))
-            .filter(|t| (!ws.favorites || favorites.contains(&t.info.id)) && t.matches(&needle))
+            .filter(|t| {
+                (!ws.favorites || favorites.contains(&t.info.id)) && t.matches(&needle, c.language)
+            })
             .collect::<Vec<_>>();
         let mut scroll = column()
             .id("template-library")
@@ -467,7 +472,7 @@ fn mono(text: String, c: Palette) -> Div {
         .text_color(c.sub)
         .child(text)
 }
-fn date(value: Option<&str>, lang: crate::i18n::Language) -> String {
+fn date(value: Option<&str>, lang: Language) -> String {
     value
         .and_then(|s| s.parse::<jiff::Timestamp>().ok())
         .map(|t| {

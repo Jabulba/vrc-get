@@ -20,12 +20,12 @@ impl Prompt {
         self.body()
             .child(self.c.language.message(
                 "unity.missing_version",
-                crate::i18n::Values::new().var("version", (version).to_string()),
+                Values::new().var("version", version.to_string()),
             ))
             .when(not_found, |d| {
                 d.child(self.warning(self.c.language.message(
                     "unity.still_missing",
-                    crate::i18n::Values::new().var("version", (version).to_string()),
+                    Values::new().var("version", version.to_string()),
                 )))
             })
     }
@@ -122,9 +122,9 @@ impl ProjectsView {
                         .control(
                             self.language.message(
                                 "migration.editor_path",
-                                crate::i18n::Values::new()
-                                    .var("version", (installation.version).to_string())
-                                    .var("path", (path).to_string()),
+                                Values::new()
+                                    .var("version", installation.version.to_string())
+                                    .var("path", path.to_string()),
                             ),
                             c,
                         )

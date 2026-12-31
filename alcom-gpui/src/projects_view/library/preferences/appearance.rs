@@ -308,7 +308,7 @@ impl Page {
                         .text_size(px(13.))
                         .text_color(c.sub)
                         .mr(px(6.))
-                        .child(format!("{:?}", prefs.accent)),
+                        .child(prefs.accent.label(c.language)),
                 )
             })
             .children(
@@ -325,8 +325,7 @@ impl Page {
                         .control(
                             self.c.language.message(
                                 "library.accent_label",
-                                crate::i18n::Values::new()
-                                    .var("color", (color.label(self.c.language)).to_string()),
+                                Values::new().var("color", color.label(self.c.language)),
                             ),
                             c,
                         )
@@ -369,7 +368,7 @@ impl Page {
             }),
         );
         let language = self.select(
-            self.c.language.ui("common.language"),
+            "common.language",
             Choice::Language(v.language),
             Language::ALL.map(Choice::Language),
             cx,

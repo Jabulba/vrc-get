@@ -41,7 +41,7 @@ pub(crate) fn test_env() -> (AppEnv, tempfile::TempDir, TestRuntime) {
     let packages = Arc::new(PackagesState::new());
     let http = alcom_core::state::new_http_client("alcom-gpui-test".to_string());
     let config = Arc::new(runtime.block_on(GuiConfigState::new_load(&io)).unwrap());
-    let locales = Arc::new(LocaleSet::embedded().unwrap());
+    let locales = Arc::new(LocaleSet::for_workspace().unwrap());
     let env = AppEnv {
         io,
         settings,

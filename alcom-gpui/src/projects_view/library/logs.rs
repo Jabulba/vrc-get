@@ -81,15 +81,18 @@ impl ProjectsView {
             .bg(c.card)
             .border_1()
             .border_color(c.border);
+        let columns = row::columns(s, c.language, window);
         if s.inner > 660. {
-            panel = panel.child(row::header(c, s));
+            panel = panel.child(row::header(c, s, columns));
         }
         if empty {
             panel = panel.child(self.empty_logs(c, s, cx));
         } else {
             let rows = gpui::list(
                 list,
-                cx.processor(move |v, index, _, cx| v.log_row(index, c, s, cx).into_any_element()),
+                cx.processor(move |v, index, _, cx| {
+                    v.log_row(index, c, s, columns, cx).into_any_element()
+                }),
             )
             .flex_1()
             .min_h_0()
@@ -138,7 +141,7 @@ impl ProjectsView {
             .flex_1()
             .min_h_0()
             .text_color(c.text)
-            .child(self.logs_heading(c, s, empty, cx))
+            .child(self.logs_heading(c, s, empty, window, cx))
             .child(self.logs_toolbar(search, c, s, window, cx))
             .child(panel.child(self.logs_footer(c, s, cx)))
     }
@@ -193,10 +196,36 @@ impl ProjectsView {
         self.push_toast(ToastKind::Success, status, cx);
     }
 
-    fn logs_heading(&self, c: Palette, s: Size, empty: bool, cx: &mut Context<Self>) -> Div {
+    fn logs_heading(
+        &self,
+        c: Palette,
+        s: Size,
+        empty: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let title_size = if s.pad <= 15. {
+            25.
+        } else if s.compact {
+            26.
+        } else {
+            30.
+        };
+        let width = |key, size| style::label_width(window, c.language.ui(key), size);
+        let actions_width = s.inner - width("common.logs", title_size) - 24.;
+        let copy_width = width("logs.copy_visible", 13.5) + 28.;
+        let with_labels = actions_width >= copy_width + width("logs.log_folder", 13.5) + 28.;
+        let with_icons = actions_width >= copy_width + width("logs.log_folder", 13.5) + 76.;
         let action = |id: &'static str, label: &'static str, icon, tone| {
-            c.button(id, label, (s.inner > 355.).then_some(icon), tone, s.control)
-                .when(s.inner <= 395., |d| d.px(px(9.)).text_size(px(12.5)))
+            let show_label =
+                with_labels || id == "copy-logs" && actions_width >= copy_width + s.control;
+            if show_label {
+                c.button(id, label, with_icons.then_some(icon), tone, s.control)
+            } else {
+                c.button(id, "", Some(icon), tone, s.control)
+                    .aria_label(label)
+                    .tooltip(move |_, cx| cx.new(|_| Hint(label.into(), c)).into())
+            }
         };
         line()
             .justify_between()
@@ -212,13 +241,7 @@ impl ProjectsView {
                 div()
                     .font_weight(FontWeight::BOLD)
                     .line_height(px(if s.compact || s.pad <= 15. { 31. } else { 36. }))
-                    .text_size(px(if s.pad <= 15. {
-                        25.
-                    } else if s.compact {
-                        26.
-                    } else {
-                        30.
-                    }))
+                    .text_size(px(title_size))
                     .child(c.language.ui("common.logs")),
             )
             .child(
@@ -260,17 +283,44 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let logs = self.logs.as_ref().unwrap();
-        let stacked = s.inner <= 660.;
         let small = s.inner <= 515.;
         let max_count = LEVELS
             .iter()
             .map(|&level| logs.session.count(level))
             .max()
             .unwrap_or_default();
-        let stacked_counts = s.inner <= 355. && max_count >= 100;
-        let icons = s.inner > 395. && !(s.inner <= 515. && max_count >= 1000);
+        let gap = if s.inner <= 395. { 5. } else { 7. };
+        let font_size = if small { 12.5 } else { 13. };
+        let pad = if small {
+            6.
+        } else if s.inner <= 890. {
+            9.
+        } else {
+            11.
+        };
+        let label_width = |level| {
+            style::label_width(
+                window,
+                crate::logs::localized_level(level, c.language),
+                font_size,
+            )
+        };
+        let labels = LEVELS.map(label_width);
+        let max_label = labels.into_iter().fold(0f32, f32::max);
+        let count_width = max_count.to_string().len() as f32 * 8.;
+        let chip = 2. * pad + count_width + 8.;
+        let total = labels.iter().sum::<f32>() + LEVELS.len() as f32 * (chip + gap + 21.);
+        // Leave room for the search field and display button. Long level
+        // names can share two rows without covering the adjacent controls.
+        let stacked = s.inner <= 660. || total + 220. > s.inner;
+        let cell = (s.inner + gap) / LEVELS.len() as f32 - gap;
+        let pairs = stacked && max_label + chip > cell;
+        let width = if pairs { (s.inner - gap) / 2. } else { cell };
+        let icons = !stacked || s.inner > 395. && max_label + chip + 21. <= width;
+        let stacked_counts = stacked && max_label + chip > width;
         let levels = line()
-            .gap(px(if s.inner <= 395. { 5. } else { 7. }))
+            .gap(px(gap))
+            .when(pairs, |d| d.flex_wrap())
             .when(!stacked, |d| d.ml_auto().flex_shrink_0())
             .children(LEVELS.into_iter().map(|level| {
                 let (icon, color) = level_style(c, level);
@@ -298,16 +348,10 @@ impl ProjectsView {
                     .bg(if enabled { tint(0.09) } else { c.field })
                     .text_color(ink)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(if small { 12.5 } else { 13. }))
-                    .px(px(if small {
-                        6.
-                    } else if s.inner <= 890. {
-                        9.
-                    } else {
-                        11.
-                    }))
+                    .text_size(px(font_size))
+                    .px(px(pad))
                     .gap(px(if small { 4. } else { 6. }))
-                    .when(stacked, |d| d.flex_1())
+                    .when(stacked, |d| d.w(px(width)).flex_shrink_0())
                     .cursor_pointer()
                     .hover(move |d| d.bg(hover))
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -450,7 +494,7 @@ impl ProjectsView {
                         } else {
                             c.language.message(
                                 "logs.new_entries",
-                                crate::i18n::Values::new().var("pending", (pending).to_string()),
+                                Values::new().var("pending", pending.to_string()),
                             )
                         },
                         Some(Icon::ArrowDownToLine),

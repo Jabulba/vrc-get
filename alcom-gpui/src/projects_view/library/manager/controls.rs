@@ -17,6 +17,7 @@ impl ProjectsView {
         let summary = scope.summary();
         let beta = summary.beta;
         let tight = s.inner < 540.;
+        let narrow = s.inner < 350.;
         let mut heading = line()
             .w_full()
             .flex_shrink_0()
@@ -53,12 +54,12 @@ impl ProjectsView {
             let hidden = results.selected - results.marked;
             let mut label = c.language.message(
                 "packages.selected",
-                crate::i18n::Values::new().var("count", (results.selected).to_string()),
+                Values::new().var("count", results.selected.to_string()),
             );
             if hidden > 0 {
                 label.push_str(&c.language.message(
                     "packages.hidden",
-                    crate::i18n::Values::new().var("hidden", (hidden).to_string()),
+                    Values::new().var("hidden", hidden.to_string()),
                 ));
             }
             heading = heading.child(
@@ -109,7 +110,7 @@ impl ProjectsView {
                 c.button(
                     "review-packages-scope",
                     label,
-                    Some(if summary.installs {
+                    (!narrow).then_some(if summary.installs {
                         Icon::Plus
                     } else {
                         Icon::ArrowUp
@@ -118,6 +119,9 @@ impl ProjectsView {
                     s.control,
                 )
                 .pr(px(9.))
+                .when(narrow, |d| {
+                    d.flex_col().flex_1().h(px(49.)).gap(px(2.)).px(px(5.))
+                })
                 .child(
                     badge(
                         c.accent,
@@ -169,6 +173,7 @@ impl ProjectsView {
         let m = self.manage.as_ref().unwrap();
         let tight = s.inner <= 800.;
         let stack = s.inner < 625.;
+        let narrow = s.inner < 355.;
         let field = self.workspace_search(search, c, s, window, cx);
         let mut tabs = line()
             .h(px(s.control))
@@ -196,11 +201,17 @@ impl ProjectsView {
                     .control(format!("{label} ({count})"), c)
                     .role(gpui::Role::Tab)
                     .aria_selected(active)
-                    .gap(px(6.))
+                    .gap(px(if narrow { 3. } else { 6. }))
                     .h_full()
                     .rounded(px(6.))
-                    .px(px(if tight { 7. } else { 13. }))
-                    .text_size(px(13.))
+                    .px(px(if narrow {
+                        4.
+                    } else if tight {
+                        7.
+                    } else {
+                        13.
+                    }))
+                    .text_size(px(if narrow { 12. } else { 13. }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .text_color(if !active {
@@ -303,7 +314,7 @@ impl ProjectsView {
         let title = if scope.selected {
             c.language.message(
                 "packages.selected",
-                crate::i18n::Values::new().var("count", (selected).to_string()),
+                Values::new().var("count", selected.to_string()),
             )
         } else if scope.searched {
             c.language.ui("packages.matching_packages").into()
@@ -465,7 +476,7 @@ impl ProjectsView {
         } else {
             c.language.message(
                 "packages.filter_count",
-                crate::i18n::Values::new().var("count", (count).to_string()),
+                Values::new().var("count", count.to_string()),
             )
         };
         let button = c

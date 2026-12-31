@@ -88,7 +88,8 @@ impl ProjectsView {
         let mobile = s.inner < 550.;
         let mut body = column().flex_1().min_h_0().text_color(c.text).child(
             line()
-                .h(px(s.control))
+                .min_h(px(s.control))
+                .flex_wrap()
                 .flex_shrink_0()
                 .justify_between()
                 .gap(px(6.))
@@ -680,8 +681,7 @@ impl ProjectsView {
                         .control(
                             c.language.message(
                                 "local.manage_named",
-                                crate::i18n::Values::new()
-                                    .var("name", (collection::title(p)).to_string()),
+                                Values::new().var("name", collection::title(p)),
                             ),
                             c,
                         )

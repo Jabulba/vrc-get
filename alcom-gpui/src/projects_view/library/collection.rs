@@ -84,7 +84,7 @@ fn metadata(icon: Icon, ink: Rgba, label: impl Into<SharedString>) -> Div {
         .child(div().truncate().child(label.into()))
 }
 
-fn unavailable(p: &TauriProject, lang: crate::i18n::Language) -> Option<&'static str> {
+fn unavailable(p: &TauriProject, lang: Language) -> Option<&'static str> {
     if !p.is_exists() {
         Some(lang.ui("library.missing_folder"))
     } else if !p.is_valid() {
@@ -240,9 +240,9 @@ impl ProjectsView {
             ProjectTypeKind::Worlds => Icon::Globe,
             _ => Icon::Box,
         };
-        let label = match (self.language, kind) {
-            (Language::En, ProjectTypeKind::Avatars) => "Avatar".into(),
-            (Language::En, ProjectTypeKind::Worlds) => "World".into(),
+        let label = match kind {
+            ProjectTypeKind::Avatars => self.language.ui("common.avatar").into(),
+            ProjectTypeKind::Worlds => self.language.ui("common.world").into(),
             _ => self.tr(listing::display_type_key(kind)),
         };
         (icon, label)
@@ -374,10 +374,8 @@ impl ProjectsView {
         div()
             .id(id)
             .control(
-                c.language.message(
-                    "library.inspect",
-                    crate::i18n::Values::new().var("name", (title(p)).to_string()),
-                ),
+                c.language
+                    .message("library.inspect", Values::new().var("name", title(p))),
                 c,
             )
             .when(id == "cover", |d| d.tab_stop(false))
@@ -399,10 +397,10 @@ impl ProjectsView {
     fn more(&self, p: &TauriProject, c: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = p.path().to_owned();
         c.button("more", "", None, Tone::Bare, 28.)
-            .aria_label(c.language.message(
-                "library.more_actions",
-                crate::i18n::Values::new().var("name", (title(p)).to_string()),
-            ))
+            .aria_label(
+                c.language
+                    .message("library.more_actions", Values::new().var("name", title(p))),
+            )
             .child(mark(Icon::Ellipsis, 20., c.sub))
             .on_click(cx.listener(move |this, event, _, cx| {
                 this.open_project_menu(path.clone(), ContextMenu::position_from_event(event), cx)
@@ -420,10 +418,10 @@ impl ProjectsView {
         let path = p.path().to_owned();
         let ink = if overlay { rgb(0xffffff) } else { c.sub };
         c.button("favorite", "", None, Tone::Bare, size)
-            .aria_label(c.language.message(
-                "library.favorite",
-                crate::i18n::Values::new().var("name", (title(p)).to_string()),
-            ))
+            .aria_label(
+                c.language
+                    .message("library.favorite", Values::new().var("name", title(p))),
+            )
             .aria_toggled(p.favorite().into())
             .when(self.loading(), |d| d.unavailable(c.language))
             .when(overlay, |d| d.bg(rgba(0x12151dcc)))
@@ -502,10 +500,10 @@ impl ProjectsView {
         let disabled = unavailable(p, c.language).is_some() || self.loading() || !action.enabled();
         let label = if migration {
             self.tr("projects:button:migrate")
-        } else if full && self.language == Language::En {
+        } else if full {
             c.language.ui("library.manage_packages").into()
         } else {
-            self.tr("projects:button:manage")
+            c.language.ui("common.manage").into()
         };
         c.button(
             "manage",

@@ -175,17 +175,11 @@ impl ProjectsView {
         }
         modal.title = self.language.ui("common.copy_project");
         let (color, hint) = match dialogs::copy_name_hint(&d.check) {
-            Some((dialogs::CopyHintColor::Success, _)) if self.language == Language::En => {
+            Some((dialogs::CopyHintColor::Success, _)) => {
                 (c.accent, self.language.ui("projects.ready_to_copy").into())
             }
-            Some((kind, key)) => (
-                match kind {
-                    dialogs::CopyHintColor::Destructive => c.danger,
-                    dialogs::CopyHintColor::Warning => c.warning,
-                    dialogs::CopyHintColor::Success => c.accent,
-                },
-                self.tr(key),
-            ),
+            Some((dialogs::CopyHintColor::Destructive, key)) => (c.danger, self.tr(key)),
+            Some((dialogs::CopyHintColor::Warning, key)) => (c.warning, self.tr(key)),
             None => (
                 c.sub,
                 self.language

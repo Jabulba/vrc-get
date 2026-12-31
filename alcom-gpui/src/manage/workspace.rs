@@ -585,8 +585,8 @@ pub(super) fn missing_after_removal(
                     lang.message(
                         "packages.dependency_remains",
                         crate::i18n::Values::new()
-                            .var("name", (name).to_string())
-                            .var("dep", (dep).to_string()),
+                            .var("name", name.to_string())
+                            .var("dep", dep.to_string()),
                     ),
                 );
             }

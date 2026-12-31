@@ -402,6 +402,8 @@ fn transfers_report_real_bytes_without_inventing_a_percentage() {
         )
     );
     let known = initial.apply_progress(29_000_000, Some(100_000_000));
+    assert!(content::transfer(known, Language::De).0.contains("29,0"));
+    assert!(content::transfer(unknown, Language::Fr).0.contains(','));
     assert_eq!(
         content::transfer(known, Language::En),
         ("29.0 of 100.0 MB · 29%".into(), Some(0.29))

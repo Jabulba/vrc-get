@@ -265,7 +265,7 @@ impl ProjectsView {
                     if d.picking {
                         ws.focus_input(Field::Search);
                         if ws.catalog_task.is_none()
-                            && let Some(version) = ws.version
+                            && let Some((version, _)) = ws.loaded
                         {
                             let store = v.packages.as_ref().unwrap().templates_state().clone();
                             v.load_template_catalog(store, version, true, cx);
@@ -321,8 +321,7 @@ impl ProjectsView {
                                 .control(
                                     c.language.message(
                                         "templates.add_named",
-                                        crate::i18n::Values::new()
-                                            .var("name", (pkg.name).to_string()),
+                                        Values::new().var("name", pkg.name.to_string()),
                                     ),
                                     c,
                                 )
@@ -386,7 +385,7 @@ impl ProjectsView {
                         c.button(("drop-requirement", i), "", Some(Icon::X), Tone::Bare, 30.)
                             .aria_label(c.language.message(
                                 "templates.remove_requirement",
-                                crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                                Values::new().var("number", (i + 1).to_string()),
                             ))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 let ws = &mut v.library.templates;
@@ -466,7 +465,7 @@ impl ProjectsView {
                         c.button(("remove-unity-file", i), "", Some(Icon::X), Tone::Bare, 30.)
                             .aria_label(c.language.message(
                                 "templates.remove_unity_package",
-                                crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                                Values::new().var("number", (i + 1).to_string()),
                             ))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(d) = v.library.templates.draft_mut() {
@@ -595,9 +594,9 @@ impl ProjectsView {
                 el.child(summary(
                     c.language.message(
                         "templates.inherited_contents",
-                        crate::i18n::Values::new()
-                            .var("items", (b.contents.count(c.language)).to_string())
-                            .var("name", (b.info.display_name).to_string()),
+                        Values::new()
+                            .var("items", b.contents.count(c.language))
+                            .var("name", b.info.display_name.to_string()),
                     ),
                     d.inherited,
                     &b.contents,

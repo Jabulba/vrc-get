@@ -200,3 +200,58 @@ async fn reopening_logs_keeps_pending_filters(cx: &mut TestAppContext) {
         env.config.get().logs_level == latest
     });
 }
+
+#[gpui::test]
+async fn translated_log_filters_fit_at_small_widths_and_still_filter_by_level(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.open_logs(cx);
+        v.logs.as_mut().unwrap().seed_for_capture(
+            vec![
+                entry(LogLevel::Warn, "Warning text"),
+                entry(LogLevel::Info, "Info text"),
+            ],
+            LEVELS.to_vec(),
+        );
+        v
+    });
+    for lang in Language::ALL {
+        view.update(cx, |v, cx| {
+            v.language = lang;
+            cx.notify();
+        });
+        for width in [320., 460., 860.] {
+            cx.simulate_resize(size(px(width), px(720.)));
+            cx.run_until_parked();
+            for (level, id) in
+                LEVELS
+                    .into_iter()
+                    .zip(["log-Info", "log-Warn", "log-Error", "log-Debug"])
+            {
+                let bounds = cx.debug_bounds(id).unwrap();
+                assert!(
+                    bounds.left() >= px(0.) && bounds.right() <= px(width),
+                    "{lang:?} {id} {bounds:?}"
+                );
+                let text = crate::logs::localized_level(level, lang);
+                let measured = cx.update(|w, _| style::label_width(w, text, 12.));
+                assert!(
+                    bounds.size.width >= px(measured),
+                    "{lang:?} {text} {bounds:?}"
+                );
+            }
+        }
+    }
+    click(cx, "log-Warn");
+    view.read_with(cx, |v, _| {
+        let logs = v.logs.as_ref().unwrap();
+        assert!(!logs.levels().contains(&LogLevel::Warn));
+        assert!(logs.levels().contains(&LogLevel::Info));
+    });
+}

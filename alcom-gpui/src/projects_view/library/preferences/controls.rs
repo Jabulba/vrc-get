@@ -55,7 +55,7 @@ impl Choice {
             .unwrap_or("default");
         Self::Backup(current)
     }
-    pub(super) fn label(self, lang: crate::i18n::Language) -> &'static str {
+    pub(super) fn label(self, lang: Language) -> &'static str {
         match self {
             Self::Language(l) => match l {
                 Language::En => "English",
@@ -85,7 +85,7 @@ impl Choice {
             Self::Xml(Libxml2MissingAction::Ignore) => lang.ui("common.continue_anyway"),
         }
     }
-    pub fn hint(self, lang: crate::i18n::Language) -> &'static str {
+    pub fn hint(self, lang: Language) -> &'static str {
         match self {
             Self::Language(_) => lang.ui("settings.language_hint"),
             Self::Hub(UnityHubAccessMethod::ReadConfig) => lang.ui("settings.read_hub_hint"),
@@ -231,12 +231,13 @@ impl Page {
 
     pub(super) fn select(
         self,
-        label: &'static str,
+        key: &'static str,
         current: Choice,
         choices: impl IntoIterator<Item = Choice>,
         cx: &mut Context<ProjectsView>,
     ) -> Row {
         let Self { c, s } = self;
+        let label = c.language.ui(key);
         let choices = choices.into_iter().collect::<Vec<_>>();
         let width = match current {
             Choice::Language(_) => 113.,
@@ -246,15 +247,17 @@ impl Page {
             Choice::Xml(_) => 179.,
         };
         let control = line()
-            .id(label)
+            .id(key)
             .control(label, c)
             .aria_value(current.label(c.language))
-            .debug_selector(move || label.into())
+            .debug_selector(move || Language::En.ui(key).into())
             .flex_shrink_0()
-            .h(px(s.control))
+            .min_h(px(s.control))
             .px(px(12.))
             .gap(px(8.))
-            .when(s.inner > 530., |d| d.w(px(width)))
+            .when(s.inner > 530., |d| {
+                d.min_w(px(width)).max_w(px(s.inner * 0.5))
+            })
             .justify_between()
             .border_1()
             .border_color(c.border)
@@ -264,7 +267,13 @@ impl Page {
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(move |d| d.border_color(c.dim))
-            .child(div().truncate().child(current.label(c.language)))
+            .child(
+                div()
+                    .min_w_0()
+                    .line_height(px(16.))
+                    .line_clamp(2)
+                    .child(current.label(c.language)),
+            )
             .child(mark(Icon::ChevronDown, 14., c.sub))
             .on_click(cx.listener(move |v, e: &gpui::ClickEvent, w, cx| {
                 let focus = cx.focus_handle();
@@ -303,7 +312,12 @@ impl ProjectsView {
     ) -> Option<Stateful<Div>> {
         let m = self.library.preferences.menu.as_ref()?;
         let viewport = w.viewport_size();
-        let width = px(258.).min(viewport.width - px(14.));
+        let max_label = m
+            .choices
+            .iter()
+            .map(|choice| style::label_width(w, choice.label(c.language), 13.))
+            .fold(0f32, f32::max);
+        let width = px((max_label + 55.).max(258.)).min(viewport.width - px(14.));
         let height = px(m.choices.len() as f32 * 34. + 14.).min(viewport.height - px(14.));
         let x =
             (m.at.x - width + px(94.)).clamp(px(7.), (viewport.width - width - px(7.)).max(px(7.)));

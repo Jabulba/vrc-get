@@ -588,7 +588,7 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
     wait_for_setup(&view, cx, Some(ProjectPath));
     let folder = dir.path().join("Example Projects");
     std::fs::create_dir(&folder).unwrap();
-    click(cx, "Project folder");
+    click(cx, "pick-project-folder");
     cx.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple);
         Some(vec![folder.clone()])
@@ -790,4 +790,72 @@ async fn tab_keeps_settings_visible_on_a_short_scaled_display(cx: &mut TestAppCo
         "Focused switch is offscreen: {bounds:?}"
     );
     assert_eq!(focused(cx)["role"], "Switch");
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn language_picker_updates_controls_search_and_accessibility_without_reopening(
+    cx: &mut TestAppContext,
+) {
+    use crate::projects_view::library::tests::navigation::tree;
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = open(cx, &env);
+    cx.simulate_accessibility_activation();
+    for language in Language::ALL
+        .into_iter()
+        .cycle()
+        .skip(1)
+        .take(Language::ALL.len())
+    {
+        click(cx, "Language");
+        let name = Choice::Language(language).label(language);
+        click(cx, name);
+        drive_until(cx, "change language", |cx| {
+            view.read_with(cx, |v, _| v.language == language)
+                && env.config.get().language == language.code()
+        });
+        cx.run_until_parked();
+        let snapshot = tree(cx);
+        let has = |key| {
+            snapshot["nodes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|node| node["aria"]["label"] == language.ui(key))
+        };
+        assert!(has("common.language"), "{language:?} picker");
+        assert!(has("library.search_settings"), "{language:?} search");
+        view.update(cx, |v, cx| {
+            v.set_settings_search(language.ui("common.language"), cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("Language").is_some(), "{language:?}");
+        view.update(cx, |v, cx| v.set_settings_search("", cx));
+        cx.run_until_parked();
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn translated_template_link_keeps_the_vcc_directory_name(cx: &mut TestAppContext) {
+    use crate::projects_view::library::tests::navigation::tree;
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = open(cx, &env);
+    cx.simulate_accessibility_activation();
+    let lang = Language::ZhHant;
+    let title = lang.ui("settings.vcc_templates");
+    view.update(cx, |v, cx| {
+        v.language = lang;
+        v.set_settings_search(title, cx);
+    });
+    cx.run_until_parked();
+    let snapshot = tree(cx);
+    let action = snapshot["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .find(|node| node["aria"]["label"] == title)
+        .expect("VCC templates action");
+    let path = action["aria"]["description"].as_str().expect("folder path");
+    assert!(std::path::Path::new(path).ends_with("Templates"), "{path}");
 }

@@ -123,11 +123,11 @@ impl ProjectsView {
                             .aria_toggled(selected.into())
                             .h_full()
                             .justify_center()
-                            .gap(px(8.))
-                            .px(px(if local && s.inner <= 365. { 4. } else { 13. }))
+                            .gap(px(if s.inner <= 365. { 4. } else { 8. }))
+                            .px(px(if s.inner <= 365. { 4. } else { 13. }))
                             .rounded(px(6.))
                             .cursor_pointer()
-                            .when(stacked, |d| d.flex_1())
+                            .when(stacked, |d| d.flex_grow(1.).min_w_0())
                             .when(selected, |d| {
                                 if c.base.r < 0.5 {
                                     d.bg(c.hover)
@@ -143,7 +143,14 @@ impl ProjectsView {
                             } else {
                                 c.sub
                             })
-                            .child(title)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_center()
+                                    .line_height(px(13.))
+                                    .line_clamp(2)
+                                    .child(title),
+                            )
                             .when(!templates, |d| {
                                 d.child(
                                     div()

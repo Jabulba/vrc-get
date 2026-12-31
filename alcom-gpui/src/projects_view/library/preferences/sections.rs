@@ -120,12 +120,12 @@ impl Page {
             .debug_selector(move || id.into())
             .text_size(px(13.))
     }
-    fn link(self, label: &'static str, icon: Icon) -> Stateful<Div> {
+    fn link(self, key: &'static str, icon: Icon) -> Stateful<Div> {
         self.c
-            .button(label, label, Some(icon), Tone::Bare, 31.)
+            .button(key, self.c.language.ui(key), Some(icon), Tone::Bare, 31.)
             .px(px(6.))
             .text_size(px(13.))
-            .debug_selector(move || label.into())
+            .debug_selector(move || Language::En.ui(key).into())
     }
 
     pub(super) fn sections(
@@ -159,11 +159,10 @@ impl Page {
                 cx,
             );
             let reset = div().child(
-                self.link(
-                    self.c.language.ui("common.reset_appearance"),
-                    Icon::RotateCcw,
-                )
-                .on_click(cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Reset, w, cx))),
+                self.link("common.reset_appearance", Icon::RotateCcw)
+                    .on_click(
+                        cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Reset, w, cx)),
+                    ),
             );
             let rows = self.interface(v, d, cx);
             groups.group(
@@ -201,6 +200,11 @@ impl Page {
         cx: &mut Context<ProjectsView>,
     ) -> Row {
         let c = self.c;
+        let id = match kind {
+            Some(PickKind::ProjectDefaultPath) => "pick-project-folder",
+            Some(PickKind::ProjectBackupPath) => "pick-backup-folder",
+            _ => title,
+        };
         let binary = matches!(kind, Some(PickKind::UnityHub) | None);
         let location = if binary {
             Path::new(path)
@@ -217,7 +221,7 @@ impl Page {
             .when(!location.is_empty(), |d| {
                 d.child(
                     c.button(
-                        SharedString::from(format!("open-{title}")),
+                        SharedString::from(format!("open-{id}")),
                         "",
                         Some(Icon::FolderOpen),
                         Tone::Bare,
@@ -225,7 +229,7 @@ impl Page {
                     )
                     .aria_label(self.c.language.message(
                         "settings.open_path",
-                        crate::i18n::Values::new().var("title", (title).to_string()),
+                        Values::new().var("title", title.to_string()),
                     ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_form_mut()
@@ -236,10 +240,10 @@ impl Page {
                 )
             })
             .child(
-                self.button(title, self.c.language.ui("common.change"), None)
+                self.button(id, self.c.language.ui("common.change"), None)
                     .aria_label(self.c.language.message(
                         "settings.change_path",
-                        crate::i18n::Values::new().var("title", (title).to_string()),
+                        Values::new().var("title", title.to_string()),
                     ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(kind) = kind {
@@ -288,13 +292,14 @@ impl Page {
                 .child(icon)
                 .child(self.c.language.ui("settings.reloading"))
         } else {
-            self.link(self.c.language.ui("settings.reload_hub"), Icon::RefreshCw)
+            self.link("settings.reload_hub", Icon::RefreshCw)
                 .on_click(cx.listener(|v, _, _, cx| {
                     v.settings_form_mut().unwrap().reload_unity_from_hub();
                     cx.notify();
                 }))
         };
         let actions = line()
+            .flex_wrap()
             .gap(px(if s.inner <= 530. { 2. } else { 9. }))
             .child(reload)
             .child(
@@ -344,7 +349,7 @@ impl Page {
                     )
                     .aria_label(self.c.language.message(
                         "settings.remove_unity",
-                        crate::i18n::Values::new().var("version", (version).to_string()),
+                        Values::new().var("version", version.to_string()),
                     ))
                     .debug_selector(move || format!("remove-editor-{index}"))
                     .when(busy, |d| d.unavailable(self.c.language))
@@ -398,7 +403,7 @@ impl Page {
         let mut hub = vec![
             location,
             self.select(
-                self.c.language.ui("settings.find_unity_editors"),
+                "settings.find_unity_editors",
                 Choice::Hub(d.unity_hub_access_method),
                 crate::settings::HUB_ACCESS_METHODS.map(Choice::Hub),
                 cx,
@@ -533,7 +538,7 @@ impl Page {
         if screen.is_linux() {
             launch.push(
                 self.select(
-                    self.c.language.ui("settings.if_libxml2_is_missing"),
+                    "settings.if_libxml2_is_missing",
                     Choice::Xml(d.libxml2_missing_action),
                     crate::settings::libxml2_action_options(
                         d.libxml2_missing_action,
@@ -576,7 +581,7 @@ impl Page {
             project_path_warning_keys(&d.default_project_path, windows, &global.app_data),
         );
         let sync = self.select(
-            self.c.language.ui("settings.vcc_project_list_sync"),
+            "settings.vcc_project_list_sync",
             Choice::Sync(d.project_list_sync_mode),
             [
                 SyncMode::AskForUser,
@@ -622,7 +627,7 @@ impl Page {
     ) -> [Row; 2] {
         let formats = crate::settings_surface::BACKUP_FORMATS;
         let format = self.select(
-            self.c.language.ui("settings.archive_format"),
+            "settings.archive_format",
             Choice::backup(d),
             formats.map(Choice::Backup),
             cx,
@@ -682,12 +687,10 @@ impl Page {
             Content::Panel(vec![prerelease, cache]),
             cx,
         );
-        let action = div().child(
-            self.link(self.c.language.ui("common.repositories"), Icon::ArrowRight)
-                .on_click(
-                    cx.listener(|v, _, _, cx| v.open_resource(PackagesTab::Repositories, cx)),
-                ),
-        );
+        let action =
+            div().child(self.link("common.repositories", Icon::ArrowRight).on_click(
+                cx.listener(|v, _, _, cx| v.open_resource(PackagesTab::Repositories, cx)),
+            ));
         let notice = self.c.language.ui("settings.built_in_hint");
         let hint = Row::new(
             "",
@@ -757,7 +760,7 @@ impl Page {
                 .ui("settings.open_repository_links_with_alcom"),
             self.c.language.message(
                 "settings.register_schemes",
-                crate::i18n::Values::new().var("schemes", (schemes).to_string()),
+                Values::new().var("schemes", schemes.to_string()),
             ),
             self.toggle(
                 "register-links",
@@ -819,7 +822,7 @@ impl Page {
             ),
             (
                 self.c.language.ui("settings.vcc_templates"),
-                self.c.language.ui("common.templates"),
+                "Templates",
                 Icon::FolderOpen,
                 true,
             ),
@@ -834,8 +837,9 @@ impl Page {
                 name,
                 path.clone(),
                 self.c
-                    .button(name, "", Some(Icon::ExternalLink), Tone::Bare, 34.)
+                    .button(sub, "", Some(Icon::ExternalLink), Tone::Bare, 34.)
                     .aria_label(name)
+                    .aria_description(path.clone())
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_form_mut()
                             .unwrap()
@@ -886,7 +890,7 @@ impl Page {
                 "ALCOM",
                 self.c.language.message(
                     "settings.version",
-                    crate::i18n::Values::new().var("version", (global.version).to_string()),
+                    Values::new().var("version", global.version.to_string()),
                 ),
                 action,
             )
@@ -940,12 +944,11 @@ impl Page {
             .map(|(key, value)| format!("{key}  {value}"))
             .join("\n");
         let report = details.clone();
-        let copy = div().child(
-            self.link(self.c.language.ui("settings.copy_details"), Icon::Copy)
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    v.copy_system_info(details.clone(), cx);
-                })),
-        );
+        let copy = div().child(self.link("settings.copy_details", Icon::Copy).on_click(
+            cx.listener(move |v, _, _, cx| {
+                v.copy_system_info(details.clone(), cx);
+            }),
+        ));
         let rows = info
             .into_iter()
             .map(|(key, value)| {
@@ -1114,7 +1117,7 @@ impl Page {
             .gap(px(16.))
             .child(
                 line().child(
-                    self.link(self.c.language.ui("common.settings"), Icon::ArrowLeft)
+                    self.link("common.settings", Icon::ArrowLeft)
                         .on_click(cx.listener(|v, _, _, cx| v.settings_tab(Tab::About, cx))),
                 ),
             )

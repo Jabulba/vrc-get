@@ -350,10 +350,7 @@ impl ProjectsView {
                 c.language.ui("packages.already_added"),
                 div().child(c.language.message(
                     "repositories.duplicate",
-                    crate::i18n::Values::new().var(
-                        "name",
-                        (duplicate_name(duplicated_name, c.language)).to_string(),
-                    ),
+                    Values::new().var("name", duplicate_name(duplicated_name, c.language)),
                 )),
             )
             .action(
@@ -524,7 +521,7 @@ impl ProjectsView {
                 c.button(("remove-header", i), "", Some(Icon::X), Tone::Bare, 31.)
                     .aria_label(c.language.message(
                         "repositories.remove_header",
-                        crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                        Values::new().var("number", (i + 1).to_string()),
                     ))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let screen = this.packages.as_mut().unwrap();
@@ -875,9 +872,9 @@ impl ProjectsView {
                 c.language,
                 c.language.message(
                     "repositories.checking",
-                    crate::i18n::Values::new()
-                        .var("downloaded", (downloaded).to_string())
-                        .var("total", (total).to_string()),
+                    Values::new()
+                        .var("downloaded", downloaded.to_string())
+                        .var("total", total.to_string()),
                 ),
                 false,
             ),
@@ -907,7 +904,7 @@ impl ProjectsView {
                     line,
                     c.language.message(
                         "repositories.invalid_line",
-                        crate::i18n::Values::new().var("line", (line).to_string()),
+                        Values::new().var("line", line.to_string()),
                     ),
                 )
             })
@@ -926,10 +923,7 @@ impl ProjectsView {
                             duplicated_name, ..
                         } => c.language.message(
                             "repositories.duplicate",
-                            crate::i18n::Values::new().var(
-                                "name",
-                                (duplicate_name(duplicated_name, c.language)).to_string(),
-                            ),
+                            Values::new().var("name", duplicate_name(duplicated_name, c.language)),
                         ),
                         Download::BadUrl => {
                             c.language.ui("repositories.invalid_repository_url").into()
@@ -943,10 +937,10 @@ impl ProjectsView {
                         line,
                         c.language.message(
                             "repositories.line_error",
-                            crate::i18n::Values::new()
-                                .var("line", (line).to_string())
-                                .var("host", (host).to_string())
-                                .var("reason", (reason).to_string()),
+                            Values::new()
+                                .var("line", line.to_string())
+                                .var("host", host.to_string())
+                                .var("reason", reason.to_string()),
                         ),
                     ));
                     continue;
@@ -961,7 +955,7 @@ impl ProjectsView {
                 .control(
                     c.language.message(
                         "repositories.import_named",
-                        crate::i18n::Values::new().var("name", (info.display_name).to_string()),
+                        Values::new().var("name", info.display_name.to_string()),
                     ),
                     c,
                 )
@@ -1046,9 +1040,9 @@ impl ProjectsView {
             .child(caption(
                 c.language.message(
                     "repositories.review_totals",
-                    crate::i18n::Values::new()
-                        .var("ready", (ready).to_string())
-                        .var("skipped", (skipped.len()).to_string()),
+                    Values::new()
+                        .var("ready", ready.to_string())
+                        .var("skipped", skipped.len().to_string()),
                 ),
             ))
             .child(
@@ -1102,7 +1096,7 @@ impl ProjectsView {
     }
 }
 
-fn duplicate_name(name: &str, lang: crate::i18n::Language) -> &str {
+fn duplicate_name(name: &str, lang: Language) -> &str {
     match name {
         OFFICIAL_REPO_ID => lang.ui("packages.vrchat_official"),
         CURATED_REPO_ID => lang.ui("packages.vrchat_curated"),

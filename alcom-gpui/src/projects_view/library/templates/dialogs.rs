@@ -407,7 +407,7 @@ impl ProjectsView {
                 let id = id.clone();
                 let question = c.language.message(
                     "templates.remove_named",
-                    crate::i18n::Values::new().var("name", (name).to_string()),
+                    Values::new().var("name", name.to_string()),
                 );
                 modal.body = column()
                     .gap(px(14.))
@@ -417,7 +417,7 @@ impl ProjectsView {
                         let names = children.join(", ");
                         let warning = c.language.message(
                             "templates.missing_base_hint",
-                            crate::i18n::Values::new().var("names", (names).to_string()),
+                            Values::new().var("names", names.to_string()),
                         );
                         d.child(note(warning, c).text_color(c.warning))
                     });

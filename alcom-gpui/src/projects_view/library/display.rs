@@ -158,8 +158,7 @@ impl ProjectsView {
                     .control(
                         c.language.message(
                             "library.accent_label",
-                            crate::i18n::Values::new()
-                                .var("color", (accent.label(c.language)).to_string()),
+                            Values::new().var("color", accent.label(c.language)),
                         ),
                         c,
                     )

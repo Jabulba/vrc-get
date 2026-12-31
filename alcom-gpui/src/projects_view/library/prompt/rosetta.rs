@@ -22,7 +22,7 @@ impl Prompt {
                 modal.title = self.c.language.ui("unity.unity_needs_rosetta_2");
                 body.child(self.c.language.message(
                     "unity.rosetta_explanation",
-                    crate::i18n::Values::new().var("editor", (editor).to_string()),
+                    Values::new().var("editor", editor.to_string()),
                 ))
             }
             DependencyStep::RosettaRequested => {

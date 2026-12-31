@@ -40,7 +40,7 @@ impl Tab {
         Self::About,
     ];
 
-    fn label(self, lang: crate::i18n::Language) -> &'static str {
+    fn label(self, lang: Language) -> &'static str {
         match self {
             Self::Appearance => lang.ui("common.appearance"),
             Self::Unity => "Unity",
@@ -353,13 +353,12 @@ impl Page {
                 .gap(px(12.))
                 .flex_shrink_0()
                 .mb(px(12.))
-                .child(row.justify_between().child(run))
+                .child(row.justify_between().flex_wrap().child(run))
                 .child(line().child(area))
         } else {
             row.flex_shrink_0()
                 .mb(px(if s.compact { 7. } else { 15. }))
-                .child(div().flex_1())
-                .child(area)
+                .child(line().flex_1().min_w_0().justify_end().child(area))
                 .child(run)
         }
     }

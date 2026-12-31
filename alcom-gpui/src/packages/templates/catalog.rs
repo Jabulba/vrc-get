@@ -4,7 +4,7 @@
 //! versions, including transitive dependencies, a project will receive.
 
 use super::*;
-use crate::app::AppEnv;
+use crate::{app::AppEnv, i18n::Language};
 use alcom_core::{
     state::TemplatesState,
     templates::{AlcomTemplate, ProjectTemplateInfo},
@@ -36,7 +36,7 @@ pub(crate) struct Package {
     pub versions: Vec<Version>,
 }
 
-pub(crate) fn source(pkg: PackageInfo<'_>, lang: crate::i18n::Language) -> &str {
+pub(crate) fn source(pkg: PackageInfo<'_>, lang: Language) -> &str {
     pkg.repo().map_or(lang.ui("common.user_packages"), |r| {
         r.name()
             .or_else(|| r.id())
@@ -46,7 +46,7 @@ pub(crate) fn source(pkg: PackageInfo<'_>, lang: crate::i18n::Language) -> &str 
 
 #[derive(Default)]
 pub(crate) struct Catalog {
-    pub language: crate::i18n::Language,
+    pub language: Language,
     pub entries: IndexMap<String, Entry>,
     pub packages: BTreeMap<String, Package>,
     pub installed: Vec<String>,
@@ -77,7 +77,7 @@ pub(crate) struct Item {
 }
 
 impl Contents {
-    pub fn count(&self, lang: crate::i18n::Language) -> String {
+    pub fn count(&self, lang: Language) -> String {
         let n = self.packages.len();
         let f = self.files.len();
         let mut text = lang.quantity("packages.count", n);
@@ -98,15 +98,15 @@ impl Entry {
     pub fn usable(&self) -> bool {
         self.error.is_none() && self.info.available && !self.info.unity_versions.is_empty()
     }
-    pub fn matches(&self, needle: &str) -> bool {
+    pub fn matches(&self, needle: &str, lang: Language) -> bool {
         let has = |s: &str| s.to_lowercase().contains(needle);
         needle.is_empty()
             || has(&self.info.display_name)
             || has(&self.info.id)
             || has(&self.base_name)
             || has(match self.category() {
-                TemplateCategory::Builtin => "Built-in",
-                TemplateCategory::Alcom => "Custom",
+                TemplateCategory::Builtin => lang.ui("common.built_in"),
+                TemplateCategory::Alcom => lang.ui("common.custom"),
                 TemplateCategory::Vcc => "VCC",
             })
             || self.info.unity_versions.iter().any(|v| has(v))
@@ -128,8 +128,8 @@ impl Catalog {
         env: AppEnv,
         templates: Arc<TemplatesState>,
         version: u32,
+        lang: Language,
     ) -> anyhow::Result<Self> {
-        let lang = env.language();
         let snapshot = templates.get_versioned(version).ok_or_else(|| {
             anyhow::anyhow!(lang.ui("templates.templates_changed_refresh_to_reload_them"))
         })?;
@@ -179,7 +179,7 @@ impl Catalog {
         let Some(package) = self.packages.get(id) else {
             return Some(self.language.message(
                 "templates.cache_missing",
-                crate::i18n::Values::new().var("id", (id).to_string()),
+                crate::i18n::Values::new().var("id", id.to_string()),
             ));
         };
         if !package.versions.iter().any(|v| range.matches(v)) {
@@ -187,8 +187,8 @@ impl Catalog {
                 self.language.message(
                     "templates.no_match",
                     crate::i18n::Values::new()
-                        .var("name", (package.name).to_string())
-                        .var("range", (range).to_string()),
+                        .var("name", package.name.to_string())
+                        .var("range", range.to_string()),
                 ),
             );
         }
@@ -296,7 +296,7 @@ impl Catalog {
                     error.get_or_insert_with(|| {
                         self.language.message(
                             "templates.replace_file",
-                            crate::i18n::Values::new().var("name", (file_name(path)).to_string()),
+                            crate::i18n::Values::new().var("name", file_name(path).to_string()),
                         )
                     });
                 }

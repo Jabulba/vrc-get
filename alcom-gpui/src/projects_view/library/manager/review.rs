@@ -75,24 +75,8 @@ impl ProjectsView {
             .shadow_lg()
             .overflow_hidden();
         if let Some(missing) = &m.missing_dependencies {
-            let (title, description) = if self.language == Language::En {
-                (
-                    c.language.ui("packages.missing_dependencies").into(),
-                    c.language.ui("packages.missing_versions").into(),
-                )
-            } else {
-                (
-                    self.tr("projects:manage:dialog:missing dependencies"),
-                    self.env
-                        .locales
-                        .translate_rich(
-                            self.language,
-                            "projects:manage:dialog:missing dependencies description",
-                            &Values::new(),
-                        )
-                        .to_plain_text(),
-                )
-            };
+            let title = c.language.ui("packages.missing_dependencies");
+            let description = c.language.ui("packages.missing_versions");
             let content = div()
                 .id("missing-dependencies")
                 .min_h_0()
@@ -208,9 +192,9 @@ impl ProjectsView {
         if state.selected > 0 {
             summary = c.language.message(
                 "packages.selection_summary",
-                crate::i18n::Values::new()
-                    .var("selected", (state.selected).to_string())
-                    .var("summary", (summary).to_string()),
+                Values::new()
+                    .var("selected", state.selected.to_string())
+                    .var("summary", summary.to_string()),
             );
         }
         let mut content = div()
@@ -607,7 +591,7 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> State
         .child(version_chip(c, version).max_w(gpui::relative(0.5)))
 }
 
-fn review_warnings(plan: &ConfirmChanges, lang: crate::i18n::Language) -> Vec<String> {
+fn review_warnings(plan: &ConfirmChanges, lang: Language) -> Vec<String> {
     let mut warnings = Vec::new();
     if plan.prerelease {
         warnings.push(
@@ -625,16 +609,16 @@ fn review_warnings(plan: &ConfirmChanges, lang: crate::i18n::Language) -> Vec<St
         if conflict.unity_conflict {
             warnings.push(lang.message(
                 "packages.unity_incompatible",
-                crate::i18n::Values::new().var("id", (id).to_string()),
+                Values::new().var("id", id.to_string()),
             ));
         }
         if !conflict.packages.is_empty() {
             warnings.push(
                 lang.message(
                     "packages.conflicts",
-                    crate::i18n::Values::new()
-                        .var("id", (id).to_string())
-                        .var("packages", (conflict.packages.join(", ")).to_string()),
+                    Values::new()
+                        .var("id", id.to_string())
+                        .var("packages", conflict.packages.join(", ")),
                 ),
             );
         }
@@ -642,9 +626,9 @@ fn review_warnings(plan: &ConfirmChanges, lang: crate::i18n::Language) -> Vec<St
             warnings.push(
                 lang.message(
                     "packages.remove_folders",
-                    crate::i18n::Values::new()
-                        .var("id", (id).to_string())
-                        .var("folders", (conflict.unlocked_names.join(", ")).to_string()),
+                    Values::new()
+                        .var("id", id.to_string())
+                        .var("folders", conflict.unlocked_names.join(", ")),
                 ),
             );
         }
@@ -653,9 +637,9 @@ fn review_warnings(plan: &ConfirmChanges, lang: crate::i18n::Language) -> Vec<St
         warnings.push(
             lang.message(
                 "packages.unavailable_version",
-                crate::i18n::Values::new()
-                    .var("id", (id).to_string())
-                    .var("v", (v).to_string()),
+                Values::new()
+                    .var("id", id.to_string())
+                    .var("v", v.to_string()),
             ),
         );
     }

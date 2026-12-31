@@ -91,6 +91,10 @@ impl ProjectsView {
         } else {
             c.language.ui("common.projects")
         };
+        let breadcrumb_width = style::label_width(window, back, 13.5)
+            + style::label_width(window, c.language.ui("common.backup"), 13.5)
+            + style::label_width(window, c.language.ui("packages.manage_project"), 14.)
+            + 155.;
         let breadcrumb = line()
             .w_full()
             .flex_shrink_0()
@@ -107,7 +111,7 @@ impl ProjectsView {
                 .px(px(4.))
                 .on_click(cx.listener(|this, _, _, cx| this.open_projects(cx))),
             )
-            .when(s.inner > 390., |d| {
+            .when(s.inner > breadcrumb_width.max(390.), |d| {
                 d.child(
                     div()
                         .mx(px(10.))
@@ -242,7 +246,7 @@ impl ProjectsView {
         let results = Results::new(m);
         body.child(self.package_heading(&results, c, s, cx))
             .child(self.package_toolbar(&results, search, c, s, window, cx))
-            .child(self.package_table(&results, c, s, cx))
+            .child(self.package_table(&results, c, s, window, cx))
     }
 
     fn package_load_status(&self, c: Palette, s: Size, cx: &mut Context<Self>) -> Div {
@@ -349,6 +353,7 @@ impl ProjectsView {
             .unwrap_or_else(|| c.language.ui("common.loading").into());
         let selector = c
             .button("choose-unity", version, None, Tone::Solid, s.control)
+            .when(s.inner < 360., |b| b.px(px(8.)))
             .bg(c.field)
             .text_size(px(13.))
             .gap(px(12.))
@@ -366,7 +371,14 @@ impl ProjectsView {
             .gap(px(10.))
             .flex_shrink_0()
             .child(probe.wrap(selector))
-            .when_some(p, |d, p| d.child(self.launch(p, c, s.control, true, cx)));
+            .when_some(p, |d, p| {
+                d.child(
+                    self.launch(p, c, s.control, true, cx)
+                        .when(s.inner < 360., |b| {
+                            b.px(px(5.)).gap(px(4.)).text_size(px(13.))
+                        }),
+                )
+            });
         div()
             .relative()
             .overflow_hidden()

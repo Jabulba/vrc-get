@@ -92,7 +92,7 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
     crate::projects_view::library::tests::navigation::check_controls(cx);
     view.update(cx, |v, cx| {
         let catalog = v.library.templates.catalog.as_ref().unwrap();
-        assert!(catalog.entries[LIGHTING].matches("toolkit"));
+        assert!(catalog.entries[LIGHTING].matches("toolkit", Language::En));
         assert!(
             !catalog
                 .bases(Some(LIGHTING))
@@ -477,7 +477,7 @@ fn templates_with_missing_or_cyclic_bases_are_repairable() {
         )
         .await
         .unwrap();
-        let catalog = Catalog::load(env.clone(), store, info.templates_version())
+        let catalog = Catalog::load(env.clone(), store, info.templates_version(), Language::En)
             .await
             .unwrap();
         for id in ["cycle.a", "cycle.b", "orphan"] {
@@ -576,7 +576,7 @@ fn preview_resolves_vcc_dependencies_without_writing_the_original_folder() {
         .await
         .unwrap();
         let version = info.templates_version();
-        let catalog = Catalog::load(env.clone(), store.clone(), version)
+        let catalog = Catalog::load(env.clone(), store.clone(), version, Language::En)
             .await
             .unwrap();
         let entry = catalog

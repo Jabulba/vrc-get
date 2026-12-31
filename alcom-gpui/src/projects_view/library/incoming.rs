@@ -92,7 +92,7 @@ impl ProjectsView {
                             ToastKind::Error,
                             self.language.message(
                                 "links.bad_link",
-                                crate::i18n::Values::new().var("error", (error).to_string()),
+                                Values::new().var("error", error.to_string()),
                             ),
                             cx,
                         );

@@ -171,7 +171,7 @@ impl ProjectsView {
                     .child(if custom && n > 0 {
                         c.language.message(
                             "launch.custom_count",
-                            crate::i18n::Values::new().var("count", (n).to_string()),
+                            Values::new().var("count", n.to_string()),
                         )
                     } else {
                         c.language.ui("launch.custom_arguments").to_owned()

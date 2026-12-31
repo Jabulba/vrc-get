@@ -84,30 +84,19 @@ impl ProjectsView {
         for (key, width) in
             std::iter::once((SortingKey::Name, 0.)).chain(table.columns.iter().copied())
         {
-            let label: SharedString = if self.language == Language::En {
-                match key {
-                    SortingKey::Name => c.language.ui("common.name"),
-                    SortingKey::Type => c.language.ui("common.type"),
-                    SortingKey::Unity => "Unity",
-                    SortingKey::CreatedAt => c.language.ui("common.added"),
-                    SortingKey::LastModified => c.language.ui("common.last_modified"),
-                }
-                .into()
-            } else {
-                self.tr(listing::SORT_OPTIONS
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .unwrap()
-                    .1)
+            let label = match key {
+                SortingKey::Name => c.language.ui("common.name"),
+                SortingKey::Type => c.language.ui("common.type"),
+                SortingKey::Unity => "Unity",
+                SortingKey::CreatedAt => c.language.ui("common.added"),
+                SortingKey::LastModified => c.language.ui("common.last_modified"),
             };
             heading = heading.child(
                 div()
                     .id(("sort-by", key as usize))
                     .control(
-                        c.language.message(
-                            "library.sort_by",
-                            crate::i18n::Values::new().var("label", (label).to_string()),
-                        ),
+                        c.language
+                            .message("library.sort_by", Values::new().var("label", label)),
                         c,
                     )
                     .flex()

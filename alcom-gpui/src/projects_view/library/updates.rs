@@ -57,7 +57,7 @@ fn footer_actions(flow: &UpdateFlow) -> &'static [Action] {
     }
 }
 
-fn title(flow: &UpdateFlow, lang: crate::i18n::Language) -> &'static str {
+fn title(flow: &UpdateFlow, lang: Language) -> &'static str {
     match flow {
         UpdateFlow::Idle => "",
         UpdateFlow::Checking => lang.ui("updates.checking_for_updates"),
@@ -415,7 +415,7 @@ impl Modal {
             .font_weight(FontWeight::MEDIUM)
             .child(self.c.language.message(
                 "updates.current_version",
-                crate::i18n::Values::new().var("current", (current).to_string()),
+                Values::new().var("current", current.to_string()),
             ))
             .when_some(offer, |d, u| {
                 d.child(mark(Icon::ArrowRight, 16., rgb(0xd3ddeb))).child(

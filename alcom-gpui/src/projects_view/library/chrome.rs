@@ -51,9 +51,21 @@ impl ProjectsView {
         };
         let nav_item = |key: &'static str, glyph: Icon, active: bool, ink: gpui::Rgba| {
             let height = if s.compact { 35. } else { 42. };
+            let label: SharedString = match key {
+                "logs" => c.language.ui("common.logs").into(),
+                "settings" => c.language.ui("common.settings").into(),
+                "projects" => c.language.ui("common.projects").into(),
+                "projects:template-category:favorites" => {
+                    c.language.ui("packages.favorites").into()
+                }
+                "packages:repositories" => c.language.ui("common.repositories").into(),
+                "packages:user packages" => c.language.ui("common.user_packages").into(),
+                "packages:templates" => c.language.ui("common.templates").into(),
+                _ => self.tr(key),
+            };
             div()
                 .id(key)
-                .control(self.tr(key), c)
+                .control(label.clone(), c)
                 .aria_selected(active)
                 .h(px(height))
                 .w_full()
@@ -73,8 +85,13 @@ impl ProjectsView {
                 .when(s.rail, |e| e.justify_center())
                 .child(mark(glyph, 18., ink))
                 .when(!s.rail, |e| {
-                    e.px(px(if slim { 9. } else { 13. }))
-                        .child(div().min_w_0().truncate().child(self.tr(key)))
+                    e.px(px(if slim { 9. } else { 13. })).child(
+                        div()
+                            .min_w_0()
+                            .line_clamp(2)
+                            .line_height(px(16.))
+                            .child(label),
+                    )
                 })
         };
         let link = |key, glyph, active| {
@@ -401,13 +418,14 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let query = self.search_query.trim().to_lowercase();
-        let count = match &self.state {
-            ProjectListState::Loaded(data) => data
-                .projects()
-                .iter()
-                .filter(|p| self.library.accepts(p, &query))
-                .count(),
-            _ => 0,
+        let count = {
+            let accepts = self.library.matcher(&query, c.language);
+            match &self.state {
+                ProjectListState::Loaded(data) => {
+                    data.projects().iter().filter(|p| accepts(p)).count()
+                }
+                _ => 0,
+            }
         };
         let loading = self.loading();
         let search = self
@@ -436,10 +454,10 @@ impl ProjectsView {
                     } else {
                         30.
                     }))
-                    .child(self.tr(if self.library.favorites {
-                        "projects:template-category:favorites"
+                    .child(c.language.ui(if self.library.favorites {
+                        "packages.favorites"
                     } else {
-                        "projects"
+                        "common.projects"
                     })),
             )
             .child(
@@ -470,7 +488,9 @@ impl ProjectsView {
         let actions = div()
             .flex()
             .items_center()
-            .gap(px(10.))
+            .flex_wrap()
+            .when(narrow, |d| d.w_full())
+            .gap(px(if s.inner <= 395. { 7. } else { 10. }))
             .min_w_0()
             .child(
                 c.button(
@@ -480,6 +500,10 @@ impl ProjectsView {
                     Tone::Solid,
                     s.control,
                 )
+                .when(narrow, |b| b.flex_grow(1.))
+                .when(s.inner <= 395., |b| {
+                    b.px(px(8.)).gap(px(5.)).text_size(px(13.))
+                })
                 .on_click(cx.listener(|this, _, _, cx| this.add_existing_project(cx))),
             )
             .child(
@@ -490,6 +514,10 @@ impl ProjectsView {
                     Tone::Primary,
                     s.control,
                 )
+                .when(narrow, |b| b.flex_grow(1.))
+                .when(s.inner <= 395., |b| {
+                    b.px(px(8.)).gap(px(5.)).text_size(px(13.))
+                })
                 .on_click(cx.listener(|this, _, _, cx| this.start_create_project(cx))),
             );
         let field = self.workspace_search(search, c, s, window, cx);

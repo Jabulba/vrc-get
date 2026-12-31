@@ -130,7 +130,7 @@ impl ProjectsView {
         button
             .aria_label(c.language.message(
                 "library.favorite",
-                crate::i18n::Values::new().var("name", (entry.info.display_name).to_string()),
+                Values::new().var("name", entry.info.display_name.to_string()),
             ))
             .aria_toggled(star.into())
             .child(collection::favorite_icon(
@@ -173,7 +173,7 @@ impl ProjectsView {
         };
         let button = button.aria_label(c.language.message(
             "templates.new_from",
-            crate::i18n::Values::new().var("name", (entry.info.display_name).to_string()),
+            Values::new().var("name", entry.info.display_name.to_string()),
         ));
         if !entry.usable() {
             return button.opacity(0.45).unavailable(c.language);
@@ -549,8 +549,7 @@ impl ProjectsView {
                 if let Some(updated) = e.info.update_date.as_deref() {
                     c.language.message(
                         "templates.updated",
-                        crate::i18n::Values::new()
-                            .var("date", (date(Some(updated), c.language)).to_string()),
+                        Values::new().var("date", date(Some(updated), c.language)),
                     )
                 } else {
                     c.language.ui("templates.unknown_date").into()

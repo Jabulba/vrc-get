@@ -209,7 +209,7 @@ impl<'de> Visitor<'de> for DocumentVisitor {
 
 /// The `"translation"` map itself: string→string, no duplicates, no empties.
 #[derive(Debug, Clone)]
-struct Entries(BTreeMap<String, String>);
+pub(super) struct Entries(pub(super) BTreeMap<String, String>);
 
 impl<'de> Deserialize<'de> for Entries {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -271,6 +271,28 @@ impl LocaleSet {
             locales.insert(language, Locale::parse(language, text)?);
         }
         Ok(Self { locales })
+    }
+
+    /// Use the shared translations first. Ship missing messages locally until
+    /// the upstream catalogs provide them, including Russian plural forms.
+    pub fn for_workspace() -> Result<Self, LocaleError> {
+        let mut set = Self::embedded()?;
+        for (language, json) in [
+            (Language::Es, include_str!("native/shared/es.json")),
+            (Language::Fr, include_str!("native/shared/fr.json")),
+            (Language::Ko, include_str!("native/shared/ko.json")),
+            (Language::Ru, include_str!("native/shared/ru.json")),
+            (Language::ZhHant, include_str!("native/shared/zh_hant.json")),
+        ] {
+            let Entries(extra) = serde_json::from_str(json).map_err(|err| {
+                LocaleError::new(language, LocaleErrorKind::Json, err.to_string())
+            })?;
+            let locale = set.locales.get_mut(&language).expect("embedded locale");
+            for (key, value) in extra {
+                locale.entries.entry(key).or_insert(value);
+            }
+        }
+        Ok(set)
     }
 
     pub fn languages(&self) -> impl Iterator<Item = Language> + '_ {

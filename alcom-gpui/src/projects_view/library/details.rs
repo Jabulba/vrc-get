@@ -17,11 +17,27 @@ pub(super) struct Details {
     pub path: String,
     pub installed: Option<usize>,
     pub updates: Option<usize>,
-    pub arguments: Option<String>,
+    arguments: LaunchOptions,
+}
+
+#[derive(Default)]
+enum LaunchOptions {
+    #[default]
+    Unavailable,
+    Defaults,
+    Custom(String),
 }
 
 impl Details {
-    pub fn packages_label(&self, lang: crate::i18n::Language) -> String {
+    pub fn arguments_label(&self, lang: Language) -> &str {
+        match &self.arguments {
+            LaunchOptions::Unavailable => lang.ui("library.unity_arguments"),
+            LaunchOptions::Defaults => lang.ui("common.unity_defaults"),
+            LaunchOptions::Custom(args) => args,
+        }
+    }
+
+    pub fn packages_label(&self, lang: Language) -> String {
         let Some(installed) = self.installed else {
             return lang
                 .ui("library.view_installed_packages_and_updates")
@@ -30,11 +46,11 @@ impl Details {
         match self.updates {
             None => lang.message(
                 "library.installed",
-                crate::i18n::Values::new().var("installed", (installed).to_string()),
+                Values::new().var("installed", installed.to_string()),
             ),
             Some(0) => lang.message(
                 "library.up_to_date",
-                crate::i18n::Values::new().var("installed", (installed).to_string()),
+                Values::new().var("installed", installed.to_string()),
             ),
 
             Some(n) => lang.message(
@@ -47,15 +63,15 @@ impl Details {
     }
 
     pub(super) async fn load(env: AppEnv, path: String) -> Self {
-        let arguments = get_custom_unity_args(&env.io, path.clone())
-            .await
-            .ok()
-            .map(|args| {
-                args.or_else(|| env.config.get().default_unity_arguments.clone())
-                    .filter(|args| !args.is_empty())
-                    .map(|args| args.join(" "))
-                    .unwrap_or_else(|| env.language().ui("common.unity_defaults").into())
-            });
+        let arguments = match get_custom_unity_args(&env.io, path.clone()).await {
+            Ok(args) => args
+                .or_else(|| env.config.get().default_unity_arguments.clone())
+                .filter(|args| !args.is_empty())
+                .map_or(LaunchOptions::Defaults, |args| {
+                    LaunchOptions::Custom(args.join(" "))
+                }),
+            Err(_) => LaunchOptions::Unavailable,
+        };
         let mut summary = Self {
             path,
             arguments,

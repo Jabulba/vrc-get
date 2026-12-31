@@ -251,7 +251,7 @@ impl ProjectsView {
                     c.language.ui("settings.remove_unity_editor"),
                     c.language.message(
                         "settings.remove_editor_confirm",
-                        crate::i18n::Values::new().var("version", (version).to_string()),
+                        Values::new().var("version", version.to_string()),
                     ),
                     c.language.ui("settings.remove_editor"),
                     Tone::Danger,

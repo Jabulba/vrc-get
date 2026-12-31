@@ -17,7 +17,7 @@ struct Columns {
 }
 
 impl Columns {
-    fn new(s: Size) -> Self {
+    fn new(s: Size, lang: Language, window: &Window) -> Self {
         let small = s.inner <= 650.;
         let tight = s.inner <= 950.;
         let padding = if small {
@@ -34,13 +34,22 @@ impl Columns {
         } else {
             16.
         };
-        let actions = if s.inner < 510. {
+        let min_actions: f32 = if s.inner < 510. {
             108.
         } else if tight {
             124.
         } else {
             136.
         };
+        // The action includes the overflow menu, padding and an optional glyph.
+        let text = ["common.install", "common.upgrade"]
+            .into_iter()
+            .map(|key| style::label_width(window, lang.ui(key), 13.))
+            .fold(0f32, f32::max);
+        let button = text + 12. + if small { 0. } else { 21. };
+        let status = style::label_width(window, lang.ui("common.installed"), 13.)
+            + if s.inner > 510. { 21. } else { 0. };
+        let actions = min_actions.max(38. + button.max(status));
         let unit = (s.inner - 2. - 2. * padding - 5. * gap - 16. - actions) / 4.62;
         let (installed, latest, source) = if small {
             (76., 68., 0.)
@@ -71,7 +80,7 @@ impl Columns {
     }
 }
 
-fn source(row: &PackageRowInfo, lang: crate::i18n::Language) -> String {
+fn source(row: &PackageRowInfo, lang: Language) -> String {
     let names = if row.visible_sources.is_empty() {
         &row.sources
     } else {
@@ -132,10 +141,11 @@ impl ProjectsView {
         results: &Results,
         c: Palette,
         s: Size,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let m = self.manage.as_ref().unwrap();
-        let columns = Columns::new(s);
+        let columns = Columns::new(s, c.language, window);
         let n = results.visible.len();
         let all = results.marked == n && n > 0;
         let partial = !all && results.marked > 0;
@@ -340,7 +350,7 @@ fn package_row(
         .control(
             c.language.message(
                 "packages.select_package",
-                crate::i18n::Values::new().var("id", (id).to_string()),
+                Values::new().var("id", id.to_string()),
             ),
             c,
         )
@@ -453,7 +463,7 @@ fn version_picker(
         .control(
             c.language.message(
                 "packages.select_version",
-                crate::i18n::Values::new().var("id", (id).to_string()),
+                Values::new().var("id", id.to_string()),
             ),
             c,
         )
@@ -589,7 +599,7 @@ fn actions(
                 .when(!warning && s.inner > 510., |d| {
                     d.child(mark(Icon::Check, 15., c.accent))
                 })
-                .child(div().truncate().child(status)),
+                .child(div().line_height(px(16.)).line_clamp(2).child(status)),
         );
     }
     let id = row.id.clone();
@@ -604,7 +614,7 @@ fn actions(
         )
         .aria_label(c.language.message(
             "packages.package_actions_label",
-            crate::i18n::Values::new().var("id", (id).to_string()),
+            Values::new().var("id", id.to_string()),
         ))
         .on_click(probe.click(&cx.entity().downgrade(), move |m, b, cx| {
             if !m.is_loading() {
@@ -666,13 +676,10 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c.text)
-                    .child(
-                        c.language.message(
-                            "packages.dependencies",
-                            crate::i18n::Values::new()
-                                .var("name", (to_version_string(&pkg.version)).to_string()),
-                        ),
-                    ),
+                    .child(c.language.message(
+                        "packages.dependencies",
+                        Values::new().var("name", to_version_string(&pkg.version)),
+                    )),
             )
             .child(if pkg.vpm_dependencies.is_empty() {
                 c.language.ui("packages.no_package_dependencies").to_owned()
@@ -683,7 +690,7 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
     if !required_by.is_empty() {
         deps = deps.child(c.language.message(
             "packages.required_by",
-            crate::i18n::Values::new().var("packages", (required_by.join(", ")).to_string()),
+            Values::new().var("packages", required_by.join(", ")),
         ));
     }
     if row.installed.as_ref().is_some_and(|p| p.yanked) {

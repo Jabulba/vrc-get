@@ -470,11 +470,7 @@ impl ProjectsView {
                     .child(setting(
                         Icon::Settings2,
                         c.language.ui("common.launch_options"),
-                        self.library
-                            .details
-                            .arguments
-                            .clone()
-                            .unwrap_or_else(|| c.language.ui("library.unity_arguments").into()),
+                        self.library.details.arguments_label(c.language).to_owned(),
                         launch,
                     )),
             )

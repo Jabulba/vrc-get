@@ -285,7 +285,7 @@ impl Page {
             .when(!installed && wizard.not_found_unity && !busy, |d| {
                 d.child(self.notice(self.c.language.message(
                     "setup.editor_missing",
-                    crate::i18n::Values::new().var("version", (EDITOR).to_string()),
+                    Values::new().var("version", EDITOR.to_string()),
                 )))
             })
             .child(title)
@@ -438,8 +438,7 @@ impl Page {
                         } else {
                             self.c.language.message(
                                 "setup.editor_count",
-                                crate::i18n::Values::new()
-                                    .var("installed", (d.unity_paths.len()).to_string()),
+                                Values::new().var("installed", d.unity_paths.len().to_string()),
                             )
                         },
                     ),

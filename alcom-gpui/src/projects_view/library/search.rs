@@ -174,29 +174,28 @@ impl ProjectsView {
             )
         };
         let focused = search.is_focused(window);
-        let placeholder: SharedString = if self.settings.is_some() {
-            c.language.ui("library.search_settings").into()
+        let label = c.language.ui(if self.settings.is_some() {
+            "library.search_settings"
         } else if self.logs.is_some() {
-            c.language.ui("library.search_logs").into()
+            "library.search_logs"
         } else if self.native_templates_open() {
-            c.language.ui("library.search_templates").into()
+            "library.search_templates"
         } else if self.native_users_open() {
-            c.language.ui("library.search_user_packages").into()
+            "library.search_user_packages"
         } else if self.native_repositories_open() {
-            c.language.ui("library.search_repositories").into()
+            "library.search_repositories"
         } else if self.manage.is_some() {
-            c.language.ui("library.search_packages").into()
-        } else if self.language == Language::En {
-            c.language.ui("library.search_projects").into()
+            "library.search_packages"
         } else {
-            self.tr("search:placeholder")
-        };
+            "library.search_projects"
+        });
+        let narrow = self.library_open() && s.inner < 360.;
         let mut field = div()
             .id(id)
             .debug_selector(move || id.into())
             .track_focus(&search.clone().tab_stop(true))
             .role(gpui::Role::SearchInput)
-            .aria_label(placeholder.clone())
+            .aria_label(label)
             .aria_value(query.to_owned())
             .aria_keyshortcuts(if cfg!(target_os = "macos") {
                 "Meta+F"
@@ -205,8 +204,8 @@ impl ProjectsView {
             })
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(13.))
+            .gap(px(if narrow { 6. } else { 10. }))
+            .px(px(if narrow { 8. } else { 13. }))
             .min_w_0()
             .flex_1()
             .max_w(px(max_width))
@@ -224,28 +223,46 @@ impl ProjectsView {
                 cx.notify();
             }))
             .child(mark(Icon::Search, 18., c.sub));
-        let text = div().flex_1().min_w_0().truncate();
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .when(narrow, |d| d.text_size(px(13.)));
         if query.is_empty() {
-            field = field.child(text.text_color(c.dim).child(placeholder)).when(
-                s.inner >= 1000.
-                    || (self.logs.is_some() && s.inner > 740.)
-                    || (self.settings.is_some() && s.inner > 650.),
-                |d| {
-                    d.child(
-                        div()
-                            .text_size(px(11.))
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(c.border)
-                            .px(px(5.))
-                            .child(if cfg!(target_os = "macos") {
-                                "⌘ F"
-                            } else {
-                                "Ctrl F"
-                            }),
-                    )
-                },
-            );
+            // In some languages the general search prompt is longer than
+            // the project-specific one. Keep the full label for screen readers.
+            let mut placeholder = SharedString::from(label);
+            if narrow {
+                let short = self.tr("search:placeholder");
+                let short = SharedString::from(short.trim_end_matches("...").to_owned());
+                if style::label_width(window, short.clone(), 13.)
+                    < style::label_width(window, label, 13.)
+                {
+                    placeholder = short;
+                }
+            }
+            let show_shortcut = (s.inner >= 1000.
+                || (self.logs.is_some() && s.inner > 740.)
+                || (self.settings.is_some() && s.inner > 650.))
+                && style::label_width(window, label, 14.) + 114. <= max_width;
+            field =
+                field
+                    .child(text.text_color(c.dim).child(placeholder))
+                    .when(show_shortcut, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(11.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(c.border)
+                                .px(px(5.))
+                                .child(if cfg!(target_os = "macos") {
+                                    "⌘ F"
+                                } else {
+                                    "Ctrl F"
+                                }),
+                        )
+                    });
         } else {
             field = field
                 .child(

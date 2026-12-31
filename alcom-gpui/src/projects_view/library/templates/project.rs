@@ -13,7 +13,7 @@ pub(super) struct Preview {
     pub task: Option<gpui::Task<()>>,
 }
 
-fn caption(e: &Entry, favorites: &[String], lang: crate::i18n::Language) -> String {
+fn caption(e: &Entry, favorites: &[String], lang: Language) -> String {
     let category = match e.category() {
         Category::Builtin => lang.ui("common.built_in"),
         Category::Alcom => lang.ui("common.custom"),
@@ -244,7 +244,7 @@ impl ProjectsView {
                         } else {
                             c.language.message(
                                 "projects.not_installed",
-                                crate::i18n::Values::new().var("version", (v).to_string()),
+                                Values::new().var("version", v.to_string()),
                             )
                         },
                         Action::Unity(v.clone()),

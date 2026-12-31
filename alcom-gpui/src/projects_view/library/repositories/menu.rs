@@ -52,7 +52,7 @@ impl ProjectsView {
             .role(gpui::Role::Button)
             .aria_label(c.language.message(
                 "repositories.reorder",
-                crate::i18n::Values::new().var("name", (name).to_string()),
+                Values::new().var("name", name.to_string()),
             ))
             .w(px(19.))
             .h(px(32.))

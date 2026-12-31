@@ -229,7 +229,7 @@ pub fn menus(
             items.push(
                 MenuItem::new(language.message(
                     "packages.migrate_version",
-                    crate::i18n::Values::new().var("version", (request.target_version).to_string()),
+                    crate::i18n::Values::new().var("version", request.target_version.to_string()),
                 ))
                 .on_select(on_view_action(&weak, move |view, cx| {
                     if let Some(m) = view.manage.as_mut() {

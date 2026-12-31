@@ -4,14 +4,15 @@ use super::*;
 use crate::logs::{entry_key, message_first_line, message_is_long};
 use gpui::{HighlightStyle, StyledText};
 
-struct Columns {
+#[derive(Clone, Copy)]
+pub(super) struct Columns {
     time: f32,
     level: f32,
     source: f32,
     gap: f32,
 }
 
-fn columns(s: Size) -> Columns {
+pub(super) fn columns(s: Size, lang: Language, window: &Window) -> Columns {
     let [time, level, source, gap] = if s.inner <= 740. {
         [69., 68., 98., 8.]
     } else if s.inner <= 890. {
@@ -19,6 +20,10 @@ fn columns(s: Size) -> Columns {
     } else {
         [84., 86., 122., 12.]
     };
+    let level = LEVELS
+        .into_iter()
+        .map(|l| style::label_width(window, crate::logs::localized_level(l, lang), 13.) + 23.)
+        .fold(level, f32::max);
     Columns {
         time,
         level,
@@ -34,8 +39,7 @@ fn padded(d: Div, s: Size) -> Div {
         .line_height(px(21.))
 }
 
-pub(super) fn header(c: Palette, s: Size) -> Div {
-    let cols = columns(s);
+pub(super) fn header(c: Palette, s: Size, cols: Columns) -> Div {
     padded(line(), s)
         .gap(px(cols.gap))
         .flex_shrink_0()
@@ -57,7 +61,7 @@ pub(super) fn header(c: Palette, s: Size) -> Div {
 }
 
 // Log targets are module paths. Keep the exact path in the tooltip and copy.
-fn source(target: &str, lang: crate::i18n::Language) -> &str {
+fn source(target: &str, lang: Language) -> &str {
     match target.rsplit("::").next().unwrap_or(target) {
         "unity_hub_update" | "unity_hub" => "Unity Hub",
         "projects" | "project" => lang.ui("common.projects"),
@@ -110,7 +114,14 @@ fn highlighted(text: &str, query: &str, c: Palette) -> StyledText {
 }
 
 impl ProjectsView {
-    pub(super) fn log_row(&self, row: usize, c: Palette, s: Size, cx: &mut Context<Self>) -> Div {
+    pub(super) fn log_row(
+        &self,
+        row: usize,
+        c: Palette,
+        s: Size,
+        cols: Columns,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let logs = self.logs.as_ref().unwrap();
         let session = &logs.session;
         let i = session.rows[row];
@@ -122,7 +133,6 @@ impl ProjectsView {
         let (icon, ink) = level_style(c, level);
         let accent = open || level == LogLevel::Error;
         let stacked = s.inner <= 660.;
-        let cols = columns(s);
         let meta_size = if stacked { 12. } else { 13. };
         let time = entry.time();
         let stamp = entry_key(entry);

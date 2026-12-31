@@ -9,14 +9,14 @@
 
 //! Localization for the native ALCOM app (ticket #011).
 //!
-//! Mirrors the shipping web UI's i18next setup (verified against
+//! The native workspace keeps its own messages in `i18n/native/`. Shared
+//! messages still use the shipping web UI's i18next setup (verified against
 //! `vrc-get-gui/lib/i18n.ts` and the i18next 26.5.5 source in its
 //! `node_modules`):
 //!
 //! - **Source of truth**: the nine JSON5 files under `vrc-get-gui/locales/`
 //!   are embedded byte-identically ([`Locale::parse`] docs in [`locale`]) and
-//!   reused unchanged. The old UI keeps its own frozen copy; at cutover the
-//!   files move into this crate.
+//!   reused unchanged. GPUI-specific messages live under `i18n/native/`.
 //! - **Lookup**: the fallback chain is `[current, en]` (deduplicated,
 //!   `fallbackLng: "en"`). Per language, i18next builds
 //!   `[key, key_<plural>, key_zero?]` and *pops* it — so the tried order is

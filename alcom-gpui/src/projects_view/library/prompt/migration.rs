@@ -271,9 +271,9 @@ impl ProjectsView {
                                     .control(
                                         self.language.message(
                                             "migration.editor_path",
-                                            crate::i18n::Values::new()
-                                                .var("version", (version).to_string())
-                                                .var("path", (path).to_string()),
+                                            Values::new()
+                                                .var("version", version.to_string())
+                                                .var("path", path.to_string()),
                                         ),
                                         p.c,
                                     )

@@ -252,7 +252,7 @@ pub(crate) async fn review_import(
             if !tokio::fs::metadata(file).await.is_ok_and(|m| m.is_file()) {
                 issue = Some(env.language().message(
                     "templates.replace_file",
-                    crate::i18n::Values::new().var("name", (file_name(file)).to_string()),
+                    crate::i18n::Values::new().var("name", file_name(file).to_string()),
                 ));
                 break;
             }

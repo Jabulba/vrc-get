@@ -99,24 +99,31 @@ impl Library {
         self.strip_scroll.set_offset(Default::default());
     }
 
-    fn accepts(&self, project: &TauriProject, query: &str) -> bool {
-        let kind = listing::project_type_kind(&project.project_type());
-        (!self.favorites || project.favorite())
-            && match self.filter {
-                Filter::All => true,
-                Filter::Avatars => kind == ProjectTypeKind::Avatars,
-                Filter::Worlds => kind == ProjectTypeKind::Worlds,
-            }
-            && (query.is_empty()
-                || listing::matches_search(project, query)
-                || project.path().to_lowercase().contains(query)
-                || project.unity().to_lowercase().contains(query)
-                || match kind {
-                    ProjectTypeKind::Worlds => "world".contains(query),
-                    ProjectTypeKind::Avatars => "avatar".contains(query),
-                    ProjectTypeKind::Sdk2 => "sdk2".contains(query),
-                    ProjectTypeKind::Unknown => "unknown".contains(query),
-                })
+    fn matcher(&self, query: &str, lang: Language) -> impl Fn(&TauriProject) -> bool {
+        // Compute the translated aliases once per search, including for large libraries.
+        let world =
+            "world".contains(query) || lang.ui("common.world").to_lowercase().contains(query);
+        let avatar =
+            "avatar".contains(query) || lang.ui("common.avatar").to_lowercase().contains(query);
+        move |project| {
+            let kind = listing::project_type_kind(&project.project_type());
+            (!self.favorites || project.favorite())
+                && match self.filter {
+                    Filter::All => true,
+                    Filter::Avatars => kind == ProjectTypeKind::Avatars,
+                    Filter::Worlds => kind == ProjectTypeKind::Worlds,
+                }
+                && (query.is_empty()
+                    || listing::matches_search(project, query)
+                    || project.path().to_lowercase().contains(query)
+                    || project.unity().to_lowercase().contains(query)
+                    || match kind {
+                        ProjectTypeKind::Worlds => world,
+                        ProjectTypeKind::Avatars => avatar,
+                        ProjectTypeKind::Sdk2 => "sdk2".contains(query),
+                        ProjectTypeKind::Unknown => "unknown".contains(query),
+                    })
+        }
     }
 
     pub(super) fn select(&mut self, path: String) {
@@ -145,10 +152,11 @@ impl ProjectsView {
         if query.is_empty() && !self.library.favorites && self.library.filter == Filter::All {
             return sorted.clone();
         }
+        let accepts = self.library.matcher(&query, self.language);
         sorted
             .iter()
             .copied()
-            .filter(|&i| self.library.accepts(&source[i], &query))
+            .filter(|&i| accepts(&source[i]))
             .collect()
     }
 
@@ -348,12 +356,7 @@ impl ProjectsView {
         let manage = if package_action.migration() {
             MenuItem::new(self.tr("projects:button:migrate")).icon(Icon::ArrowUp)
         } else {
-            MenuItem::new(if self.language == Language::En {
-                self.language.ui("library.manage_packages").into()
-            } else {
-                self.tr("projects:button:manage")
-            })
-            .icon(Icon::Package)
+            MenuItem::new(self.language.ui("library.manage_packages")).icon(Icon::Package)
         };
         items.insert(
             0,

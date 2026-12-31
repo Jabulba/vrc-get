@@ -58,7 +58,7 @@ fn real_main() -> anyhow::Result<()> {
             .block_on(GuiConfigState::new_load(&io))
             .context("loading the GUI config")?,
     );
-    let locales = Arc::new(LocaleSet::embedded().context("parsing the embedded locales")?);
+    let locales = Arc::new(LocaleSet::for_workspace().context("parsing the embedded locales")?);
 
     let env = app::AppEnv {
         io,
