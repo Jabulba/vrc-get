@@ -157,6 +157,8 @@ fn handle_connection(
     routes: &Mutex<HashMap<String, MockResponse>>,
     requests: &Mutex<Vec<RecordedRequest>>,
 ) -> std::io::Result<()> {
+    // Only accept() should poll. On Windows the new socket inherits that mode.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
 
     // read the request head up to the terminating empty line
@@ -413,6 +415,25 @@ mod tests {
         use_test_signing_key,
     };
     use super::*;
+
+    #[test]
+    fn endpoint_waits_for_the_rest_of_the_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        // Windows inherits this mode from the nonblocking listener.
+        stream.set_nonblocking(true).unwrap();
+        client.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            client.write_all(b"Host: localhost\r\n\r\n").unwrap();
+            client
+        });
+        let requests = Mutex::default();
+        handle_connection(&mut stream, &Mutex::default(), &requests).unwrap();
+        writer.join().unwrap();
+        assert_eq!(requests.into_inner().unwrap().len(), 1);
+    }
 
     #[test]
     fn test_keys_sign_and_verify_round_trip() {
