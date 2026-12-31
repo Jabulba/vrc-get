@@ -246,8 +246,9 @@ async fn long_argument_lists_reveal_the_keyboard_focus(cx: &mut TestAppContext) 
     cx.simulate_resize(size(px(420.), px(754.)));
     cx.run_until_parked();
     click(cx, "launch-field-0");
-    cx.simulate_keystrokes("shift-tab");
-    cx.run_until_parked();
+    for _ in 1..10 {
+        cx.simulate_keystrokes("tab");
+    }
     let last = cx.debug_bounds("launch-field-9").unwrap();
     let add = cx.debug_bounds("add-option").unwrap();
     assert!(last.bottom() < add.top() && last.top() > px(0.));
@@ -284,5 +285,74 @@ async fn project_action_menu_supports_keyboard_selection_and_escape(cx: &mut Tes
         );
     });
     cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn launch_dialog_tabs_through_fields_actions_and_row_tools_only(cx: &mut TestAppContext) {
+    use crate::projects_view::library::tests::navigation::{focused, press};
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = workspace(env);
+        v.dialog = Some(ProjectDialog::LaunchOptions(
+            dialogs::LaunchOptionsDialogState::new(
+                PATH.into(),
+                Some(vec!["one".into(), "two".into()]),
+                Vec::new(),
+            ),
+        ));
+        v
+    });
+    cx.simulate_resize(size(px(460.), px(580.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let mut labels = vec![];
+    for _ in 0..20 {
+        cx.simulate_keystrokes("tab");
+        cx.update(|w, app| {
+            let v = view.read(app);
+            assert!(
+                v.library
+                    .prompt_focus
+                    .as_ref()
+                    .unwrap()
+                    .contains_focused(w, app)
+            );
+        });
+        let label = focused(cx)["label"].as_str().unwrap().to_owned();
+        if labels.contains(&label) {
+            break;
+        }
+        labels.push(label);
+    }
+    assert!(
+        labels
+            .windows(2)
+            .any(|pair| pair == ["Argument 1", "Argument 2"]),
+        "{labels:?}"
+    );
+    for expected in [
+        "Add argument",
+        "Remove row 1",
+        "Remove row 2",
+        "Cancel",
+        "Save",
+    ] {
+        assert!(
+            labels.iter().any(|s| s == expected),
+            "{expected} missing in {labels:?}"
+        );
+    }
+    assert!(
+        !labels
+            .iter()
+            .any(|s| s == "Move up row 1" || s == "Move down row 2")
+    );
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focused(cx)["label"], labels.last().unwrap().as_str());
+    cx.simulate_keystrokes("tab");
+    press(cx, "enter");
     view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
 }

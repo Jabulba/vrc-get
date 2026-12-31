@@ -54,7 +54,7 @@ use crate::{
     view_actions::{on_view_action, on_view_open_change},
     widgets::{
         context_menu::ContextMenu,
-        dropdown::{MenuItem, nav_disabled_mask},
+        dropdown::{MenuItem, focus_menu},
         toast::{ToastData, ToastKind, ToastStack},
     },
 };
@@ -590,6 +590,7 @@ impl ProjectsView {
             .build(theme);
 
         self.setup_body(window, cx)
+            .on_key_down(library::workspace_key)
             .on_drop(cx.listener(Self::drop_import_files))
             .children(self.update_overlay(window, cx))
             .child(toast_stack.bottom(px(92.)))
@@ -3840,6 +3841,7 @@ impl ProjectsView {
 
 impl Render for ProjectsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = self.library.navigation.root(window, cx);
         self.collect_unity_targets(window, cx);
         // The one-time OS-appearance observation — the old UI's
         // `prefers-color-scheme` tracking under the `.system` theme class.
@@ -3866,7 +3868,7 @@ impl Render for ProjectsView {
             // through to the shell render; otherwise the exclusive root
             // takes over.
             if self.setup.is_some() {
-                return self.render_setup_root(window, cx);
+                return self.render_setup_root(window, cx).track_focus(&root);
             }
         }
 
@@ -4015,19 +4017,9 @@ impl Render for ProjectsView {
         if native && let Some(project) = menu_project {
             self.add_library_actions(&mut menu_items, project, &weak);
         }
-        let options = self.library_menu(cx);
-        self.menu_handles
-            .resize_with(menu_items.len(), || cx.focus_handle());
-        if native
-            && self.open_menu.is_some()
-            && !self.menu_handles.iter().any(|h| h.is_focused(window))
-            && let Some(focus) = self
-                .menu_handles
-                .iter()
-                .zip(nav_disabled_mask(&menu_items, &self.menu_handles))
-                .find_map(|(handle, disabled)| (!disabled).then_some(handle))
-        {
-            focus.focus(window, cx);
+        let options = self.library_menu(window, cx);
+        if native && self.open_menu.is_some() {
+            focus_menu(&menu_items, &mut self.menu_handles, window, cx);
         }
         let menu = ContextMenu::new("alcom-projects-row-menu", menu_items, &self.menu_handles);
         let menu = menu
@@ -4079,17 +4071,9 @@ impl Render for ProjectsView {
         let manage_menus = self
             .manage
             .as_mut()
-            .map(|m| render::menus(m, theme, &locales, language, cx))
+            .map(|m| render::menus(m, theme, &locales, language, window, cx))
             .unwrap_or_default();
 
-        if manager
-            && let Some(m) = &self.manage
-            && m.project_menu_below.is_some()
-            && !m.project_handles.iter().any(|h| h.is_focused(window))
-            && let Some(focus) = m.project_handles.first()
-        {
-            focus.focus(window, cx);
-        }
         let prompt = if !creating {
             self.project_prompt(palette, sizes, window, cx)
         } else {
@@ -4125,6 +4109,24 @@ impl Render for ProjectsView {
             (None, None)
         };
         let drawer = self.library_drawer(palette, sizes, cx);
+        let overlay = self.library.menu.is_some()
+            || self.open_menu.is_some()
+            || self.library.editor_dialog.is_some()
+            || self.update_dialog.is_some()
+            || package_review.is_some()
+            || settings_dialog.is_some()
+            || prompt.is_some()
+            || packages_dialog.is_some()
+            || packages_menu.is_some()
+            || self.manage.as_ref().is_some_and(|m| {
+                m.workspace.filters.is_some()
+                    || m.workspace.bulk_menu.is_some()
+                    || m.row_menu.is_some()
+                    || m.version_menu_below.is_some()
+                    || m.project_menu_below.is_some()
+                    || m.unity_menu_below.is_some()
+            });
+        self.library.navigation.overlay(overlay, window, cx);
         let sidebar = if sizes.mobile {
             self.mobile_header(palette, sizes, cx).into_any_element()
         } else {
@@ -4132,6 +4134,8 @@ impl Render for ProjectsView {
         };
 
         div()
+            .track_focus(&root)
+            .on_key_down(library::workspace_key)
             .on_drop(cx.listener(Self::drop_import_files))
             .size_full()
             .relative()

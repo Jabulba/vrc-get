@@ -51,6 +51,15 @@ where
         Element::id(&self.inner)
     }
 
+    // The wrapper is the element GPUI visits when building the AccessKit tree.
+    fn a11y_role(&self) -> Option<gpui::Role> {
+        self.inner.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
+        self.inner.write_a11y_info(node);
+    }
+
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
     }

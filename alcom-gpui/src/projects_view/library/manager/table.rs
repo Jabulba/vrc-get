@@ -94,6 +94,39 @@ fn source(row: &PackageRowInfo) -> String {
 }
 
 impl ProjectsView {
+    pub(in crate::projects_view::library) fn focus_package_result(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(m) = self.manage.as_mut() else {
+            return;
+        };
+        let Some(list) = m.workspace.list.as_ref() else {
+            return;
+        };
+        let results = Results::new(m);
+        let Some(&row) = results.visible.get(index) else {
+            return;
+        };
+        let id = m.rows[row].id.clone();
+        let (_, focus) = m
+            .workspace
+            .keyboard_row
+            .insert((id, cx.focus_handle().tab_stop(true)));
+        // The end of a long list can still be unmeasured, so jump directly
+        // to its bottom instead of estimating the heights of intervening rows.
+        if index + 1 == results.visible.len() {
+            list.scroll_to_end();
+        } else {
+            list.scroll_to_reveal_item(index);
+        }
+        focus.focus(window, cx);
+        self.library.query_selected = false;
+        cx.notify();
+    }
+
     pub(super) fn package_table(
         &self,
         results: &Results,
@@ -105,6 +138,7 @@ impl ProjectsView {
         let columns = Columns::new(s);
         let n = results.visible.len();
         let all = results.marked == n && n > 0;
+        let partial = !all && results.marked > 0;
         let heading = columns
             .row()
             .h(px(if s.compact { 37. } else { 43. }))
@@ -117,8 +151,15 @@ impl ProjectsView {
             .child(
                 div()
                     .id("select-visible-packages")
+                    .control("Select visible packages", c)
+                    .role(gpui::Role::CheckBox)
+                    .aria_toggled(if partial {
+                        gpui::Toggled::Mixed
+                    } else {
+                        all.into()
+                    })
                     .cursor_pointer()
-                    .child(check(c, all, !all && results.marked > 0))
+                    .child(check(c, all, partial))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(m) = this.manage.as_mut() {
                             Results::new(m).mark(m, None, false);
@@ -173,7 +214,22 @@ impl ProjectsView {
             let Some(row) = m.rows.get(index) else {
                 return div().into_any_element();
             };
-            package_row(m, row, columns, s, c, cx).into_any_element()
+            package_row(m, row, columns, s, c, cx)
+                .on_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, w, cx| {
+                    if e.keystroke.modifiers.modified() {
+                        return;
+                    }
+                    let target = match e.keystroke.key.as_str() {
+                        "home" => 0,
+                        "end" => n - 1,
+                        "up" => i.saturating_sub(1),
+                        "down" => (i + 1).min(n - 1),
+                        _ => return,
+                    };
+                    v.focus_package_result(target, w, cx);
+                    cx.stop_propagation();
+                }))
+                .into_any_element()
         });
         table.child(list(state.clone(), render).flex_1().min_h_0().w_full())
     }
@@ -192,6 +248,16 @@ fn package_row(
     let id = row.id.clone();
     let name = line()
         .id(SharedString::from(format!("expand-{id}")))
+        .control(id.clone(), c)
+        .aria_description(row.display_name.clone())
+        .when_some(
+            m.workspace
+                .keyboard_row
+                .as_ref()
+                .filter(|(key, _)| key == &id),
+            |d, (_, handle)| d.track_focus(handle),
+        )
+        .aria_expanded(open)
         .gap(px(if s.inner < 900. { 8. } else { 11. }))
         .flex_1()
         .cursor_pointer()
@@ -258,6 +324,9 @@ fn package_row(
     let id = row.id.clone();
     let checkbox = div()
         .id(SharedString::from(format!("select-{id}")))
+        .control(format!("Select {id}"), c)
+        .role(gpui::Role::CheckBox)
+        .aria_toggled(selected.into())
         .cursor_pointer()
         .flex_shrink_0()
         .child(check(c, selected, false))
@@ -362,6 +431,8 @@ fn version_picker(
     let probe = MenuProbe::new(format!("manage-row-version-{id}"));
     let button = line()
         .id(SharedString::from(format!("version-{id}")))
+        .control(format!("Select version for {id}"), c)
+        .when(!enabled, |d| d.unavailable())
         .h(px(27.))
         .gap(px(8.))
         .text_color(c.text)
@@ -449,7 +520,8 @@ fn actions(
             .gap(px(4.))
             .px(px(4.))
             .text_size(px(13.))
-            .when(m.is_loading(), |d| d.opacity(0.5))
+            .aria_description(id.clone())
+            .when(m.is_loading(), |d| d.opacity(0.5).unavailable())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading())
                     && let Some(op) = m
@@ -501,6 +573,7 @@ fn actions(
             Tone::Bare,
             31.,
         )
+        .aria_label(format!("Actions for {id}"))
         .on_click(probe.click(&cx.entity().downgrade(), move |m, b, cx| {
             if !m.is_loading() {
                 m.row_menu = b.map(|b| (id.clone(), b));
@@ -536,6 +609,8 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
             links = links.child(
                 line()
                     .id(name)
+                    .control(name, c)
+                    .role(gpui::Role::Link)
                     .cursor_pointer()
                     .gap(px(6.))
                     .hover(|d| d.underline())

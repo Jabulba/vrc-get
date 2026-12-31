@@ -51,6 +51,8 @@ async fn search_fold_copy_and_reset(cx: &mut TestAppContext) {
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     click(cx, "log-details-1");
     view.read_with(cx, |v, _| {
         let s = &v.logs.as_ref().unwrap().session;

@@ -55,23 +55,17 @@ impl ProjectsView {
             .flex_shrink_0()
             .w(px(width))
             .when_some(self.library.list_focus.as_ref(), |d, focus| {
-                d.track_focus(focus)
+                d.track_focus(&focus.clone().tab_stop(true))
+                    .role(gpui::Role::ListBox)
+                    .aria_label("Projects")
+                    .aria_value(title(current).to_owned())
+                    .aria_description("Use the arrow keys, Home or End to select a project.")
+                    .keyboard_outline(c.accent)
             })
-            .on_key_down(
-                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                    let key = match (horizontal, event.keystroke.key.as_ref()) {
-                        (true, "left") => "up",
-                        (true, "right") => "down",
-                        (_, key) => key,
-                    };
-                    let projects = this.library_projects();
-                    if let Some(index) = this.library.next(key, &projects) {
-                        let path = projects[index].path().to_owned();
-                        this.inspect(path, window, cx);
-                        cx.stop_propagation();
-                    }
-                }),
-            );
+            .on_key_down(cx.listener({
+                let path = current.path().to_owned();
+                move |v, e, w, cx| v.project_key(&path, e, w, cx)
+            }));
         // GPUI's uniform_list scrolls vertically. On narrow windows keep the
         // full strip width for scrolling and build just the visible buttons.
         let picker = if horizontal {
@@ -141,7 +135,7 @@ impl ProjectsView {
             .flex_col()
             .pb(px(s.pad))
             .overflow_y_scroll()
-            .track_scroll(&self.library.detail_scroll)
+            .scroll_controls(&self.library.detail_scroll)
             .child(self.detail(current, detail_width, c, s, cx));
         div()
             .flex()
@@ -179,6 +173,8 @@ impl ProjectsView {
         };
         self.project_container(p, cx)
             .items_center()
+            .role(gpui::Role::ListBoxOption)
+            .aria_selected(active)
             .cursor_pointer()
             .rounded(px(10.))
             .when(s.inner <= STRIP_MAX_WIDTH, |d| d.w(px(ITEM_WIDTH)))
@@ -347,7 +343,8 @@ impl ProjectsView {
                 Tone::Bare,
                 s.control,
             )
-            .when(!p.is_exists(), |d| d.cursor_default().opacity(0.5))
+            .aria_label("Open project folder")
+            .when(!p.is_exists(), |d| d.unavailable().opacity(0.5))
             .when(p.is_exists(), |d| {
                 d.on_click(cx.listener(move |this, _, _, _| this.menu_open_directory(path.clone())))
             });
@@ -360,7 +357,8 @@ impl ProjectsView {
                 Tone::Bare,
                 s.control,
             )
-            .when(disabled, |d| d.cursor_default().opacity(0.5))
+            .aria_label("Launch options")
+            .when(disabled, |d| d.unavailable().opacity(0.5))
             .when(!disabled, |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.open_launch_options_dialog(path.clone(), cx)

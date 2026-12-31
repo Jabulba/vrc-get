@@ -89,6 +89,27 @@ impl MenuItem {
     }
 }
 
+/// Preserve the active item when the host redraws an open menu. On entry
+/// (or after a change disables that item), start at the first enabled action.
+pub(crate) fn focus_menu(
+    items: &[MenuItem],
+    handles: &mut Vec<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    handles.resize_with(items.len(), || cx.focus_handle());
+    let mut enabled = handles
+        .iter()
+        .zip(items)
+        .filter_map(|(h, item)| (!item.disabled).then_some(h));
+    if let Some(first) = enabled.next()
+        && !first.is_focused(window)
+        && !enabled.any(|h| h.is_focused(window))
+    {
+        first.focus(window, cx);
+    }
+}
+
 pub(crate) fn menu_panel_sized(
     name: &SharedString,
     items: &[MenuItem],
@@ -133,7 +154,8 @@ pub(crate) fn menu_panel_sized(
     if let Some(on_escape) = on_escape {
         let on_dismiss = on_escape.clone();
         menu = menu.on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
-            if event.keystroke.key.as_str() == "escape" {
+            if matches!(event.keystroke.key.as_str(), "escape" | "tab") {
+                cx.stop_propagation();
                 on_escape(window, cx);
             }
         });
@@ -146,7 +168,8 @@ pub(crate) fn menu_panel_sized(
     // pool does not cover are skipped by the arrow keys (a short pool
     // degrades to click-only rows instead of panicking at the pool
     // index — the manage filter menu's contract violation).
-    let nav_disabled = nav_disabled_mask(items, item_handles);
+    let nav_disabled = Rc::new(nav_disabled_mask(items, item_handles));
+    let handles = Rc::new(item_handles.to_vec());
 
     if items.iter().any(|item| item.icon.is_some()) {
         menu = menu.rounded(px(12.)).p(px(5.)).shadow_lg();
@@ -161,6 +184,8 @@ pub(crate) fn menu_panel_sized(
                 MENU_ITEM_ID_BASE + index,
             ))
             .role(Role::MenuItem)
+            .aria_label(item.label.clone())
+            .when_some(item.checked, |d, checked| d.aria_toggled(checked.into()))
             .flex()
             .items_center()
             .gap(spacing.sp_2)
@@ -236,7 +261,7 @@ pub(crate) fn menu_panel_sized(
             }
 
             // Arrow-key navigation across navigable items (radix wraps).
-            let handles: Vec<FocusHandle> = item_handles.to_vec();
+            let handles = handles.clone();
             let nav_disabled = nav_disabled.clone();
             let len = items.len();
             row = row.on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {

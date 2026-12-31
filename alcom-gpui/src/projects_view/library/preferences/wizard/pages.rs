@@ -428,6 +428,7 @@ impl Page {
                 };
                 line()
                     .id(page.id())
+                    .control(label(Some(page)), c)
                     .flex_shrink_0()
                     .py(px(if self.s.compact { 9. } else { 14. }))
                     .when(index > 0, |d| d.border_t_1().border_color(c.border))

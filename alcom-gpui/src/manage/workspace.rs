@@ -29,6 +29,7 @@ pub(crate) struct Workspace {
     pub tab: Tab,
     pub expanded: Option<String>,
     pub list: Option<ListState>,
+    pub keyboard_row: Option<(String, FocusHandle)>,
     pub filters: Option<FocusHandle>,
     pub bulk_menu: Option<FocusHandle>,
     pub review: Review,

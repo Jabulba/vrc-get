@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn columns(width: f32) -> usize {
+pub(super) fn columns(width: f32) -> usize {
     if width >= 1340. {
         4
     } else if width > 795. {
@@ -81,7 +81,7 @@ impl ProjectsView {
             .flex_shrink_0()
             .overflow_hidden()
             .child(
-                self.inspect_button(p, "cover", cx)
+                self.inspect_button(p, "cover", c, cx)
                     .size_full()
                     .child(self.artwork(p, height, false)),
             )
@@ -106,7 +106,7 @@ impl ProjectsView {
             .h(px(28.))
             .gap(px(6.))
             .child(
-                self.inspect_button(p, "name", cx)
+                self.inspect_button(p, "name", c, cx)
                     .truncate()
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(if tight { 16. } else { 17.5 }))

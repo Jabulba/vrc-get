@@ -20,7 +20,7 @@ impl ProjectsView {
             .focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
-        if !focus.is_focused(window) {
+        if !focus.contains_focused(window, cx) {
             focus.focus(window, cx);
         }
         let screen = self.packages.as_ref()?;
@@ -96,7 +96,7 @@ impl ProjectsView {
             };
             dialog.buttons.push(
                 c.button("register-folders", label, None, Tone::Primary, s.control)
-                    .when(selected == 0, |b| b.opacity(0.45).cursor_default())
+                    .when(selected == 0, |b| b.opacity(0.45).unavailable())
                     .when(selected > 0, |b| {
                         b.on_click(cx.listener(|this, _, _, cx| {
                             this.packages.as_mut().unwrap().register_folders();
@@ -202,6 +202,10 @@ impl ProjectsView {
             };
             let entry = line()
                 .id(("candidate-folder", index))
+                .control(choice.path.to_string_lossy().into_owned(), c)
+                .role(gpui::Role::CheckBox)
+                .aria_toggled(selected.into())
+                .when(!valid, |d| d.unavailable())
                 .flex_shrink_0()
                 .line_height(px(18.))
                 .border_t_1()

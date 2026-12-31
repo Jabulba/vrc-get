@@ -166,6 +166,10 @@ impl ProjectsView {
             .child(
                 line()
                     .id("show-local-packages")
+                    .control("Show in Manage", c)
+                    .role(gpui::Role::Switch)
+                    .aria_toggled(shown.into())
+                    .when(screen.local.saving_visibility(), |d| d.unavailable())
                     .text_size(px(if mobile { 12. } else { 13. }))
                     .text_color(c.sub)
                     .font_weight(FontWeight::MEDIUM)
@@ -185,7 +189,7 @@ impl ProjectsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&screen.local.scroll)
+            .scroll_controls(&screen.local.scroll)
             .pt(px(if s.compact {
                 18.
             } else if mobile {
@@ -312,7 +316,7 @@ impl ProjectsView {
         )
         .when(s.inner < 700., |b| b.px(px(10.)).text_size(px(13.)))
         .when(s.inner < 365., |b| b.px(px(7.)).text_size(px(12.)))
-        .when(busy, |b| b.opacity(0.5).cursor_default())
+        .when(busy, |b| b.opacity(0.5).unavailable())
         .when(!busy, |b| {
             b.on_click(cx.listener(|this, _, _, cx| {
                 this.packages.as_mut().unwrap().start_add_user_packages();
@@ -448,6 +452,8 @@ impl ProjectsView {
         let path = pkg.path.clone();
         let summary = line()
             .id("local-summary")
+            .control(display_name(pkg).to_owned(), c)
+            .aria_expanded(open)
             .group("package-summary")
             .cursor_pointer()
             .flex_1()
@@ -496,6 +502,7 @@ impl ProjectsView {
                         Tone::Bare,
                         s.control,
                     )
+                    .aria_label("Open package folder")
                     .on_click(
                         cx.listener(move |this, _, _, _| this.menu_open_directory(folder.clone())),
                     ),
@@ -509,6 +516,7 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
+                .aria_label("Package actions")
                 .on_click(cx.listener(move |this, e: &gpui::ClickEvent, w, cx| {
                     this.open_local_menu(&menu, e.position(), false, w, cx)
                 })),
@@ -556,6 +564,7 @@ impl ProjectsView {
                     .child(code(id.clone(), c).text_color(c.text))
                     .child(
                         c.button("local-copy-id", "", Some(Icon::Copy), Tone::Bare, 25.)
+                            .aria_label("Copy package ID")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.copy_local(id.clone(), "Package ID copied", cx)
                             })),
@@ -665,6 +674,7 @@ impl ProjectsView {
                 list = list.child(
                     line()
                         .id(("local-project", i))
+                        .control(format!("Manage {}", collection::title(p)), c)
                         .flex_shrink_0()
                         .cursor_pointer()
                         .gap(px(if s.inner <= 790. { 10. } else { 13. }))

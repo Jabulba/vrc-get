@@ -81,6 +81,8 @@ async fn later_keeps_the_mobile_reminder_until_a_successful_recheck(cx: &mut Tes
         cx.notify();
     });
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     let modal = cx.debug_bounds("update-dialog").unwrap();
     for id in ["update-later", "update-install", "update-changelog"] {
         let bounds = cx.debug_bounds(id).unwrap();

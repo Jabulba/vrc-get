@@ -160,6 +160,8 @@ impl ProjectsView {
         let locked = flow.locked();
         let card = column()
             .id("alcom-update")
+            .role(gpui::Role::Dialog)
+            .aria_label(title(flow))
             .debug_selector(|| "update-dialog".into())
             .track_focus(&focus)
             .on_action(|_: &RefreshProjects, _, cx| cx.stop_propagation())
@@ -320,6 +322,10 @@ impl Modal {
         let glyph = icon.filter(|_| !(self.tiny && matches!(tone, Tone::Primary)));
         palette
             .button(id, label, glyph, tone, height)
+            .when(action == Dismiss, |d| d.aria_label("Close update"))
+            .when(self.selected == Some(action), |d| {
+                d.aria_active_descendant()
+            })
             .debug_selector(move || id.into())
             .flex_shrink_0()
             .when(self.small, |b| {

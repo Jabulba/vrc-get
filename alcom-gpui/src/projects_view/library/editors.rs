@@ -217,7 +217,6 @@ impl ProjectsView {
                     s.control,
                 )
                 .debug_selector(|| "download-hub".into())
-                .map(|b| action(b, c))
                 .on_click(cx.listener(|v, _, _, cx| {
                     let url = v.tr("setup:unity-hub:unity hub link");
                     if let Err(error) = crate::setup::open_download_url(&url) {
@@ -242,7 +241,6 @@ impl ProjectsView {
                 s.control,
             )
             .debug_selector(|| "open-unity-hub".into())
-            .map(|b| action(b, c))
             .on_click(cx.listener(|v, _, _, cx| {
                 if let Err(error) = alcom_core::os::open_that(INSTALL) {
                     v.push_thrown_error(error.into(), cx);
@@ -267,7 +265,7 @@ impl ProjectsView {
                     line()
                         .id("editor-settings")
                         .debug_selector(|| "editor-settings".into())
-                        .map(|b| action(b, c))
+                        .control("Unity settings", c)
                         .text_color(c.accent)
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
@@ -292,9 +290,9 @@ impl ProjectsView {
                 s.control,
             )
             .debug_selector(|| "check-editors".into())
-            .when(busy, |b| b.opacity(0.55).cursor_default())
+            .when(busy, |b| b.opacity(0.55).unavailable())
             .when(!busy, |b| {
-                action(b, c).on_click(cx.listener(|v, _, _, cx| v.check_editors(true, cx)))
+                b.on_click(cx.listener(|v, _, _, cx| v.check_editors(true, cx)))
             });
         let modal = ResourceDialog {
             title: "Install Unity",
@@ -305,25 +303,8 @@ impl ProjectsView {
             body,
             buttons: vec![check],
         };
-        let shade = Self::dialog_surface(modal, c, s, w, cx, Self::dismiss_editor_dialog)?;
-        Some(shade.on_key_down(|event, w, cx| {
-            if event.keystroke.key == "tab" {
-                cx.stop_propagation();
-                if event.keystroke.modifiers.shift {
-                    w.focus_prev(cx);
-                } else {
-                    w.focus_next(cx);
-                }
-            }
-        }))
+        self.dialog_surface(modal, c, s, w, cx, Self::dismiss_editor_dialog)
     }
-}
-
-fn action(button: Stateful<Div>, c: Palette) -> Stateful<Div> {
-    button
-        .focusable()
-        .tab_stop(true)
-        .focus_visible(move |d| d.border_1().border_color(c.accent))
 }
 
 fn install_row(

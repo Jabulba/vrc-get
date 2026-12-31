@@ -12,6 +12,7 @@ mod incoming;
 mod legacy;
 mod logs;
 mod manager;
+mod navigation;
 mod preferences;
 mod prompt;
 mod repositories;
@@ -29,6 +30,7 @@ use alcom_core::config::{LibraryAccent, LibraryView, ProjectLibrary};
 use gpui::{ScrollHandle, UniformListScrollHandle, WeakEntity};
 pub(crate) use legacy::LegacyMigration;
 use listing::{PackageAction, ProjectTypeKind, SortingKey};
+use navigation::Control;
 use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
@@ -51,6 +53,7 @@ pub(super) enum Panel {
 
 #[derive(Default)]
 pub(super) struct Library {
+    pub(super) navigation: navigation::Navigation,
     editor_missing: bool,
     pub(super) editor_dialog: Option<editors::EditorDialog>,
     prefs: ProjectLibrary,
@@ -120,22 +123,9 @@ impl Library {
         self.selected = Some(path);
         self.detail_scroll.set_offset(Default::default());
     }
-
-    fn next(&self, name: &str, projects: &[&TauriProject]) -> Option<usize> {
-        let last = projects.len().checked_sub(1)?;
-        let index = projects
-            .iter()
-            .position(|p| Some(p.path()) == self.selected.as_deref())
-            .unwrap_or(0);
-        match name {
-            "up" => Some(index.saturating_sub(1)),
-            "down" => Some((index + 1).min(last)),
-            "home" => Some(0),
-            "end" => Some(last),
-            _ => None,
-        }
-    }
 }
+
+pub(super) use navigation::workspace_key;
 
 impl ProjectsView {
     fn library_source(&self) -> &[TauriProject] {
@@ -162,6 +152,7 @@ impl ProjectsView {
             .collect()
     }
 
+    #[cfg(test)]
     pub(super) fn library_projects(&self) -> Vec<&TauriProject> {
         let source = self.library_source();
         self.library_order().iter().map(|&i| &source[i]).collect()
@@ -461,7 +452,11 @@ impl ProjectsView {
         .detach();
     }
 
-    pub(super) fn library_menu(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn library_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let Some(Panel::Sort(point)) = self.library.menu else {
             return None;
         };
@@ -484,9 +479,7 @@ impl ProjectsView {
             })
             .on_select(on_view_action(&weak, Self::reverse_sort_order)),
         );
-        self.library
-            .menu_focus
-            .resize_with(items.len(), || cx.focus_handle());
+        focus_menu(&items, &mut self.library.menu_focus, window, cx);
         Some(
             ContextMenu::new("library-options", items, &self.library.menu_focus)
                 .open_at(Some(point))

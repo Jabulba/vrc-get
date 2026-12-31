@@ -13,7 +13,7 @@ impl Prompt {
             },
             Tone::Primary,
         )
-        .when(pending, |b| b.opacity(0.6).cursor_default())
+        .when(pending, |b| b.opacity(0.6).unavailable())
     }
 
     pub(super) fn missing_editor(self, version: &str, not_found: bool) -> Div {
@@ -100,6 +100,9 @@ impl ProjectsView {
                             d.selected.as_ref() == Some(&path),
                         )
                         .id(("editor", i))
+                        .control(format!("Unity {} at {path}", installation.version), c)
+                        .role(gpui::Role::RadioButton)
+                        .aria_toggled((d.selected.as_ref() == Some(&path)).into())
                         .debug_selector(move || format!("editor-{i}"))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(ProjectDialog::UnitySelector(d)) = &mut v.dialog {
@@ -111,6 +114,9 @@ impl ProjectsView {
                     .child(
                         line()
                             .id("remember-editor")
+                            .control("Remember for this project", c)
+                            .role(gpui::Role::CheckBox)
+                            .aria_toggled(d.keep_using.into())
                             .debug_selector(|| "remember-editor".into())
                             .text_color(c.text)
                             .gap(px(10.))
@@ -126,7 +132,7 @@ impl ProjectsView {
                     );
                 modal.buttons.push(
                     p.button("open-editor", "Open Unity", Tone::Primary)
-                        .when(d.selected.is_none(), |b| b.opacity(0.45).cursor_default())
+                        .when(d.selected.is_none(), |b| b.opacity(0.45).unavailable())
                         .when(d.selected.is_some(), |b| {
                             b.on_click(cx.listener(|v, _, _, cx| v.unity_selector_continue(cx)))
                         }),

@@ -99,7 +99,9 @@ impl ProjectsView {
             .absolute()
             .top(y.max(px(6.)))
             .left(x)
-            .track_focus(&menu.focus)
+            .focus_scope(&menu.focus)
+            .role(gpui::Role::Menu)
+            .aria_label("User package actions")
             .occlude()
             .rounded(px(12.))
             .w(width)
@@ -110,6 +112,7 @@ impl ProjectsView {
             .shadow_lg()
             .p(px(6.))
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.dialog_scroll)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.packages.as_mut().unwrap().local.menu = None;
                 cx.notify();
@@ -170,9 +173,15 @@ impl ProjectsView {
                                 .child(path.clone()),
                         );
                 }
-                panel = panel.child(option.id(("local-install", i)).on_click(cx.listener(
-                    move |this, _, _, cx| this.manage_local(&folder, path.clone(), true, cx),
-                )));
+                panel = panel.child(
+                    option
+                        .id(("local-install", i))
+                        .control(title.to_owned(), c)
+                        .role(gpui::Role::MenuItem)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.manage_local(&folder, path.clone(), true, cx)
+                        })),
+                );
             }
         } else {
             for (action, icon, title) in [
@@ -185,10 +194,13 @@ impl ProjectsView {
                 if remove {
                     panel = panel.child(div().flex_shrink_0().my(px(6.)).h(px(1.)).bg(c.border));
                 }
-                panel =
-                    panel.child(entry(icon, title, remove).id(title).on_click(
-                        cx.listener(move |this, _, _, cx| this.local_action(action, cx)),
-                    ));
+                panel = panel.child(
+                    entry(icon, title, remove)
+                        .id(title)
+                        .control(title, c)
+                        .role(gpui::Role::MenuItem)
+                        .on_click(cx.listener(move |this, _, _, cx| this.local_action(action, cx))),
+                );
             }
         }
         Some(

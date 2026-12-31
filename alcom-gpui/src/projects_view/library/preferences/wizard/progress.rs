@@ -136,6 +136,11 @@ impl Page {
                 let last = i + 1 == count;
                 line()
                     .id(("setup-step", i))
+                    .role(gpui::Role::ListItem)
+                    .aria_label(label(page))
+                    .aria_selected(current)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
                     .relative()
                     .flex_shrink_0()
                     .h(px(row))
@@ -183,7 +188,8 @@ impl Page {
                         .child(label(page))
                     })
                     .when_some(page.filter(|_| done && !current), |d, page| {
-                        d.cursor_pointer()
+                        d.control(label(Some(page)), self.c)
+                            .cursor_pointer()
                             .hover(|d| d.text_color(rgb(0xffffff)))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.setup.as_mut().unwrap().goto(page);

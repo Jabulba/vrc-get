@@ -210,6 +210,8 @@ impl Page {
                     );
                 column()
                     .id(("preview", layout as usize))
+                    .control(name, c)
+                    .aria_toggled(selected.into())
                     .debug_selector(move || name.into())
                     .flex_1()
                     .cursor_pointer()
@@ -271,6 +273,7 @@ impl Page {
                 if selected { Tone::Active } else { Tone::Bare },
                 s.control - 8.,
             )
+            .aria_toggled(selected.into())
             .debug_selector(move || label.into())
             .text_size(px(13.))
         };
@@ -307,6 +310,8 @@ impl Page {
                     let selected = color == prefs.accent;
                     line()
                         .id(("settings-accent", color as usize))
+                        .control(format!("{color:?} accent"), c)
+                        .aria_toggled(selected.into())
                         .debug_selector(move || format!("{color:?}"))
                         .cursor_pointer()
                         .size(px(29.))
@@ -360,18 +365,28 @@ impl Page {
                 Row::new(
                     "Collapse sidebar",
                     "Show only the navigation icons.",
-                    self.toggle("collapse-settings", prefs.collapsed, cx, |v, on, cx| {
-                        v.library.prefs.collapsed = on;
-                        v.store_preferences(cx);
-                    }),
+                    self.toggle(
+                        "collapse-settings",
+                        "Collapse sidebar",
+                        prefs.collapsed,
+                        cx,
+                        |v, on, cx| {
+                            v.library.prefs.collapsed = on;
+                            v.store_preferences(cx);
+                        },
+                    ),
                 )
             },
             Row::new(
                 "Animations",
                 "",
-                self.toggle("animations", d.gui_animation, cx, |v, on, _| {
-                    v.settings_form_mut().unwrap().set_gui_animation(on)
-                }),
+                self.toggle(
+                    "animations",
+                    "Animations",
+                    d.gui_animation,
+                    cx,
+                    |v, on, _| v.settings_form_mut().unwrap().set_gui_animation(on),
+                ),
             ),
         ];
         if v.setup.is_some() {
@@ -387,9 +402,15 @@ impl Page {
         prefs: &ProjectLibrary,
         cx: &mut Context<ProjectsView>,
     ) -> impl IntoElement {
-        self.toggle("settings-covers", !prefs.hide_covers, cx, |v, on, cx| {
-            v.library.prefs.hide_covers = !on;
-            v.store_preferences(cx);
-        })
+        self.toggle(
+            "settings-covers",
+            "Project covers",
+            !prefs.hide_covers,
+            cx,
+            |v, on, cx| {
+                v.library.prefs.hide_covers = !on;
+                v.store_preferences(cx);
+            },
+        )
     }
 }

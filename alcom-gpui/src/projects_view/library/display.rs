@@ -21,6 +21,8 @@ impl ProjectsView {
                 if open { Tone::Active } else { Tone::Solid },
                 s.control,
             )
+            .aria_label("Display options")
+            .aria_expanded(open)
             .when(!open, |d| d.bg(c.field))
             .when(open, |d| d.border_color(c.tint))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -41,9 +43,12 @@ impl ProjectsView {
         let max_height = window.viewport_size().height - px(24.);
         let content = self
             .display_options(c, s, cx)
-            .track_focus(focus)
+            .role(gpui::Role::Dialog)
+            .aria_label("Display options")
+            .focus_scope(focus)
             .max_h(max_height)
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.dialog_scroll)
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_display(cx)))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
@@ -85,6 +90,7 @@ impl ProjectsView {
                 .px(px(6.))
                 .flex_1()
                 .text_size(px(12.5))
+                .aria_toggled(active.into())
                 .when(active, |d| d.bg(c.hover).text_color(c.text))
         };
         let density = tabs().children([(false, "Comfortable"), (true, "Compact")].map(
@@ -99,6 +105,10 @@ impl ProjectsView {
         let covers = !self.library.prefs.hide_covers;
         let switch = div()
             .id("project-covers")
+            .control("Project covers", c)
+            .role(gpui::Role::Switch)
+            .when(covers, |d| d.keyboard_outline(c.on_accent))
+            .aria_toggled(covers.into())
             .flex()
             .items_center()
             .rounded_full()
@@ -141,6 +151,8 @@ impl ProjectsView {
                 let active = self.library.prefs.accent == accent;
                 div()
                     .id(("accent", accent as usize))
+                    .control(format!("{accent:?} accent"), c)
+                    .aria_toggled(active.into())
                     .cursor_pointer()
                     .rounded_full()
                     .size(px(30.))
@@ -202,6 +214,7 @@ impl ProjectsView {
                     )
                     .child(
                         c.button("dismiss-display", "", Some(Icon::X), Tone::Bare, 28.)
+                            .aria_label("Close display options")
                             .mr(px(-5.))
                             .on_click(cx.listener(|this, _, _, cx| this.close_display(cx))),
                     ),
@@ -220,6 +233,7 @@ impl ProjectsView {
                     Tone::Bare,
                     28.,
                 )
+                .debug_selector(|| "reset-display".into())
                 .px(px(5.))
                 .justify_start()
                 .text_size(px(12.5))

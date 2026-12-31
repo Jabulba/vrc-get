@@ -219,12 +219,17 @@ impl Page {
     pub(super) fn toggle(
         self,
         id: &'static str,
+        label: &'static str,
         enabled: bool,
         cx: &mut Context<ProjectsView>,
         change: impl Fn(&mut ProjectsView, bool, &mut Context<ProjectsView>) + 'static,
     ) -> Stateful<Div> {
         switch(self.c, enabled)
             .id(id)
+            .control(label, self.c)
+            .role(gpui::Role::Switch)
+            .when(enabled, |d| d.keyboard_outline(self.c.on_accent))
+            .aria_toggled(enabled.into())
             .debug_selector(move || id.into())
             .flex_shrink_0()
             .cursor_pointer()
@@ -252,6 +257,8 @@ impl Page {
         };
         let control = line()
             .id(label)
+            .control(label, c)
+            .aria_value(current.label())
             .debug_selector(move || label.into())
             .flex_shrink_0()
             .h(px(s.control))
@@ -318,6 +325,8 @@ impl ProjectsView {
         Some(
             column()
                 .id("setting-choices")
+                .role(gpui::Role::Menu)
+                .aria_label("Settings choices")
                 .absolute()
                 .left(x)
                 .top(y.max(px(7.)))
@@ -353,7 +362,7 @@ impl ProjectsView {
                             let choice = menu.choices[menu.selected];
                             v.choose_setting(choice, w, cx);
                         }
-                        "escape" => {
+                        "escape" | "tab" => {
                             v.library.preferences.menu = None;
                             w.blur(cx);
                         }
@@ -366,6 +375,10 @@ impl ProjectsView {
                     let active = choice == m.current;
                     line()
                         .id(("settings-choice", i))
+                        .role(gpui::Role::MenuItem)
+                        .aria_label(choice.label())
+                        .aria_selected(active)
+                        .when(m.selected == i, |d| d.aria_active_descendant())
                         .debug_selector(move || choice.label().into())
                         .justify_between()
                         .h(px(34.))

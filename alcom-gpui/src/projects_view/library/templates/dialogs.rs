@@ -255,15 +255,20 @@ impl ProjectsView {
         }
         let ws = &mut self.library.templates;
         let focus = ws.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        let input = ws
-            .input_focus
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
         if ws.menu.is_none() {
-            if ws.pending_focus {
+            if ws.pending_focus
+                && let Some(field) = ws.input.as_ref()
+            {
                 ws.pending_focus = false;
-                input.focus(window, cx);
-            } else if !focus.contains_focused(window, cx) && !input.is_focused(window) {
+                ws.input_handle(field, cx).focus(window, cx);
+            } else if let Some((field, _)) = ws
+                .fields
+                .get_mut()
+                .iter()
+                .find(|(_, h)| h.is_focused(window))
+            {
+                ws.input = Some(field.clone());
+            } else if !focus.contains_focused(window, cx) {
                 focus.focus(window, cx);
             }
         }
@@ -310,7 +315,7 @@ impl ProjectsView {
                         s.control,
                     )
                     .debug_selector(|| "apply-template-import".into())
-                    .when(n == 0, |d| d.opacity(0.45).cursor_default())
+                    .when(n == 0, |d| d.opacity(0.45).unavailable())
                     .when(n > 0, |d| {
                         d.on_click(cx.listener(|v, _, _, cx| v.apply_import(cx)))
                     }),
@@ -469,6 +474,10 @@ impl ProjectsView {
             list = list.child(
                 line()
                     .id(("incoming-template", index))
+                    .control(name.clone(), c)
+                    .role(gpui::Role::CheckBox)
+                    .aria_toggled(item.selected.into())
+                    .when(item.data.is_none(), |d| d.unavailable())
                     .debug_selector(move || format!("incoming-template-{index}"))
                     .gap(px(12.))
                     .p(px(if w.viewport_size().width < px(500.) {

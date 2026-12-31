@@ -123,11 +123,13 @@ impl ProjectsView {
         let overlay = entry.category() == Category::Builtin;
         let id = entry.info.id.clone();
         let button = if overlay {
-            cover_button("template-star")
+            cover_button("template-star").control("Favorite", c)
         } else {
             c.button("template-star", "", None, Tone::Bare, 28.)
         };
         button
+            .aria_label(format!("Favorite {}", entry.info.display_name))
+            .aria_toggled(star.into())
             .child(collection::favorite_icon(
                 star,
                 if overlay { rgb(0xffffff) } else { c.sub },
@@ -152,7 +154,9 @@ impl ProjectsView {
     ) -> Stateful<Div> {
         let id = entry.info.id.clone();
         let button = if overlay {
-            cover_button("start-template").child(mark(Icon::Plus, 17., rgb(0xffffff)))
+            cover_button("start-template")
+                .control("New project", c)
+                .child(mark(Icon::Plus, 17., rgb(0xffffff)))
         } else {
             c.button(
                 "start-template",
@@ -164,8 +168,9 @@ impl ProjectsView {
             .px(px(11.))
             .text_size(px(13.))
         };
+        let button = button.aria_label(format!("New project from {}", entry.info.display_name));
         if !entry.usable() {
-            return button.opacity(0.45).cursor_default();
+            return button.opacity(0.45).unavailable();
         }
         button.on_click(cx.listener(move |v, _, _, cx| {
             let screen = v.packages.as_ref().unwrap();
@@ -273,6 +278,8 @@ impl ProjectsView {
             );
         let summary = div()
             .id("template-summary")
+            .control(e.info.display_name.clone(), c)
+            .aria_expanded(open)
             .relative()
             .size_full()
             .rounded(px(12.))
@@ -408,6 +415,8 @@ impl ProjectsView {
         };
         let summary = line()
             .id("template-summary")
+            .control(e.info.display_name.clone(), c)
+            .aria_expanded(open)
             .group("summary")
             .cursor_pointer()
             .flex_1()
@@ -453,6 +462,7 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
+                .aria_label("Template actions")
                 .on_click(cx.listener(
                     move |v, event: &gpui::ClickEvent, w, cx| {
                         v.row_menu(&menu, event.position(), w, cx)
@@ -512,6 +522,7 @@ impl ProjectsView {
                 .child(mono(id.clone(), c).text_color(c.text))
                 .child(
                     c.button("copy-template-id", "", Some(Icon::Copy), Tone::Bare, 26.)
+                        .aria_label("Copy template ID")
                         .on_click(cx.listener(move |v, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
                             v.push_toast(ToastKind::Success, "Template ID copied", cx);

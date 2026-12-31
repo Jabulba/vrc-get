@@ -44,8 +44,13 @@ impl ProjectsView {
             .text_size(px(14.))
             .line_height(px(19.))
             .text_color(c.text)
-            .track_focus(&focus)
+            .focus_scope(&focus)
+            .role(gpui::Role::Dialog)
+            .aria_label("Review package changes")
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key == "tab" {
+                    return;
+                }
                 if e.keystroke.key == "escape"
                     && let Some(m) = this.manage.as_mut()
                 {
@@ -208,6 +213,7 @@ impl ProjectsView {
             .id("package-review-content")
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.dialog_scroll)
             .max_h((size.height - px(110.)).max(px(30.)))
             .px(px(padding))
             .pt(px(24.))
@@ -225,6 +231,7 @@ impl ProjectsView {
                     )
                     .child(
                         c.button("close-package-review", "", Some(Icon::X), Tone::Bare, 28.)
+                            .aria_label("Close review")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(m) = this.manage.as_mut() {
                                     m.dismiss_review(cx)
@@ -285,6 +292,7 @@ impl ProjectsView {
                         .flex_1()
                         .px(px(4.))
                         .text_size(px(13.))
+                        .aria_toggled((betas == beta).into())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if betas != beta
                                 && let Some(m) = this.manage.as_mut()
@@ -300,6 +308,9 @@ impl ProjectsView {
                 content = content.child(
                     line()
                         .id("skip-package-major")
+                        .control("Skip major upgrades", c)
+                        .role(gpui::Role::CheckBox)
+                        .aria_toggled(skip.into())
                         .h(px(25.))
                         .gap(px(10.))
                         .mb(px(10.))
@@ -383,6 +394,9 @@ impl ProjectsView {
                 content = content.child(
                     line()
                         .id("backup-before-package-changes")
+                        .control("Back up before applying", c)
+                        .role(gpui::Role::CheckBox)
+                        .aria_toggled(backup.into())
                         .mt(px(16.))
                         .gap(px(11.))
                         .cursor_pointer()
@@ -437,7 +451,7 @@ impl ProjectsView {
                 Tone::Primary,
                 s.control,
             )
-            .when(!apply, |b| b.opacity(0.45).cursor_default())
+            .when(!apply, |b| b.opacity(0.45).unavailable())
             .when(apply, |b| {
                 b.on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(m) = this.manage.as_mut() {
@@ -486,7 +500,7 @@ fn version_chip(c: Palette, version: String) -> Div {
         .child(version)
 }
 
-fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> Div {
+fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> Stateful<Div> {
     use ChangeKind::*;
     let (action, version) = match &row.kind {
         UpgradeMajor {
@@ -536,6 +550,9 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> Div {
         }
     };
     line()
+        .id(SharedString::from(row.package_id.clone()))
+        .role(gpui::Role::ListItem)
+        .aria_label(format!("{action} {} {version}", row.display_name))
         .border_t_1()
         .border_color(c.border)
         .py(px(11.))

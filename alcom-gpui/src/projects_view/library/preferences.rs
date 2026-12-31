@@ -169,7 +169,7 @@ impl ProjectsView {
             .min_h_0()
             .overflow_y_scroll()
             .pb(px(s.pad))
-            .track_scroll(&self.library.preferences.scroll);
+            .scroll_controls(&self.library.preferences.scroll);
         let body = match &screen.load {
             SettingsLoad::Loaded(data) => {
                 let groups = page.sections(self, data, cx);
@@ -367,6 +367,9 @@ impl Page {
             let ink = if active { c.accent } else { c.sub };
             line()
                 .id(("settings-tab", tab as usize))
+                .control(tab.label(), c)
+                .role(gpui::Role::Tab)
+                .aria_selected(active)
                 .gap(px(7.))
                 .justify_center()
                 .debug_selector(move || format!("settings-{}", tab.label()))

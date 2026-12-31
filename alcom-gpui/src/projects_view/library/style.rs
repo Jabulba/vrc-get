@@ -154,6 +154,21 @@ impl Palette {
         let empty = label.is_empty();
         div()
             .id(id)
+            .control(label.clone(), self)
+            // GPUI paints borders over inset shadows. Keep a contrasting
+            // inner edge on filled buttons, and recolor the full outline.
+            .when(matches!(tone, Tone::Primary), |d| {
+                d.focus_visible(move |s| {
+                    s.border_color(self.text).shadow(vec![
+                        gpui::BoxShadow::new(px(0.), px(0.), self.on_accent.into())
+                            .spread_radius(px(3.))
+                            .inset(),
+                    ])
+                })
+            })
+            .when(matches!(tone, Tone::Outline), |d| {
+                d.focus_visible(move |s| s.border_color(self.text).bg(self.tint))
+            })
             .flex()
             .items_center()
             .justify_center()

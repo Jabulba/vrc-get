@@ -250,7 +250,7 @@ impl ProjectsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&screen.sources.scroll)
+            .scroll_controls(&screen.sources.scroll)
             .pb(px(s.pad));
         if !groups.builtin.is_empty() {
             scroll = scroll.child(self.repository_group("Built-in", &groups.builtin, c, s, cx));
@@ -365,7 +365,7 @@ impl ProjectsView {
                     )
                     .when(narrow, |b| b.px(px(10.)).gap(px(6.)).text_size(px(13.)))
                     .when(stacked && i == 2, |b| b.ml_auto())
-                    .when(!enabled, |b| b.opacity(0.48).cursor_default())
+                    .when(!enabled, |b| b.opacity(0.48).unavailable())
                     .when(enabled, |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| {
                             this.library.query_selected = false;
@@ -558,6 +558,8 @@ impl ProjectsView {
         let expand_id = row.id.to_owned();
         let main = line()
             .id(SharedString::from(format!("expand-{}", row.id)))
+            .control(row.name.to_owned(), c)
+            .aria_expanded(open)
             .cursor_pointer()
             .h_full()
             .flex_1()
@@ -574,6 +576,10 @@ impl ProjectsView {
         let id = row.id.to_owned();
         let toggle = line()
             .id(SharedString::from(format!("visibility-{id}")))
+            .control(format!("Show {}", row.name), c)
+            .role(gpui::Role::Switch)
+            .aria_toggled(visible.into())
+            .when(screen.repository_busy(), |d| d.unavailable())
             .cursor_pointer()
             .gap(px(12.))
             .flex_shrink_0()
@@ -657,6 +663,7 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
+                .aria_label(format!("Actions for {}", row.name))
                 .on_click(cx.listener(
                     move |this, event: &gpui::ClickEvent, window, cx| {
                         this.open_source_menu(&menu_id, event.position(), false, window, cx);
@@ -730,6 +737,7 @@ impl ProjectsView {
                             Tone::Bare,
                             25.,
                         )
+                        .aria_label("Copy repository ID")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.copy_source(id.clone(), "Repository ID copied", cx)
                         })),

@@ -37,7 +37,6 @@ fn filters_and_selection_use_identity_not_display_name() {
     assert_eq!(view.library_projects().len(), 1);
     view.search_query = "avatar".into();
     assert!(view.library_projects().is_empty());
-    assert_eq!(view.library.next("down", &[]), None);
     view.library.filter = Filter::Avatars;
     for text in ["AVATAR", "2022.3.62", "/tester/projects/"] {
         view.search_query = text.into();
@@ -549,3 +548,6 @@ async fn remembers_the_chosen_editor_across_launches_until_forgotten(cx: &mut Te
     });
     assert_eq!(launches().lines().count(), 2);
 }
+
+#[cfg(debug_assertions)]
+pub(super) mod navigation;

@@ -103,6 +103,7 @@ impl ProjectsView {
             heading = heading.child(
                 div()
                     .id(("sort-by", key as usize))
+                    .control(format!("Sort by {label}"), c)
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -174,7 +175,7 @@ impl ProjectsView {
             (50., 40.)
         };
         let project = self
-            .inspect_button(p, "summary", cx)
+            .inspect_button(p, "summary", c, cx)
             .flex()
             .items_center()
             .flex_1()

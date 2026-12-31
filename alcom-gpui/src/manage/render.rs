@@ -27,7 +27,7 @@ use crate::projects_view::ProjectsView;
 use crate::theme::Theme;
 use crate::view_actions::{on_manage_click, on_view_action, on_view_open_change};
 use crate::widgets::context_menu::ContextMenu;
-use crate::widgets::dropdown::MenuItem;
+use crate::widgets::dropdown::{MenuItem, focus_menu};
 
 /// The row's install action: its latest version (the old `installLatest`).
 pub fn row_install_operation(row: &PackageRowInfo) -> Option<RequestedOperation> {
@@ -208,6 +208,7 @@ pub fn menus(
     theme: &Theme,
     locales: &LocaleSet,
     language: Language,
+    window: &mut Window,
     cx: &mut Context<ProjectsView>,
 ) -> Vec<Stateful<Div>> {
     let mut menus = Vec::new();
@@ -216,7 +217,6 @@ pub fn menus(
     // The Unity version menu: the compatible versions, then the
     // separator and the unsupported group for a VRChat project.
     if let Some(trigger) = manage.unity_menu_below {
-        manage.unity_handles.clear();
         let entries = manage.unity_version_list();
         let mut items: Vec<MenuItem> = Vec::with_capacity(entries.len() + 1);
         if let Some(data) = manage.load.data()
@@ -226,7 +226,6 @@ pub fn menus(
                     .into_iter()
                     .find(|r| matches!(r.card, MigrationCard::Major { .. }))
         {
-            manage.unity_handles.push(cx.focus_handle());
             items.push(
                 MenuItem::new(format!("Migrate to Unity {}", request.target_version)).on_select(
                     on_view_action(&weak, move |view, cx| {
@@ -244,7 +243,6 @@ pub fn menus(
         }
         for (index, entry) in entries.iter().enumerate() {
             let selected = manage.unity_selected == Some(index);
-            manage.unity_handles.push(cx.focus_handle());
             items.push(
                 MenuItem::new(if selected {
                     format!("✓ {}", entry.name)
@@ -265,10 +263,10 @@ pub fn menus(
             // The group boundary: the separator before the first
             // unsupported entry (the old `SelectSeparator`).
             if index > 0 && entry.unsupported && !entries[index - 1].unsupported {
-                manage.unity_handles.push(cx.focus_handle());
                 items.insert(items.len(), MenuItem::new("").disabled());
             }
         }
+        focus_menu(&items, &mut manage.unity_handles, window, cx);
         menu_panel(
             &mut menus,
             &weak,
@@ -297,9 +295,6 @@ pub fn menus(
         let project_path = manage.project_path.clone();
         let mut items = Vec::new();
         let keys = project_menu_keys(&manage.project_unity_path);
-        manage
-            .project_handles
-            .resize_with(keys.len(), || cx.focus_handle());
         for key in keys {
             let base = crate::projects::row_actions::project_action(locales, language, key);
             let mut item = match key {
@@ -358,6 +353,7 @@ pub fn menus(
             }
             items.push(item);
         }
+        focus_menu(&items, &mut manage.project_handles, window, cx);
         menu_panel(
             &mut menus,
             &weak,
@@ -374,13 +370,11 @@ pub fn menus(
     // The row context menu (reinstall / changelog / documentation).
     if let Some((pkg_id, trigger)) = manage.row_menu.clone() {
         let row_data = manage.rows.iter().find(|row| row.id == pkg_id).cloned();
-        manage.row_menu_handles.clear();
         let mut items = Vec::new();
         if let Some(row_data) = &row_data {
             let installed = row_data.installed.is_some();
             let id = row_data.id.clone();
             let expanded = manage.workspace.expanded.as_ref() == Some(&id);
-            manage.row_menu_handles.push(cx.focus_handle());
             items.push(
                 MenuItem::new(if expanded {
                     "Hide details"
@@ -400,7 +394,6 @@ pub fn menus(
                 .as_ref()
                 .map(|url| url.url.clone());
             let row_id = row_data.id.clone();
-            manage.row_menu_handles.push(cx.focus_handle());
             let mut reinstall_item = MenuItem::new(locales.t(
                 language,
                 "projects:manage:menuitem:reinstall",
@@ -418,7 +411,6 @@ pub fn menus(
                     }
                 })),
             );
-            manage.row_menu_handles.push(cx.focus_handle());
             let mut changelog_item = MenuItem::new(locales.t(
                 language,
                 "projects:manage:menuitem:see changelog",
@@ -434,7 +426,6 @@ pub fn menus(
                     log::error!("failed to open {url}: {err}");
                 }
             }));
-            manage.row_menu_handles.push(cx.focus_handle());
             let mut documentation_item = MenuItem::new(locales.t(
                 language,
                 "projects:manage:menuitem:see documentation",
@@ -452,7 +443,6 @@ pub fn menus(
             }));
             if installed {
                 let operation = row_remove_operation(row_data);
-                manage.row_menu_handles.push(cx.focus_handle());
                 items.push(MenuItem::new("Remove").on_select(on_view_action(
                     &weak,
                     move |view, cx| {
@@ -463,6 +453,7 @@ pub fn menus(
                 )));
             }
         }
+        focus_menu(&items, &mut manage.row_menu_handles, window, cx);
         menu_panel(
             &mut menus,
             &weak,
@@ -480,14 +471,12 @@ pub fn menus(
     // separator + `Incompatibles` group.
     if let Some((pkg_id, trigger)) = manage.version_menu_below.clone() {
         let row_data = manage.rows.iter().find(|row| row.id == pkg_id).cloned();
-        manage.version_handles.clear();
         let mut items = Vec::new();
         if let Some(row_data) = &row_data {
             // The old selector returns early when the picked version is the
             // installed one.
             let installed_version = row_data.installed.as_ref().map(|info| info.version.clone());
             for (name, pkg) in &row_data.unity_compatible {
-                manage.version_handles.push(cx.focus_handle());
                 let version = name.clone();
                 let pkg = pkg.clone();
                 let installed = installed_version.clone();
@@ -505,9 +494,7 @@ pub fn menus(
                 )));
             }
             if !row_data.unity_incompatible.is_empty() && !row_data.unity_compatible.is_empty() {
-                manage.version_handles.push(cx.focus_handle());
                 items.push(MenuItem::new("").disabled());
-                manage.version_handles.push(cx.focus_handle());
                 items.push(
                     MenuItem::new(locales.t(
                         language,
@@ -518,7 +505,6 @@ pub fn menus(
                 );
             }
             for (name, pkg) in &row_data.unity_incompatible {
-                manage.version_handles.push(cx.focus_handle());
                 let version = name.clone();
                 let pkg = pkg.clone();
                 let installed = installed_version.clone();
@@ -536,6 +522,7 @@ pub fn menus(
                 )));
             }
         }
+        focus_menu(&items, &mut manage.version_handles, window, cx);
         menu_panel(
             &mut menus,
             &weak,

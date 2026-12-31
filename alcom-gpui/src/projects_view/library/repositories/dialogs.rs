@@ -162,7 +162,7 @@ impl ProjectsView {
                 }
             }
             _ => {
-                if !focus.is_focused(window) {
+                if !focus.contains_focused(window, cx) {
                     focus.focus(window, cx);
                 }
             }
@@ -227,7 +227,7 @@ impl ProjectsView {
                     s.control,
                 )
                 .debug_selector(|| "submit-source".into())
-                .when(!enabled, |d| d.opacity(0.45).cursor_default())
+                .when(!enabled, |d| d.opacity(0.45).unavailable())
                 .when(enabled, |d| {
                     d.on_click(cx.listener(move |this, _, window, cx| {
                         this.submit_source(action, window, cx)
@@ -340,6 +340,7 @@ impl ProjectsView {
                             .child(identity(&info.display_name, &info.id, url, c))
                             .child(
                                 c.button("edit-source", "", Some(Icon::Pencil), Tone::Bare, 35.)
+                                    .aria_label("Edit repository")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_source(Submit::Edit, window, cx)
                                     })),
@@ -392,6 +393,7 @@ impl ProjectsView {
     fn paste_button(&self, list: bool, c: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         line()
             .id("paste-source")
+            .control("Paste", c)
             .text_size(px(13.))
             .text_color(c.accent)
             .font_weight(FontWeight::MEDIUM)
@@ -437,6 +439,8 @@ impl ProjectsView {
             .child(
                 line()
                     .id("toggle-source-headers")
+                    .control("Request headers", c)
+                    .aria_expanded(open)
                     .debug_selector(|| "headers-toggle".into())
                     .cursor_pointer()
                     .gap(px(6.))
@@ -458,7 +462,7 @@ impl ProjectsView {
                             "Optional"
                         },
                     ))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         let screen = this.packages.as_mut().unwrap();
                         if let Some(PackagesDialog::AddRepository(
                             AddRepositoryDialog::Entering { headers_open, .. },
@@ -466,7 +470,6 @@ impl ProjectsView {
                         {
                             *headers_open = !open;
                         }
-                        screen.url_fh.as_ref().unwrap().focus(window, cx);
                         this.library.query_selected = false;
                         cx.notify();
                     })),
@@ -493,6 +496,7 @@ impl ProjectsView {
             );
             let remove =
                 c.button(("remove-header", i), "", Some(Icon::X), Tone::Bare, 31.)
+                    .aria_label(format!("Remove header {}", i + 1))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let screen = this.packages.as_mut().unwrap();
                         if let Some(PackagesDialog::AddRepository(
@@ -573,7 +577,22 @@ impl ProjectsView {
                     .map(|i| i + 1)
                     .unwrap_or(0),
             ))
+            .reveal_on_tab()
             .track_focus(focus)
+            .role(if list {
+                gpui::Role::MultilineTextInput
+            } else {
+                gpui::Role::TextInput
+            })
+            .aria_label(if list {
+                "Repository list"
+            } else if header {
+                placeholder
+            } else {
+                "Repository URL"
+            })
+            // The visible value has already masked request header credentials.
+            .aria_value(value.clone())
             .min_w_0()
             .rounded(px(9.))
             .cursor_text()
@@ -641,22 +660,8 @@ impl ProjectsView {
         let list = matches!(self.input_target(window), InputTarget::PackagesImportText);
         match key.key.as_str() {
             "tab" => {
-                let screen = self.packages.as_ref().unwrap();
-                let fields = screen
-                    .url_fh
-                    .iter()
-                    .chain(&screen.header_fhs)
-                    .collect::<Vec<_>>();
-                if let Some(i) = fields.iter().position(|f| f.is_focused(window)) {
-                    let next = if key.modifiers.shift {
-                        i + fields.len() - 1
-                    } else {
-                        i + 1
-                    };
-                    fields[next % fields.len()].focus(window, cx);
-                }
                 self.library.query_selected = false;
-                cx.notify();
+                return;
             }
             "a" if shortcut => {
                 self.library.query_selected = true;
@@ -729,6 +734,9 @@ impl ProjectsView {
             let yes = screen.sources.include_headers;
             let controls = line()
                 .id("save-source-headers")
+                .control("Include request header values in saved file", c)
+                .role(gpui::Role::CheckBox)
+                .aria_toggled(yes.into())
                 .cursor_pointer()
                 .gap(px(9.))
                 .child(check(c, yes, false))
@@ -883,6 +891,9 @@ impl ProjectsView {
             ready += 1;
             let checkbox = line()
                 .id(("source-import-check", i))
+                .control(format!("Import {}", info.display_name), c)
+                .role(gpui::Role::CheckBox)
+                .aria_toggled(yes.into())
                 .debug_selector(move || format!("source-import-check-{i}"))
                 .h(px(22.))
                 .cursor_pointer()
@@ -896,6 +907,8 @@ impl ProjectsView {
                 }));
             let title = line()
                 .id(("source-import-expand", i))
+                .control(info.display_name.clone(), c)
+                .aria_expanded(expanded)
                 .flex_1()
                 .cursor_pointer()
                 .gap(px(5.))

@@ -97,8 +97,10 @@ impl ProjectsView {
             panel = panel.child(
                 column()
                     .id("session-logs")
-                    .track_focus(&focus)
-                    .tab_stop(true)
+                    .track_focus(&focus.clone().tab_stop(true))
+                    .role(gpui::Role::List)
+                    .aria_label("Session logs")
+                    .keyboard_outline(c.accent)
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
@@ -224,7 +226,7 @@ impl ProjectsView {
                     .child(
                         action("copy-logs", "Copy visible", Icon::Copy, Tone::Primary)
                             .debug_selector(|| "copy-logs".into())
-                            .when(empty, |b| b.opacity(0.5).cursor_default())
+                            .when(empty, |b| b.opacity(0.5).unavailable())
                             .when(!empty, |b| {
                                 b.on_click(cx.listener(|v, _, _, cx| v.copy_logs(None, cx)))
                             }),
@@ -262,6 +264,8 @@ impl ProjectsView {
                 let count = logs.session.count(level);
                 line()
                     .id(("log-level", level as usize))
+                    .control(format!("{} ({count})", level_name(level)), c)
+                    .aria_toggled(enabled.into())
                     .debug_selector(move || format!("log-{}", level_name(level)))
                     .justify_center()
                     .h(px(s.control))
@@ -455,6 +459,9 @@ impl ProjectsView {
             .child(
                 line()
                     .id("log-auto-scroll")
+                    .control("Auto-scroll", c)
+                    .role(gpui::Role::Switch)
+                    .aria_toggled(logs.auto_scroll().into())
                     .debug_selector(|| "log-auto-scroll".into())
                     .ml_auto()
                     .flex_shrink_0()

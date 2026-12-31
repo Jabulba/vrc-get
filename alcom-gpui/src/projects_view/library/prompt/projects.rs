@@ -31,6 +31,9 @@ impl Prompt {
                 body.child(
                     line()
                         .id("trash-folder")
+                        .control("Also move the folder to the trash", c)
+                        .role(gpui::Role::CheckBox)
+                        .aria_toggled(trash.into())
                         .debug_selector(|| "trash-folder".into())
                         .gap(px(10.))
                         .text_color(if trash { c.danger } else { c.text })
@@ -81,7 +84,11 @@ impl ProjectsView {
         let input = line()
             .id("project-name")
             .debug_selector(|| "project-name".into())
-            .track_focus(&focus)
+            .reveal_on_tab()
+            .track_focus(&focus.clone().tab_stop(true))
+            .role(gpui::Role::TextInput)
+            .aria_label(label)
+            .aria_value(text.to_owned())
             .h(px(40.))
             .w_full()
             .px(px(11.))
@@ -197,7 +204,7 @@ impl ProjectsView {
         let enabled = dialogs::valid_project_name(&d.check);
         modal.buttons.push(
             p.button("confirm-copy", "Copy project", Tone::Primary)
-                .when(!enabled, |b| b.opacity(0.45).cursor_default())
+                .when(!enabled, |b| b.opacity(0.45).unavailable())
                 .when(enabled, |b| {
                     b.on_click(cx.listener(|v, _, _, cx| v.copy_create(cx)))
                 }),
@@ -289,6 +296,8 @@ impl ProjectsView {
                             tone,
                             32.,
                         )
+                        .aria_description(path.clone())
+                        .aria_toggled((choose == keep).into())
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if v.keep_projects.contains(&path) != choose {
                                 v.toggle_mismatch_keep(&path);

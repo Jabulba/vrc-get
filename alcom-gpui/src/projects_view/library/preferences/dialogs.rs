@@ -249,7 +249,13 @@ impl ProjectsView {
                 .gap(px(12.))
                 .text_color(c.sub)
                 .line_height(px(22.))
-                .child(description);
+                .child(
+                    div()
+                        .id("confirmation-description")
+                        .role(gpui::Role::Paragraph)
+                        .aria_label(description.clone())
+                        .child(description),
+                );
             if let Confirmation::Report(details) = action {
                 modal.body = modal.body.child(
                     div()
@@ -299,7 +305,7 @@ impl ProjectsView {
                     s.control,
                 )
                 .debug_selector(|| "save-launch-settings".into())
-                .when(error.is_some(), |b| b.opacity(0.45).cursor_default())
+                .when(error.is_some(), |b| b.opacity(0.45).unavailable())
                 .when(error.is_none(), |b| {
                     b.on_click(cx.listener(move |v, _, _, cx| {
                         let screen = v.settings.as_mut().unwrap();

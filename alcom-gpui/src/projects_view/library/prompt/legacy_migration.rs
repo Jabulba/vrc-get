@@ -58,7 +58,7 @@ impl ProjectsView {
                 modal.body = body.child(p.warning("SDK migration can affect scenes and packages. Your Unity version stays the same.")).child(options);
                 modal.buttons.push(
                     p.button("confirm-legacy-migration", "Migrate", Tone::Primary)
-                        .when(!d.can_start(), |b| b.opacity(0.45).cursor_default())
+                        .when(!d.can_start(), |b| b.opacity(0.45).unavailable())
                         .when(d.can_start(), |b| {
                             b.on_click(cx.listener(|v, _, _, cx| v.start_legacy_migration(cx)))
                         }),

@@ -52,6 +52,8 @@ impl ProjectsView {
             let height = if s.compact { 35. } else { 42. };
             div()
                 .id(key)
+                .control(self.tr(key), c)
+                .aria_selected(active)
                 .h(px(height))
                 .w_full()
                 .flex_shrink_0()
@@ -93,6 +95,14 @@ impl ProjectsView {
                 Tone::Bare,
                 30.,
             )
+            .aria_label(if s.mobile {
+                "Close sidebar"
+            } else if s.rail {
+                "Expand sidebar"
+            } else {
+                "Collapse sidebar"
+            })
+            .aria_expanded(!s.rail)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if s.mobile {
                     this.library.menu = None;
@@ -123,12 +133,15 @@ impl ProjectsView {
             });
         let mut sidebar = div()
             .id("library-sidebar")
+            .role(gpui::Role::Navigation)
+            .aria_label("Workspace")
             .flex()
             .flex_col()
             .flex_shrink_0()
             .h_full()
             .w(px(s.sidebar))
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.sidebar_scroll)
             .px(px(if s.sidebar <= 62. {
                 7.
             } else if s.rail {
@@ -216,9 +229,6 @@ impl ProjectsView {
                         .mb(px(4.))
                         .bg(c.warning.opacity(0.1))
                         .hover(move |d| d.bg(c.warning.opacity(0.16)).text_color(c.warning))
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(move |d| d.border_1().border_color(c.warning))
                         .tooltip(move |_, cx| cx.new(|_| style::Hint(hint.to_string(), c)).into())
                         .when(s.rail, |d| d.child(reminder_dot(c.warning, 6.)))
                         .on_click(cx.listener(|v, _, w, cx| v.open_editor_dialog(w, cx))),
@@ -275,6 +285,11 @@ impl ProjectsView {
             Tone::Bare,
             s.control,
         )
+        .aria_label(if dark {
+            "Switch to light mode"
+        } else {
+            "Switch to dark mode"
+        })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.apply_library_theme(
                 if dark {
@@ -306,6 +321,7 @@ impl ProjectsView {
             .border_color(c.border)
             .child(
                 c.button("open-sidebar", "", Some(Icon::Menu), Tone::Bare, 35.)
+                    .aria_label("Open sidebar")
                     .debug_selector(|| "open-sidebar".into())
                     .relative()
                     .when(self.available_update.is_some(), |d| {
@@ -353,7 +369,7 @@ impl ProjectsView {
         }
         let drawer = self
             .library_sidebar(c, Size { sidebar: 226., ..s }, cx)
-            .track_focus(focus)
+            .focus_scope(focus)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.library.menu = None;
                 cx.notify();
@@ -443,7 +459,8 @@ impl ProjectsView {
                     Tone::Bare,
                     31.,
                 )
-                .when(loading, |e| e.opacity(0.5).cursor_default())
+                .aria_label("Refresh projects")
+                .when(loading, |e| e.opacity(0.5).unavailable())
                 .when(!loading, |e| {
                     e.on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
                 }),
@@ -520,6 +537,7 @@ impl ProjectsView {
                 }))
                 .text_size(px(13.))
                 .rounded(px(6.))
+                .aria_toggled(active.into())
                 .when(active, |e| e.bg(c.hover).text_color(c.text))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.library.filter = filter;
@@ -553,6 +571,8 @@ impl ProjectsView {
                 }))
                 .text_size(px(13.))
                 .rounded(px(6.))
+                .aria_label(label)
+                .aria_toggled(active.into())
                 .when(icons_only, |e| e.w(px(33.)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_layout(mode, cx))),
             );
@@ -581,6 +601,15 @@ impl ProjectsView {
                 Tone::Solid,
                 s.control,
             )
+            .aria_label(format!(
+                "Sort by {}, {}",
+                self.tr(sort_key),
+                if descending(self.sorting) {
+                    "descending"
+                } else {
+                    "ascending"
+                }
+            ))
             .bg(c.field)
             .text_color(c.sub)
             .on_click(cx.listener(|this, e, _, cx| {

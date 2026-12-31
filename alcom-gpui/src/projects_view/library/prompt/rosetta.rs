@@ -45,6 +45,9 @@ impl Prompt {
         let open = state.rosetta_options_open;
         let toggle = line()
             .id("rosetta-options")
+            .control("Other options", c)
+            .aria_expanded(open)
+            .when(state.busy(), |d| d.unavailable())
             .debug_selector(|| "rosetta-options".into())
             .gap(px(6.))
             .h(px(28.))
@@ -96,7 +99,7 @@ impl Prompt {
         let action =
             |button: Stateful<Div>, handler: fn(&mut ProjectsView, &mut Context<ProjectsView>)| {
                 if state.busy() {
-                    button.opacity(0.55).cursor_default()
+                    button.opacity(0.55).unavailable()
                 } else {
                     button.on_click(cx.listener(move |v, _, _, cx| handler(v, cx)))
                 }
@@ -169,6 +172,8 @@ impl Prompt {
         };
         line()
             .id(id)
+            .control(label, c)
+            .aria_description(hint)
             .debug_selector(move || id.into())
             .cursor_pointer()
             .gap(px(11.))

@@ -108,6 +108,8 @@ impl ProjectsView {
                         let selected = current == index;
                         line()
                             .id(("source-filter", index))
+                            .control(title, c)
+                            .aria_toggled(selected.into())
                             .h_full()
                             .justify_center()
                             .gap(px(8.))
@@ -240,10 +242,11 @@ impl ProjectsView {
                     .child(message),
             );
         }
-        Self::dialog_surface(dialog, c, s, window, cx, Self::dismiss_resource_dialog)
+        self.dialog_surface(dialog, c, s, window, cx, Self::dismiss_resource_dialog)
     }
 
     pub(super) fn dialog_surface(
+        &self,
         dialog: ResourceDialog,
         c: Palette,
         s: Size,
@@ -281,9 +284,10 @@ impl ProjectsView {
         let footer = footer.children(dialog.buttons);
         let modal = column()
             .id("source-dialog")
-            .track_focus(&dialog.focus)
-            .on_action(|_: &FocusSearch, _, cx| cx.stop_propagation())
-            .on_action(|_: &RefreshProjects, _, cx| cx.stop_propagation())
+            .tab_group()
+            .role(gpui::Role::Dialog)
+            .aria_label(dialog.title)
+            .focus_scope(&dialog.focus)
             .max_h(height)
             .w(px(dialog.width).min(width - px(24.)))
             .border_1()
@@ -321,6 +325,7 @@ impl ProjectsView {
                     .when(!dialog.locked, |d| {
                         d.child(
                             c.button("cancel-source", "", Some(Icon::X), Tone::Bare, 32.)
+                                .aria_label("Close dialog")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     dismiss(this, window, cx)
                                 })),
@@ -332,6 +337,7 @@ impl ProjectsView {
                     .id(dialog.title)
                     .min_h_0()
                     .overflow_y_scroll()
+                    .scroll_controls(&self.library.navigation.dialog_scroll)
                     .px(px(pad))
                     .pb(px(22.))
                     .child(dialog.body.flex_shrink_0()),

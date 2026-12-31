@@ -274,7 +274,15 @@ impl Modal {
             .text_size(px(13.5))
             .text_color(c.sub)
             .child(mark(icon, 16., c.sub).mt(px(2.)))
-            .child(div().min_w_0().flex_1().child(text))
+            .child(
+                div()
+                    .id("update-guidance")
+                    .role(gpui::Role::Status)
+                    .aria_label(text.clone())
+                    .min_w_0()
+                    .flex_1()
+                    .child(text),
+            )
     }
 
     fn progress(self, fraction: Option<f32>) -> Div {

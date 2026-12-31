@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub(in crate::projects_view::library) enum Field {
     Name,
     Unity,
@@ -59,9 +59,12 @@ pub(in crate::projects_view) struct Menu {
 impl ProjectsView {
     pub(in crate::projects_view) fn template_input_focused(&self, w: &Window) -> bool {
         let ws = &self.library.templates;
-        ws.input.is_some()
-            && ws.input_focus.as_ref().is_some_and(|f| f.is_focused(w))
-            && self.template_modal_open()
+        ws.input.as_ref().is_some_and(|field| {
+            ws.fields
+                .borrow()
+                .get(field)
+                .is_some_and(|f| f.is_focused(w))
+        }) && self.template_modal_open()
     }
     fn field_value(&self, field: &Field) -> String {
         if let Some(d) = self.library.templates.draft() {
@@ -137,9 +140,8 @@ impl ProjectsView {
     ) -> gpui::AnyElement {
         let ws = &self.library.templates;
         let value = self.field_value(&field);
-        let focus = ws.input_focus.as_ref().unwrap().clone();
-        let current = ws.input.as_ref() == Some(&field);
-        let active = current && focus.is_focused(w);
+        let focus = ws.input_handle(&field, cx);
+        let active = focus.is_focused(w);
         let selected = active && self.library.query_selected;
         let small = matches!(field, Field::Range(_));
         let empty = value.is_empty();
@@ -155,7 +157,11 @@ impl ProjectsView {
             .px(px(if small { 8. } else { 12. }))
             .cursor_text()
             .text_size(px(if small { 12.5 } else { 14. }))
-            .when(current, |d| d.track_focus(&focus))
+            .reveal_on_tab()
+            .track_focus(&focus)
+            .role(gpui::Role::TextInput)
+            .aria_label(placeholder)
+            .aria_value(value.clone())
             .child(
                 div()
                     .truncate()
@@ -169,6 +175,7 @@ impl ProjectsView {
             .when(field == Field::Search && !empty, |d| {
                 d.child(
                     c.button("clear-template-options", "", Some(Icon::X), Tone::Bare, 25.)
+                        .aria_label("Clear package search")
                         .ml_auto()
                         .on_click(cx.listener(|v, _, _, cx| {
                             if let Some(d) = v.library.templates.draft_mut() {
@@ -197,7 +204,10 @@ impl ProjectsView {
                     "enter" if matches!(v.dialog, Some(ProjectDialog::Create(_))) => {
                         v.submit_new_project(cx)
                     }
-                    "tab" => v.next_template_input(e.keystroke.modifiers.shift, cx),
+                    "tab" => {
+                        v.library.query_selected = false;
+                        return;
+                    }
                     _ => {
                         v.query_key(e, w, cx);
                         return;
@@ -205,43 +215,7 @@ impl ProjectsView {
                 }
                 cx.stop_propagation();
             }));
-        if current {
-            FocusedFieldElement::new(focus, cx.entity().clone(), element).into_any_element()
-        } else {
-            element.into_any_element()
-        }
-    }
-    fn next_template_input(&mut self, reverse: bool, cx: &mut Context<Self>) {
-        let mut fields = Vec::new();
-        let ws = &mut self.library.templates;
-        if let Some(d) = ws.draft() {
-            fields.push(Field::Name);
-            if d.custom_unity {
-                fields.push(Field::Unity);
-            }
-            if d.picking {
-                fields.push(Field::Search);
-            } else {
-                fields.extend(
-                    d.packages
-                        .keys()
-                        .filter(|id| d.custom.contains(*id))
-                        .cloned()
-                        .map(Field::Range),
-                );
-            }
-        } else {
-            fields.extend([Field::Project, Field::Location]);
-        }
-        let pos = fields
-            .iter()
-            .position(|f| Some(f) == ws.input.as_ref())
-            .unwrap_or(0);
-        ws.focus_input(
-            fields[(pos + if reverse { fields.len() - 1 } else { 1 }) % fields.len()].clone(),
-        );
-        self.library.query_selected = true;
-        cx.notify();
+        FocusedFieldElement::new(focus, cx.entity().clone(), element).into_any_element()
     }
 
     pub(super) fn select_control(
@@ -257,6 +231,8 @@ impl ProjectsView {
         let ink = if enabled { c.text } else { c.sub };
         let mut control = line()
             .id(key.into())
+            .control(label.clone(), c)
+            .when(!enabled, |d| d.unavailable())
             .h(px(if small { 32. } else { 38. }))
             .w_full()
             .flex_shrink_0()
@@ -450,6 +426,8 @@ impl ProjectsView {
         };
         let mut panel = column()
             .id("template-dropdown")
+            .role(gpui::Role::Menu)
+            .aria_label("Template options")
             .absolute()
             .left(x)
             .top(y.max(px(7.)))
@@ -474,7 +452,7 @@ impl ProjectsView {
                     return;
                 };
                 match e.keystroke.key.as_str() {
-                    "escape" => v.library.templates.menu = None,
+                    "escape" | "tab" => v.library.templates.menu = None,
                     "enter" => {
                         if let Some(i) = menu.active {
                             v.menu_action(i, cx);
@@ -523,6 +501,9 @@ impl ProjectsView {
             panel = panel.child(
                 line()
                     .id(("template-option", i))
+                    .role(gpui::Role::MenuItem)
+                    .aria_label(item.label.clone())
+                    .when(m.active == Some(i), |d| d.aria_active_descendant())
                     .h(px(34.))
                     .flex_shrink_0()
                     .gap(px(10.))

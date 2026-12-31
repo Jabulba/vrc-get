@@ -219,7 +219,7 @@ impl ProjectsView {
                     let enabled = dialogs::rename_save_enabled(&d.initial, &d.name);
                     modal.buttons.push(
                         p.button("save-name", "Save", Tone::Primary)
-                            .when(!enabled, |b| b.opacity(0.45).cursor_default())
+                            .when(!enabled, |b| b.opacity(0.45).unavailable())
                             .when(enabled, |b| {
                                 b.on_click(cx.listener(|v, _, _, cx| v.rename_save(cx)))
                             }),
@@ -251,7 +251,7 @@ impl ProjectsView {
                 let enabled = d.dialog.error_key().is_none();
                 modal.buttons.push(
                     p.button("save-options", "Save", Tone::Primary)
-                        .when(!enabled, |b| b.opacity(0.45).cursor_default())
+                        .when(!enabled, |b| b.opacity(0.45).unavailable())
                         .when(enabled, |b| {
                             b.on_click(cx.listener(|v, _, _, cx| v.launch_options_save(cx)))
                         }),
@@ -264,7 +264,7 @@ impl ProjectsView {
             }
             None => self.reconcile_prompt(p, &mut modal, w, cx)?,
         }
-        Self::dialog_surface(modal, c, s, w, cx, Self::dismiss_project_prompt)
+        self.dialog_surface(modal, c, s, w, cx, Self::dismiss_project_prompt)
     }
 
     fn dismiss_project_prompt(&mut self, w: &mut Window, cx: &mut Context<Self>) {

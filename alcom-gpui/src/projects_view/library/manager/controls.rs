@@ -41,6 +41,7 @@ impl ProjectsView {
                     Tone::Bare,
                     30.,
                 )
+                .aria_label("Refresh packages")
                 .when(m.is_loading(), |d| d.opacity(0.45))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(m) = this.manage.as_mut() {
@@ -68,6 +69,7 @@ impl ProjectsView {
                             Tone::Bare,
                             24.,
                         )
+                        .aria_label("Clear package selection")
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(m) = this.manage.as_mut() {
                                 m.selected.clear();
@@ -116,7 +118,7 @@ impl ProjectsView {
                     .bg(c.tint),
                 )
                 .when(m.is_loading() || !has_targets, |d| {
-                    d.opacity(0.5).cursor_default()
+                    d.opacity(0.5).unavailable()
                 })
                 .when(has_targets, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
@@ -179,6 +181,9 @@ impl ProjectsView {
             tabs = tabs.child(
                 line()
                     .id(("package-tab", index))
+                    .control(format!("{label} ({count})"), c)
+                    .role(gpui::Role::Tab)
+                    .aria_selected(active)
                     .gap(px(6.))
                     .h_full()
                     .rounded(px(6.))
@@ -261,6 +266,7 @@ impl ProjectsView {
                 },
                 s.control,
             )
+            .aria_label("Package actions")
             .when(open, |d| d.bg(c.hover))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
@@ -287,6 +293,8 @@ impl ProjectsView {
         };
         let mut panel = div()
             .id("bulk-action-panel")
+            .role(gpui::Role::Dialog)
+            .aria_label("Upgrade options")
             .w(px(234.))
             .p(px(6.))
             .bg(c.card)
@@ -295,7 +303,7 @@ impl ProjectsView {
             .border_color(c.border)
             .shadow_lg()
             .occlude()
-            .track_focus(focus)
+            .focus_scope(focus)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_package_actions(cx)))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
@@ -348,7 +356,7 @@ impl ProjectsView {
             .justify_start()
             .text_color(c.text)
             .w_full()
-            .when(reinstall.is_empty(), |d| d.opacity(0.5).cursor_default())
+            .when(reinstall.is_empty(), |d| d.opacity(0.5).unavailable())
             .when(!reinstall.is_empty(), |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.close_package_actions(cx);
@@ -471,6 +479,9 @@ impl ProjectsView {
         let toggle = |id: String, label: String, on: bool, change: FilterChange| {
             line()
                 .id(SharedString::from(id))
+                .control(label.clone(), c)
+                .role(gpui::Role::CheckBox)
+                .aria_toggled(on.into())
                 .h(px(35.))
                 .w_full()
                 .flex_shrink_0()
@@ -509,6 +520,8 @@ impl ProjectsView {
         );
         let mut panel = div()
             .id("package-filter-panel")
+            .role(gpui::Role::Dialog)
+            .aria_label("Package filters")
             .flex()
             .flex_col()
             .w(px(246.))
@@ -528,6 +541,7 @@ impl ProjectsView {
                     .child("Filters")
                     .child(
                         c.button("close-package-filters", "", Some(Icon::X), Tone::Bare, 24.)
+                            .aria_label("Close filters")
                             .on_click(cx.listener(|this, _, _, cx| this.close_package_filters(cx))),
                     ),
             )
@@ -582,10 +596,11 @@ impl ProjectsView {
                     }
                 })),
             )
-            .track_focus(focus)
+            .focus_scope(focus)
             .occlude()
             .max_h(window.viewport_size().height - px(28.))
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.dialog_scroll)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_package_filters(cx)))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {

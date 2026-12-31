@@ -256,6 +256,11 @@ impl<'a> Toast<'a> {
         // standing in for the icon's margin-inline-end.
         let mut toast = div()
             .id(ElementId::named_usize("toast", id))
+            .role(Role::Alert)
+            .aria_label(self.data.title.clone())
+            .when_some(self.data.description.clone(), |d, text| {
+                d.aria_description(text)
+            })
             .relative()
             .w(spacing.toast_width)
             .min_h(spacing.toast_min_height)
@@ -333,6 +338,8 @@ impl<'a> Toast<'a> {
         let close = div()
             .id(ElementId::named_usize("toast-close", id))
             .role(Role::Button)
+            .aria_label("Dismiss notification")
+            .focus_visible(|d| d.opacity(1.0))
             .absolute()
             .top(spacing.toast_close_inset)
             .right(spacing.toast_close_inset)
@@ -360,7 +367,7 @@ impl<'a> Toast<'a> {
                     .h_full(),
             );
         let close = match self.close_handle {
-            Some(handle) => close.track_focus(&handle).into_any_element(),
+            Some(handle) => close.track_focus(&handle.tab_stop(true)).into_any_element(),
             None => close.into_any_element(),
         };
         toast = toast.child(close);

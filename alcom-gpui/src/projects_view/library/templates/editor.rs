@@ -40,6 +40,8 @@ pub(super) fn summary(
         .child(
             line()
                 .id("template-contents")
+                .control(label.clone(), c)
+                .aria_expanded(open)
                 .cursor_pointer()
                 .min_h(px(42.))
                 .px(px(13.))
@@ -306,6 +308,7 @@ impl ProjectsView {
                             let pkg = &catalog.packages[id];
                             line()
                                 .id(SharedString::from(target.clone()))
+                                .control(format!("Add {}", pkg.name), c)
                                 .w_full()
                                 .cursor_pointer()
                                 .gap(px(10.))
@@ -363,6 +366,7 @@ impl ProjectsView {
                     )
                     .child(
                         c.button(("drop-requirement", i), "", Some(Icon::X), Tone::Bare, 30.)
+                            .aria_label(format!("Remove requirement {}", i + 1))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 let ws = &mut v.library.templates;
                                 if let Some(d) = ws.draft_mut() {
@@ -430,6 +434,7 @@ impl ProjectsView {
                     )
                     .child(
                         c.button(("remove-unity-file", i), "", Some(Icon::X), Tone::Bare, 30.)
+                            .aria_label(format!("Remove Unity package {}", i + 1))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(d) = v.library.templates.draft_mut() {
                                     d.files.remove(i);
@@ -571,7 +576,7 @@ impl ProjectsView {
                 Tone::Primary,
                 s.control,
             )
-            .when(!valid, |b| b.opacity(0.45).cursor_default())
+            .when(!valid, |b| b.opacity(0.45).unavailable())
             .when(valid, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| v.save_draft(cx)))
             }),

@@ -88,6 +88,8 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
         });
     };
     settle(cx);
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     view.update(cx, |v, cx| {
         let catalog = v.library.templates.catalog.as_ref().unwrap();
         assert!(catalog.entries[LIGHTING].matches("toolkit"));

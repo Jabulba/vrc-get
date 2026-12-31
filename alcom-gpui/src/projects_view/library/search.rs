@@ -101,6 +101,15 @@ impl ProjectsView {
                     self.edit_search(&value, window, cx);
                 }
             }
+            "down"
+                if self.manage.is_some() && self.dialog.is_none() && !key.modifiers.modified() =>
+            {
+                self.focus_package_result(0, window, cx);
+            }
+            "down" if self.library_open() && self.dialog.is_none() && !key.modifiers.modified() => {
+                self.library.query_selected = false;
+                self.focus_project(0, window, cx);
+            }
             "escape" if value.is_empty() => window.blur(cx),
             "escape" => self.edit_search("", window, cx),
             "backspace" | "delete" if all => self.edit_search("", window, cx),
@@ -165,10 +174,35 @@ impl ProjectsView {
             )
         };
         let focused = search.is_focused(window);
+        let placeholder: SharedString = if self.settings.is_some() {
+            "Search settings".into()
+        } else if self.logs.is_some() {
+            "Search logs".into()
+        } else if self.native_templates_open() {
+            "Search templates".into()
+        } else if self.native_users_open() {
+            "Search user packages".into()
+        } else if self.native_repositories_open() {
+            "Search repositories".into()
+        } else if self.manage.is_some() {
+            "Search packages".into()
+        } else if self.language == Language::En {
+            "Search projects".into()
+        } else {
+            self.tr("search:placeholder")
+        };
         let mut field = div()
             .id(id)
             .debug_selector(move || id.into())
-            .track_focus(&search)
+            .track_focus(&search.clone().tab_stop(true))
+            .role(gpui::Role::SearchInput)
+            .aria_label(placeholder.clone())
+            .aria_value(query.to_owned())
+            .aria_keyshortcuts(if cfg!(target_os = "macos") {
+                "Meta+F"
+            } else {
+                "Control+F"
+            })
             .flex()
             .items_center()
             .gap(px(10.))
@@ -192,23 +226,6 @@ impl ProjectsView {
             .child(mark(Icon::Search, 18., c.sub));
         let text = div().flex_1().min_w_0().truncate();
         if query.is_empty() {
-            let placeholder = if self.settings.is_some() {
-                "Search settings".into()
-            } else if self.logs.is_some() {
-                "Search logs".into()
-            } else if self.native_templates_open() {
-                "Search templates".into()
-            } else if self.native_users_open() {
-                "Search user packages".into()
-            } else if self.native_repositories_open() {
-                "Search repositories".into()
-            } else if self.manage.is_some() {
-                "Search packages".into()
-            } else if self.language == Language::En {
-                "Search projects".into()
-            } else {
-                self.tr("search:placeholder")
-            };
             field = field.child(text.text_color(c.dim).child(placeholder)).when(
                 s.inner >= 1000.
                     || (self.logs.is_some() && s.inner > 740.)
@@ -238,6 +255,7 @@ impl ProjectsView {
                 )
                 .child(
                     c.button(clear, "", Some(Icon::X), Tone::Bare, 24.)
+                        .aria_label("Clear search")
                         .on_click(cx.listener(|this, _, w, cx| this.edit_search("", w, cx))),
                 );
         }

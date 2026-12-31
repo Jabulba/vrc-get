@@ -56,6 +56,7 @@ impl Groups<'_> {
                 d.child(
                     line()
                         .id(title)
+                        .control(format!("{} · {title}", tab.label()), c)
                         .text_size(px(15.))
                         .cursor_pointer()
                         .text_color(c.sub)
@@ -218,6 +219,7 @@ impl Page {
                         Tone::Bare,
                         34.,
                     )
+                    .aria_label(format!("Open {title}"))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_form_mut()
                             .unwrap()
@@ -228,6 +230,7 @@ impl Page {
             })
             .child(
                 self.button(title, "Change", None)
+                    .aria_label(format!("Change {title}"))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(kind) = kind {
                             v.pick_path(kind, cx);
@@ -288,7 +291,7 @@ impl Page {
                 self.button("add-editor", "Add editor", Some(Icon::Plus))
                     .h(px(31.))
                     .px(px(10.))
-                    .when(busy, |d| d.opacity(0.5).cursor_default())
+                    .when(busy, |d| d.opacity(0.5).unavailable())
                     .when(!busy, |d| {
                         d.on_click(cx.listener(|v, _, _, cx| v.pick_path(PickKind::Unity, cx)))
                     }),
@@ -321,8 +324,9 @@ impl Page {
                         Tone::BareDanger,
                         32.,
                     )
+                    .aria_label(format!("Remove Unity {version}"))
                     .debug_selector(move || format!("remove-editor-{index}"))
-                    .when(busy, |d| d.cursor_default())
+                    .when(busy, |d| d.unavailable())
                     .when(!busy, |d| {
                         d.on_click(
                             cx.listener(move |v, _, w, cx| {
@@ -474,12 +478,14 @@ impl Page {
                 "Default launch arguments",
                 args,
                 self.button("edit-arguments", "Edit", Some(Icon::Pencil))
+                    .aria_label("Edit launch arguments")
                     .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(false, w, cx))),
             ),
             Row::new(
                 "Environment variables",
                 names,
                 self.button("edit-variables", "Edit", Some(Icon::Pencil))
+                    .aria_label("Edit environment variables")
                     .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(true, w, cx))),
             ),
         ];
@@ -585,6 +591,7 @@ impl Page {
             "Smaller backups rely on the same package versions still being available when you restore.",
             self.toggle(
                 "exclude-packages",
+                "Exclude VPM packages",
                 d.exclude_vpm_packages_from_backup,
                 cx,
                 |v, on, _| {
@@ -604,6 +611,7 @@ impl Page {
             "When enabled, bulk upgrades include available betas by default.",
             self.toggle(
                 "show-prerelease",
+                "Show prereleases",
                 d.show_prerelease_packages,
                 cx,
                 |v, on, _| {
@@ -648,6 +656,7 @@ impl Page {
             OFFICIAL_REPO_URL,
             self.toggle(
                 "official-repo",
+                "VRChat Official",
                 d.use_official_repository,
                 cx,
                 |v, on, _| {
@@ -660,10 +669,16 @@ impl Page {
         let curated = Row::new(
             "VRChat Curated",
             CURATED_REPO_URL,
-            self.toggle("curated-repo", d.use_curated_repository, cx, |v, on, _| {
-                v.settings.as_mut().unwrap().set_use_curated_repository(on);
-                v.library.invalidate_details();
-            }),
+            self.toggle(
+                "curated-repo",
+                "VRChat Curated",
+                d.use_curated_repository,
+                cx,
+                |v, on, _| {
+                    v.settings.as_mut().unwrap().set_use_curated_repository(on);
+                    v.library.invalidate_details();
+                },
+            ),
         )
         .icon(Icon::Gem);
         groups.group(
@@ -690,11 +705,17 @@ impl Page {
         Row::new(
             "Open repository links with ALCOM",
             format!("Register {schemes} links when ALCOM starts."),
-            self.toggle("register-links", enabled, cx, |v, on, _| {
-                v.settings_form_mut()
-                    .unwrap()
-                    .set_use_alcom_for_vcc_protocol(on)
-            }),
+            self.toggle(
+                "register-links",
+                "Register deep links",
+                enabled,
+                cx,
+                |v, on, _| {
+                    v.settings_form_mut()
+                        .unwrap()
+                        .set_use_alcom_for_vcc_protocol(on)
+                },
+            ),
         )
     }
 
@@ -707,7 +728,7 @@ impl Page {
                 "URL handlers",
                 "",
                 self.button("register-now", "Register now", Some(Icon::Link))
-                    .when(!enabled, |d| d.opacity(0.45).cursor_default())
+                    .when(!enabled, |d| d.opacity(0.45).unavailable())
                     .when(enabled, |d| {
                         d.on_click(cx.listener(|v, _, _, cx| {
                             v.settings.as_mut().unwrap().register_vcc_scheme_now();
@@ -746,6 +767,7 @@ impl Page {
                 path.clone(),
                 self.c
                     .button(name, "", Some(Icon::ExternalLink), Tone::Bare, 34.)
+                    .aria_label(name)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_form_mut()
                             .unwrap()
@@ -798,6 +820,7 @@ impl Page {
                 "Get early ALCOM releases. Package prereleases have their own setting.",
                 self.toggle(
                     "beta-updates",
+                    "Receive beta updates",
                     d.release_channel == "beta",
                     cx,
                     |v, on, _| {
@@ -905,6 +928,8 @@ impl Page {
             };
             let summary = line()
                 .id(("license", i))
+                .control(format!("{} · {packages}", license.name), c)
+                .aria_expanded(open)
                 .debug_selector(move || format!("license-{i}"))
                 .cursor_pointer()
                 .gap(px(10.))
@@ -946,6 +971,8 @@ impl Page {
                         let url = p.url.clone();
                         div()
                             .id(("notice-package", index))
+                            .control(p.name.clone(), c)
+                            .role(gpui::Role::Link)
                             .text_size(px(12.5))
                             .cursor_pointer()
                             .text_color(c.accent)

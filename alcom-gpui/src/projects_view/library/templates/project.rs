@@ -282,6 +282,7 @@ impl ProjectsView {
                         Tone::Solid,
                         38.,
                     )
+                    .aria_label("Recent locations")
                     .on_click(cx.listener(
                         move |v, e: &gpui::ClickEvent, w, cx| {
                             let choices = recent
@@ -307,6 +308,7 @@ impl ProjectsView {
                     Tone::Solid,
                     38.,
                 )
+                .aria_label("Select project location")
                 .on_click(cx.listener(|v, _, _, cx| v.create_pick_location(cx))),
             );
         let name = state.name_raw.trim();
@@ -370,7 +372,7 @@ impl ProjectsView {
                 Tone::Primary,
                 s.control,
             )
-            .when(!enabled, |d| d.opacity(0.45).cursor_default())
+            .when(!enabled, |d| d.opacity(0.45).unavailable())
             .when(enabled, |d| {
                 d.on_click(cx.listener(|v, _, _, cx| v.submit_new_project(cx)))
             }),

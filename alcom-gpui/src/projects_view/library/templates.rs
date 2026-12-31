@@ -42,7 +42,7 @@ pub(in crate::projects_view) struct Workspace {
     pending_import: Option<Vec<PathBuf>>,
     focus: Option<FocusHandle>,
     pub(super) input: Option<Field>,
-    input_focus: Option<FocusHandle>,
+    fields: std::cell::RefCell<std::collections::HashMap<Field, FocusHandle>>,
     pending_focus: bool,
     work: Option<gpui::Task<()>>,
     preview: project::Preview,
@@ -57,12 +57,20 @@ enum Modal {
 }
 
 impl Workspace {
+    fn input_handle(&self, field: &Field, cx: &mut Context<ProjectsView>) -> FocusHandle {
+        self.fields
+            .borrow_mut()
+            .entry(field.clone())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
     fn reset_dialog(&mut self) {
         self.modal = None;
         self.pending_import = None;
         self.focus = None;
         self.input = None;
-        self.input_focus = None;
+        self.fields.get_mut().clear();
         self.pending_focus = false;
         self.work = None;
         self.menu = None;
@@ -182,7 +190,7 @@ impl ProjectsView {
                     b.px(px(if s.inner < 322. { 5. } else { 10. }))
                         .text_size(px(12.5))
                 })
-                .when(!ready, |b| b.opacity(0.55).cursor_default())
+                .when(!ready, |b| b.opacity(0.55).unavailable())
         };
         let actions = line()
             .gap(px(10.))
@@ -279,7 +287,7 @@ impl ProjectsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&ws.scroll)
+            .scroll_controls(&ws.scroll)
             .pb(px(s.pad));
         for (category, label) in [
             (Category::Builtin, "Built-in"),

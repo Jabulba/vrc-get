@@ -118,7 +118,7 @@ impl ProjectsView {
             .when(!busy, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| v.leave_setup(cx)))
             })
-            .when(busy, |b| b.cursor_default().opacity(0.55));
+            .when(busy, |b| b.unavailable().opacity(0.55));
         let header = line()
             .justify_end()
             .flex_shrink_0()
@@ -200,6 +200,7 @@ impl ProjectsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_controls(&self.library.navigation.setup_scroll)
             .px(px(inset))
             .pt(px(if short { 10. } else { 18. }))
             .pb(px(if s.mobile || short { 15. } else { 22. }))
@@ -232,8 +233,13 @@ impl ProjectsView {
         } else {
             main = main.child(header);
         }
-        root.child(main.child(body).child(footer))
-            .children(self.settings_overlay(c, s, window, cx))
+        let overlay = self.settings_overlay(c, s, window, cx);
+        self.library.navigation.overlay(
+            overlay.is_some() || self.update_dialog.is_some(),
+            window,
+            cx,
+        );
+        root.child(main.child(body).child(footer)).children(overlay)
     }
 }
 
@@ -260,7 +266,7 @@ impl Page {
             .px(px(if s.inner <= 370. { 11. } else { 20. }))
             .gap(px(10.))
             .child(mark(Icon::ArrowRight, 16., c.on_accent))
-            .when(disabled, |b| b.opacity(0.55).cursor_default())
+            .when(disabled, |b| b.opacity(0.55).unavailable())
             .when(!disabled, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| {
                     v.setup.as_mut().unwrap().next();

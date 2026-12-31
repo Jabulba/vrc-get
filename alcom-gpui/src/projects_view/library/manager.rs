@@ -80,6 +80,7 @@ impl ProjectsView {
         let probe = MenuProbe::new("manage-project-chevron");
         let trigger = c
             .button("project-actions", "", Some(Icon::Ellipsis), Tone::Bare, 30.)
+            .aria_label("Project actions")
             .on_click(probe.click(&cx.entity().downgrade(), |m, b, cx| {
                 m.project_menu_below = b;
                 m.refresh_project_unity_path(cx);
@@ -315,6 +316,7 @@ impl ProjectsView {
                     .child(
                         line()
                             .id("manage-directory")
+                            .control("Open project folder", c)
                             .gap(px(7.))
                             .cursor_pointer()
                             .text_size(px(13.))

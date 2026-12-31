@@ -296,6 +296,8 @@ async fn expand_choose_filter_search_and_cancel(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| seeded_view(env));
     cx.simulate_resize(size(px(1440.), px(900.)));
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     cx.simulate_click(point(px(420.), px(242.)), Modifiers::default());
     cx.run_until_parked();
     view.read_with(cx, |v, _| {

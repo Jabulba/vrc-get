@@ -224,6 +224,21 @@ async fn large_catalog_keeps_sdk_matches_in_order_and_selects_a_single_versioned
         assert_eq!(rows[500].unity_compatible.len(), 2);
     });
     cx.simulate_click(point(px(416.), px(272.)), Modifiers::default());
+    #[cfg(debug_assertions)]
+    {
+        use crate::projects_view::library::tests::navigation::focused;
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down");
+        assert_eq!(focused(cx)["label"], "com.vrchat.avatars");
+        cx.simulate_keystrokes("end");
+        assert_eq!(focused(cx)["label"], "dev.tool.999");
+        cx.simulate_keystrokes("up");
+        assert_eq!(focused(cx)["label"], "dev.tool.997");
+        cx.simulate_keystrokes("home");
+        assert_eq!(focused(cx)["label"], "com.vrchat.avatars");
+        cx.simulate_click(point(px(416.), px(272.)), Modifiers::default());
+    }
     cx.simulate_input("tool.999");
     cx.run_until_parked();
     cx.simulate_click(point(px(290.), px(385.)), Modifiers::default());
@@ -250,6 +265,8 @@ async fn native_table_details_shift_select_filters_and_back(cx: &mut TestAppCont
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     cx.simulate_click(point(px(414.), px(385.)), Modifiers::default());
     cx.run_until_parked();
     view.read_with(cx, |v, _| {
@@ -649,4 +666,49 @@ async fn missing_dependencies_scroll_above_the_actions_on_a_small_window(cx: &mu
     assert!(view.read_with(cx, |v, _| {
         v.manage.as_ref().unwrap().missing_dependencies.is_none()
     }));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn keyboard_package_actions_keep_their_focus_across_renders(cx: &mut TestAppContext) {
+    use crate::projects_view::library::tests::navigation::{focused, press, tab_to};
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.manage = Some(catalog(env.clone()));
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    tab_to(cx, "Select visible packages");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focused(cx)["role"], "CheckBox");
+    press(cx, "space");
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focused(cx)["label"], "Select visible packages");
+    assert_eq!(focused(cx)["toggled"], "Mixed");
+    press(cx, "space");
+    assert_eq!(focused(cx)["toggled"], "True");
+    press(cx, "space");
+    assert_eq!(focused(cx)["toggled"], "False");
+    let label = "Actions for com.vrchat.base";
+    tab_to(cx, label);
+    press(cx, "enter");
+    let first = focused(cx);
+    assert_eq!(first["role"], "MenuItem");
+    cx.simulate_keystrokes("down");
+    let second = focused(cx);
+    assert_ne!(first["label"], second["label"]);
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(focused(cx), second);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(focused(cx)["label"], label);
+    view.read_with(cx, |v, _| {
+        assert!(v.manage.as_ref().unwrap().row_menu.is_none())
+    });
 }

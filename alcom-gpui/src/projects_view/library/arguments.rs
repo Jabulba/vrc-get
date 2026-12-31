@@ -172,6 +172,9 @@ impl ProjectsView {
                     .child(
                         switch(c, custom)
                             .id("custom-arguments")
+                            .control("Custom arguments", c)
+                            .role(gpui::Role::Switch)
+                            .aria_toggled(custom.into())
                             .debug_selector(|| "custom-arguments".into())
                             .cursor_pointer()
                             .on_click(
@@ -216,7 +219,14 @@ impl ProjectsView {
             let field = line()
                 .id(("launch-field", index))
                 .debug_selector(move || format!("launch-field-{index}"))
-                .track_focus(&focus)
+                .reveal_on_tab()
+                .track_focus(&focus.clone().tab_stop(true))
+                .role(gpui::Role::TextInput)
+                .aria_label(format!(
+                    "{placeholder} {}",
+                    if env { index / 2 + 1 } else { index + 1 }
+                ))
+                .aria_value(value.to_owned())
                 .flex_1()
                 .px(px(10.))
                 .h(px(38.))
@@ -252,28 +262,7 @@ impl ProjectsView {
                 .on_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, w, cx| {
                     match e.keystroke.key.as_str() {
                         "escape" => (),
-                        "tab" => {
-                            let fields = v.option_focus();
-                            if fields.is_empty() {
-                                return;
-                            }
-                            let next = (index
-                                + if e.keystroke.modifiers.shift {
-                                    fields.len() - 1
-                                } else {
-                                    1
-                                })
-                                % fields.len();
-                            fields[next].focus(w, cx);
-                            v.library.argument_scroll.scroll_to_item(if env {
-                                next / 2
-                            } else {
-                                next
-                            });
-                            v.library.query_selected = false;
-                            cx.notify();
-                            cx.stop_propagation();
-                        }
+                        "tab" => v.library.query_selected = false,
                         _ => v.query_key(e, w, cx),
                     }
                 }));
@@ -288,7 +277,7 @@ impl ProjectsView {
             .id("launch-rows")
             .max_h(max_height)
             .overflow_y_scroll()
-            .track_scroll(&self.library.argument_scroll);
+            .scroll_controls(&self.library.argument_scroll);
         for i in 0..n {
             let fields = match &form {
                 Form::Settings(SettingsDialog::EnvironmentVariables(e)) => line()
@@ -316,8 +305,22 @@ impl ProjectsView {
                         },
                         32.,
                     )
+                    // Keep the fields consecutive. Row tools form a second pass
+                    // in this dialog's tab group, including for reverse traversal.
+                    .tab_index(1)
+                    .aria_label(format!(
+                        "{} row {}",
+                        match act {
+                            Edit::Up => "Move up",
+                            Edit::Down => "Move down",
+                            Edit::Insert => "Insert after",
+                            Edit::Remove => "Remove",
+                            _ => unreachable!(),
+                        },
+                        i + 1
+                    ))
                     .debug_selector(move || format!("option-{act:?}-{i}"))
-                    .when(disabled, |b| b.opacity(0.35).cursor_default())
+                    .when(disabled, |b| b.opacity(0.35).unavailable())
                     .when(!disabled, |b| {
                         b.on_click(cx.listener(move |v, _, w, cx| {
                             v.edit_options(

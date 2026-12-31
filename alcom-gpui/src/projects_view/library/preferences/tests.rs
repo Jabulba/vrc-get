@@ -533,6 +533,8 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
     let (view, cx) = cx.add_window_view(|_, _| ProjectsView::new(env.clone()));
     cx.simulate_resize(size(px(1280.), px(930.)));
     wait_for_setup(&view, cx, Some(Appearance));
+    #[cfg(debug_assertions)]
+    crate::projects_view::library::tests::navigation::check_controls(cx);
     assert!(cx.debug_bounds("setup-back").is_none());
     click(cx, "setup-step-2");
     assert_eq!(
@@ -769,4 +771,23 @@ async fn a_failed_save_after_leaving_settings_reverts_the_theme(cx: &mut TestApp
     drive_until(cx, "roll back the failed save while away", |cx| {
         view.read_with(cx, |v, _| v.theme_mode() == ThemeMode::System)
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn tab_keeps_settings_visible_on_a_short_scaled_display(cx: &mut TestAppContext) {
+    let (env, _dir, _rt) = test_env();
+    let (_, cx) = open(cx, &env);
+    cx.simulate_resize(size(px(950.), px(500.)));
+    cx.simulate_scale_factor_change(1.5);
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    use crate::projects_view::library::tests::navigation::{focused, tab_to};
+    tab_to(cx, "Animations");
+    let bounds = cx.debug_bounds("animations").unwrap();
+    assert!(
+        bounds.bottom() <= px(500.) && bounds.top() > px(0.),
+        "Focused switch is offscreen: {bounds:?}"
+    );
+    assert_eq!(focused(cx)["role"], "Switch");
 }

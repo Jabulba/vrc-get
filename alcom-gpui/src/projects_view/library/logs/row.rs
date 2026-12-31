@@ -158,6 +158,12 @@ impl ProjectsView {
             .tooltip(move |_, cx| cx.new(|_| Hint(target.clone(), c)).into());
         let copy = c
             .button(("copy-log", i), "", Some(Icon::Copy), Tone::Bare, 27.)
+            .aria_label("Copy log entry")
+            .aria_description(format!(
+                "{} · {} · {message}",
+                level_name(level),
+                entry.target()
+            ))
             .debug_selector(move || format!("copy-log-{i}"))
             .my(px(-3.))
             .when(!open, |d| {
@@ -225,6 +231,8 @@ impl ProjectsView {
         let (_, ink) = level_style(c, entry.level());
         let label = line()
             .id(("log-details", i))
+            .control("Log details", c)
+            .aria_expanded(open)
             .debug_selector(move || format!("log-details-{i}"))
             .ml(px(-3.))
             .items_start()

@@ -35,6 +35,8 @@ impl ProjectsView {
             let open = state.accordion_open == Some(i);
             let header = line()
                 .id(("dependency-option", i))
+                .control(text(key, &values), c)
+                .aria_expanded(open)
                 .cursor_pointer()
                 .gap(px(10.))
                 .child(p.label(text(key, &values)).flex_1())
@@ -95,7 +97,7 @@ impl ProjectsView {
                                     if saving { "Saving…" } else { "Save package" },
                                     Tone::Solid,
                                 )
-                                .when(saving, |b| b.opacity(0.55).cursor_default())
+                                .when(saving, |b| b.opacity(0.55).unavailable())
                                 .when(!saving, |b| {
                                     b.on_click(cx.listener(move |v, _, _, cx| {
                                         v.unity_dependency_save_package(i, cx)

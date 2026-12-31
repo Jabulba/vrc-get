@@ -107,12 +107,11 @@ impl<'a> ContextMenu<'a> {
         self
     }
 
-    /// The pointer position of a mouse click — feed the host's
-    /// `on_aux_click` handler here (radix `onContextMenu` semantics).
+    /// Anchor keyboard activation below its trigger and pointer activation at the press.
     pub fn position_from_event(event: &ClickEvent) -> Option<Point<Pixels>> {
         match event {
             ClickEvent::Mouse(mouse) => Some(mouse.down.position),
-            _ => None,
+            _ => Some(event.position()),
         }
     }
 

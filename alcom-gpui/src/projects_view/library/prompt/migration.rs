@@ -54,6 +54,9 @@ impl Prompt {
         prompt
             .choice(selected)
             .id(SharedString::from(id.clone()))
+            .control(title, self.c)
+            .role(gpui::Role::RadioButton)
+            .aria_toggled(selected.into())
             .debug_selector(move || id.clone())
             .child(
                 column()
@@ -232,6 +235,9 @@ impl ProjectsView {
                             |(i, (path, version, _))| {
                                 p.editor(version, path, flow.unity_path.as_ref() == Some(path))
                                     .id(("migration-editor", i))
+                                    .control(format!("Unity {version} at {path}"), p.c)
+                                    .role(gpui::Role::RadioButton)
+                                    .aria_toggled((flow.unity_path.as_ref() == Some(path)).into())
                                     .on_click(cx.listener(move |v, _, _, cx| {
                                         if let Some(flow) =
                                             v.manage.as_mut().and_then(|m| m.migration.as_mut())
@@ -250,7 +256,7 @@ impl ProjectsView {
                     .position(|(path, _, _)| flow.unity_path.as_ref() == Some(path));
                 modal.buttons.push(
                     p.button("continue-migration", "Migrate", Tone::Primary)
-                        .when(selected.is_none(), |b| b.opacity(0.45).cursor_default())
+                        .when(selected.is_none(), |b| b.opacity(0.45).unavailable())
                         .when_some(selected, |b, i| {
                             b.on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(m) = &mut v.manage {

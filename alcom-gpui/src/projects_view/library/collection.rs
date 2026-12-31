@@ -274,10 +274,82 @@ impl ProjectsView {
             .into_owned()
     }
 
+    pub(super) fn focus_project(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let order = self.library_order();
+        let Some(&id) = order.get(index) else {
+            return;
+        };
+        let path = self.library_source()[id].path().to_owned();
+        self.library.select(path);
+        let s = self.library_metrics(w).1;
+        match self.library.prefs.view {
+            LibraryView::Split => self.library.reveal_project(index, s),
+            LibraryView::Gallery => self.library.scroll.scroll_to_item(
+                index / gallery::columns(s.inner),
+                gpui::ScrollStrategy::Nearest,
+            ),
+            LibraryView::List => self
+                .library
+                .scroll
+                .scroll_to_item(index, gpui::ScrollStrategy::Nearest),
+        }
+        if let Some(focus) = &self.library.list_focus {
+            focus.focus(w, cx);
+        }
+        cx.notify();
+    }
+
+    fn project_key(
+        &mut self,
+        path: &str,
+        e: &gpui::KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stroke = &e.keystroke;
+        let key = stroke.key.as_str();
+        if (key == "f10" && stroke.modifiers.shift) || key == "contextmenu" {
+            self.open_project_menu(path.to_owned(), Some(w.viewport_size().center()), cx);
+        } else if matches!(key, "up" | "down" | "left" | "right" | "home" | "end")
+            && !stroke.modifiers.modified()
+        {
+            let order = self.library_order();
+            let projects = self.library_source();
+            let Some(pos) = order.iter().position(|&id| projects[id].path() == path) else {
+                return;
+            };
+            let columns = if self.library.prefs.view == LibraryView::Gallery {
+                gallery::columns(self.library_metrics(w).1.inner)
+            } else {
+                1
+            };
+            let next = match key {
+                "home" => 0,
+                "end" => order.len() - 1,
+                "up" => pos.saturating_sub(columns),
+                "down" => (pos + columns).min(order.len() - 1),
+                "left" => pos.saturating_sub(1),
+                "right" => (pos + 1).min(order.len() - 1),
+                _ => return,
+            };
+            self.focus_project(next, w, cx);
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+    }
+
     fn project_container(&self, p: &TauriProject, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = p.path().to_string();
         div()
             .id(SharedString::from(format!("project-{path}")))
+            .role(gpui::Role::Group)
+            .aria_label(title(p).to_owned())
+            .aria_description(format!("{} · {}", self.kind(p).1, p.unity()))
+            .on_key_down(cx.listener({
+                let path = path.clone();
+                move |v, e, w, cx| v.project_key(&path, e, w, cx)
+            }))
             .debug_selector(|| format!("project-{path}"))
             .flex()
             .min_w_0()
@@ -294,17 +366,33 @@ impl ProjectsView {
         &self,
         p: &TauriProject,
         id: &'static str,
+        c: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let path = p.path().to_owned();
-        div().id(id).cursor_pointer().min_w_0().on_click(
-            cx.listener(move |this, _, window, cx| this.inspect(path.clone(), window, cx)),
-        )
+        div()
+            .id(id)
+            .control(format!("Inspect {}", title(p)), c)
+            .when(id == "cover", |d| d.tab_stop(false))
+            .when(
+                id != "cover" && self.library.selected.as_deref() == Some(p.path()),
+                |d| {
+                    d.when_some(self.library.list_focus.as_ref(), |d, f| {
+                        d.track_focus(&f.clone().tab_stop(true))
+                    })
+                },
+            )
+            .cursor_pointer()
+            .min_w_0()
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.inspect(path.clone(), window, cx)),
+            )
     }
 
     fn more(&self, p: &TauriProject, c: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = p.path().to_owned();
         c.button("more", "", None, Tone::Bare, 28.)
+            .aria_label(format!("More actions for {}", title(p)))
             .child(mark(Icon::Ellipsis, 20., c.sub))
             .on_click(cx.listener(move |this, event, _, cx| {
                 this.open_project_menu(path.clone(), ContextMenu::position_from_event(event), cx)
@@ -322,6 +410,9 @@ impl ProjectsView {
         let path = p.path().to_owned();
         let ink = if overlay { rgb(0xffffff) } else { c.sub };
         c.button("favorite", "", None, Tone::Bare, size)
+            .aria_label(format!("Favorite {}", title(p)))
+            .aria_toggled(p.favorite().into())
+            .when(self.loading(), |d| d.unavailable())
             .when(overlay, |d| d.bg(rgba(0x12151dcc)))
             .child(favorite_icon(p.favorite(), ink, 17.))
             .when(!self.loading(), |d| {
@@ -366,7 +457,8 @@ impl ProjectsView {
             if primary { Tone::Primary } else { Tone::Active },
             height,
         )
-        .when(disabled, |b| b.opacity(0.5).cursor_default())
+        .aria_description(title(p).to_owned())
+        .when(disabled, |b| b.opacity(0.5).unavailable())
         .when(!disabled, |b| {
             b.on_click(cx.listener(move |this, _, _, cx| {
                 if matches!(action, BringToFront) {
@@ -417,7 +509,8 @@ impl ProjectsView {
             },
             height,
         )
-        .when(disabled, |b| b.opacity(0.6).cursor_default())
+        .aria_description(title(p).to_owned())
+        .when(disabled, |b| b.opacity(0.6).unavailable())
         .when(!disabled, |b| {
             b.when(migration, |b| b.debug_selector(|| "migrate-legacy".into()))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_project_packages(&path, cx)))
@@ -441,7 +534,9 @@ impl ProjectsView {
             "".into()
         };
         c.button("backup", label, Some(Icon::Archive), tone, height)
-            .when(disabled, |b| b.opacity(0.5).cursor_default())
+            .aria_label(self.tr("projects:backup"))
+            .aria_description(title(p).to_owned())
+            .when(disabled, |b| b.opacity(0.5).unavailable())
             .when(!disabled, |b| {
                 b.on_click(
                     cx.listener(move |this, _, _, cx| this.open_backup_dialog(path.clone(), cx)),
