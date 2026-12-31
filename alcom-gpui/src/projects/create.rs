@@ -25,7 +25,7 @@ pub(crate) enum CreatePhase {
     Entering,
     /// `CreatingProject`: the spinner; DialogBase renders both buttons
     /// disabled (the old flow passes no handlers while creating).
-    Creating,
+    Creating(tokio::task::Id),
     /// `MissingUnityPackagesDialog` (the old `askClosing` sub-dialog):
     /// the creation stopped for missing Unity packages; its Close returns
     /// to the caller without toast, navigation, or list invalidation.

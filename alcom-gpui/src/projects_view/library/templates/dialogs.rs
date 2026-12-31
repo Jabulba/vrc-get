@@ -13,7 +13,7 @@ impl ProjectsView {
             return;
         }
         if let Some(ProjectDialog::Create(state)) = &self.dialog {
-            if matches!(state.phase, CreatePhase::Creating) {
+            if matches!(state.phase, CreatePhase::Creating(_)) {
                 return;
             }
             self.dialog = None;

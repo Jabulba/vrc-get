@@ -1529,6 +1529,9 @@ impl ProjectsView {
         let Some(ProjectDialog::Rename(state)) = &mut self.dialog else {
             return;
         };
+        if state.saving.is_some() {
+            return;
+        }
         self.library.query_selected = false;
         state.name = name.to_string();
         cx.notify();
@@ -1540,6 +1543,9 @@ impl ProjectsView {
         let Some(ProjectDialog::Copy(state)) = &mut self.dialog else {
             return;
         };
+        if state.copying.is_some() {
+            return;
+        }
         self.library.query_selected = false;
         state.name_raw = name.to_string();
         self.schedule_name_check(cx);
@@ -1670,6 +1676,9 @@ impl ProjectsView {
         let Some(ProjectDialog::Create(state)) = &mut self.dialog else {
             return;
         };
+        if !matches!(state.phase, CreatePhase::Entering) {
+            return;
+        }
         state.name_raw = name.to_string();
         self.schedule_name_check(cx);
     }
@@ -1792,37 +1801,26 @@ impl ProjectsView {
         }
     }
 
-    /// The create dialog's "Create" button — the old
-    /// `environmentCreateProject` call inside `createProject`
-    /// (`-create-project.tsx:60`): the dialog swaps to the creating
-    /// spinner, then the core creates the project. Success closes the
-    /// dialog, toasts, refreshes the list, and opens the new project's
-    /// manage screen; missing Unity packages swap in the sub-dialog (its
-    /// Close returns without toast, navigation, or invalidation — the old
-    /// `askClosing`); a failure toasts the thrown error and closes (the
-    /// old `using` disposal).
+    /// Keep the selected template, editor and destination available for a retry.
     pub(crate) fn create_create(&mut self, cx: &mut Context<Self>) {
         let Some(ProjectDialog::Create(state)) = &self.dialog else {
             return;
         };
-        if !dialogs::valid_project_name(&state.check) {
+        if !matches!(state.phase, CreatePhase::Entering)
+            || !dialogs::valid_project_name(&state.check)
+        {
             return;
         }
         let location = state.location.to_string_lossy().into_owned();
         let name = state.name_raw.trim().to_string();
+        let path = state.location.join(&name);
         let template_id = state.template_id.clone();
         let unity_version = state.unity_version.clone();
         let template_version = state.info.templates_version();
         let templates_state = Arc::clone(&state.templates_state);
-        // The old flow: the form dialog is replaced by the creating
-        // spinner while the command runs.
-        if let Some(ProjectDialog::Create(state)) = &mut self.dialog {
-            state.phase = CreatePhase::Creating;
-        }
         let env = self.env.clone();
-        cx.notify();
-        spawn_foreground(&self.env, cx, async move |view, cx| {
-            let result = create_project(
+        let task = self.queue_project_list_job(async move {
+            create_project(
                 &env.packages,
                 &env.settings,
                 &env.config,
@@ -1835,41 +1833,45 @@ impl ProjectsView {
                 template_version,
                 &unity_version,
             )
-            .await;
-            let Some(strong) = view.upgrade() else {
-                return;
-            };
-            cx.update(|app| {
-                strong.update(app, |view, cx| match result {
+            .await
+        });
+        let id = task.id();
+        if let Some(ProjectDialog::Create(state)) = &mut self.dialog {
+            state.phase = CreatePhase::Creating(id);
+        }
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = task.await.map_err(RustError::unrecoverable).and_then(|r| r);
+            let _ = view.update(cx, |v, cx| {
+                let Some(ProjectDialog::Create(state)) = &mut v.dialog else {
+                    return;
+                };
+                if !matches!(state.phase, CreatePhase::Creating(job) if job == id) {
+                    return;
+                }
+                match result {
                     Ok(TauriCreateProjectResult::Successful) => {
-                        view.dialog = None;
-                        view.push_toast(
+                        v.dialog = None;
+                        v.push_toast(
                             ToastKind::Success,
-                            view.tr("projects:toast:project created"),
+                            v.tr("projects:toast:project created"),
                             cx,
                         );
-                        // The old mutation invalidates the project-list
-                        // query; the navigation remounts the manage screen.
-                        view.refresh(cx);
-                        let project_path = format!("{location}{}{name}", std::path::MAIN_SEPARATOR);
-                        view.open_manage(project_path, cx);
+                        v.refresh(cx);
+                        v.open_manage(path.to_string_lossy().into_owned(), cx);
                     }
                     Ok(TauriCreateProjectResult::MissingUnityPackages { paths }) => {
-                        // The old `askClosing`: the spinner is replaced by
-                        // the missing-packages dialog; its Close returns
-                        // without toast, navigation, or invalidation.
-                        if let Some(ProjectDialog::Create(state)) = &mut view.dialog {
-                            state.phase = CreatePhase::MissingUnityPackages { paths };
-                        }
+                        state.phase = CreatePhase::MissingUnityPackages { paths };
                         cx.notify();
                     }
                     Err(err) => {
-                        // The old `catch` toasts the thrown error; the
-                        // `using` disposal then closes the spinner.
-                        view.dialog = None;
-                        view.push_thrown_error(err, cx);
+                        state.phase = CreatePhase::Entering;
+                        v.push_thrown_error(err, cx);
+                        // Creation may have left files. Never reuse or remove that
+                        // destination automatically, even after a successful check.
+                        v.schedule_name_check(cx);
                     }
-                })
+                }
             });
         })
         .detach();
@@ -2036,7 +2038,7 @@ impl ProjectsView {
             name: initial.clone(),
             initial,
             project_path,
-            pending: false,
+            saving: None,
         }));
         self.dialog_field_fh = Some(cx.focus_handle());
         self.pending_field_focus = true;
@@ -2108,36 +2110,56 @@ impl ProjectsView {
         }));
     }
 
-    /// The launch-options dialog's Save — the old `saveAndClose`: close
-    /// with `currentValue` (the list while customizing, `null` for the
-    /// defaults), then persist through the core. The old flow never
-    /// handles the core call's rejection (no toast); this logs it.
+    /// Keep the draft until the database confirms it updated the project.
     pub(crate) fn launch_options_save(&mut self, cx: &mut Context<Self>) {
         let Some(ProjectDialog::LaunchOptions(state)) = &self.dialog else {
             return;
         };
-        let project_path = state.project_path.clone();
+        if state.saving.is_some() || state.dialog.error_key().is_some() {
+            return;
+        }
+        let path = state.project_path.clone();
         let value = state.dialog.current_value();
-        let env = self.env.clone();
-        self.dialog = None;
+        let io = self.env.io.clone();
+        let job = self
+            .queue_project_list_job(async move { set_custom_unity_args(&io, path, value).await });
+        let id = job.id();
+        if let Some(ProjectDialog::LaunchOptions(state)) = &mut self.dialog {
+            state.saving = Some(id);
+            state.save_error = None;
+        }
         self.launch_options_fhs.clear();
         cx.notify();
-        spawn_foreground(&self.env, cx, async move |view, cx| {
-            if let Err(err) = set_custom_unity_args(&env.io, project_path, value).await {
-                log::error!("failed to save the project's launch arguments: {err:?}");
-            } else {
-                let _ = view.update(cx, |view, cx| {
-                    view.library.invalidate_details();
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |v, cx| {
+                if matches!(result, Ok(Ok(true))) {
+                    v.library.invalidate_details();
+                }
+                let Some(ProjectDialog::LaunchOptions(d)) = &mut v.dialog else {
+                    return;
+                };
+                if d.saving != Some(id) {
+                    return;
+                }
+                d.saving = None;
+                match result {
+                    Ok(Ok(true)) => v.dialog = None,
+                    Ok(Ok(false)) => d.save_error = Some("This project is no longer in the library. Add it again to save launch options."),
+                    Ok(Err(_)) => d.save_error = Some("Couldn’t save launch options. Check the logs and try again."),
+                    Err(_) => d.save_error = Some("Saving was interrupted. Try again."),
+                }
+                cx.notify();
+            });
+        }).detach();
     }
 
     /// The launch-options dialog's Cancel — the old `dialog.close(false)`:
     /// close without persisting.
     pub(crate) fn launch_options_cancel(&mut self, cx: &mut Context<Self>) {
+        if !matches!(&self.dialog, Some(ProjectDialog::LaunchOptions(d)) if d.saving.is_none()) {
+            return;
+        }
         self.dialog = None;
         self.launch_options_fhs.clear();
         cx.notify();
@@ -2149,7 +2171,9 @@ impl ProjectsView {
         let Some(ProjectDialog::LaunchOptions(state)) = &mut self.dialog else {
             return;
         };
-        if let Some(slot) = state.dialog.args.get_mut(index) {
+        if state.saving.is_none()
+            && let Some(slot) = state.dialog.args.get_mut(index)
+        {
             self.library.query_selected = false;
             *slot = value.to_string();
         }
@@ -2234,6 +2258,9 @@ impl ProjectsView {
         let Some(ProjectDialog::Rename(state)) = &self.dialog else {
             return;
         };
+        if state.saving.is_some() {
+            return;
+        }
         let project_path = state.project_path.clone();
         // The old rule: clearing, blanking, or re-typing the directory name
         // all reset the display name.
@@ -2248,13 +2275,27 @@ impl ProjectsView {
                 set_display_name(&env.io, project_path, new_name).await
             }
         });
-        self.dialog = None;
+        let id = task.id();
+        if let Some(ProjectDialog::Rename(d)) = &mut self.dialog {
+            d.saving = Some(id);
+        }
         // The same queue orders the reload after the write, including
         // partial failures where only the database was updated.
         self.refresh(cx);
         cx.spawn(async move |view, cx| {
             let result = task.await;
             let _ = view.update(cx, |view, cx| {
+                if let Some(ProjectDialog::Rename(d)) = &mut view.dialog
+                    && d.saving == Some(id)
+                {
+                    if matches!(result, Ok(Ok(true))) {
+                        view.dialog = None;
+                    } else {
+                        d.saving = None;
+                        view.pending_field_focus = true;
+                    }
+                    cx.notify();
+                }
                 match result {
                     Ok(Ok(true)) => view.push_toast(
                         ToastKind::Success,
@@ -2289,7 +2330,7 @@ impl ProjectsView {
         let Some(ProjectDialog::Copy(state)) = &self.dialog else {
             return;
         };
-        if !dialogs::valid_project_name(&state.check) {
+        if state.copying.is_some() || !dialogs::valid_project_name(&state.check) {
             return;
         }
         let project_path = state.project_path.clone();
@@ -2300,17 +2341,29 @@ impl ProjectsView {
         // The manage entry navigates to the copy on success; the list
         // entry stays where it is (the old `navigate?` parameter).
         let navigate_on_success = state.navigate_on_success;
-        // The old flow: the name dialog closes and the copying dialog
-        // opens with the initial `{proceed: 0, total: 1}` progress.
+        let (progress_tx, mut progress_rx) =
+            tokio::sync::mpsc::unbounded_channel::<TauriCopyProjectProgress>();
+        let env = self.env.clone();
+        let task = self.queue_project_list_job(async move {
+            copy_project(
+                &env.settings,
+                &env.io,
+                &project_path,
+                &new_path,
+                move |progress| {
+                    let _ = progress_tx.send(progress);
+                },
+            )
+            .await
+        });
+        let id = task.id();
         if let Some(ProjectDialog::Copy(state)) = &mut self.dialog {
             state.copying = Some(dialogs::CopyingState {
+                job: id,
                 proceed: 0,
                 total: 1,
             });
         }
-        let (progress_tx, mut progress_rx) =
-            tokio::sync::mpsc::unbounded_channel::<TauriCopyProjectProgress>();
-        let env = self.env.clone();
         cx.notify();
 
         // The progress drain: adopt an event only when it is not behind
@@ -2328,7 +2381,7 @@ impl ProjectsView {
                         let Some(copying) = &mut state.copying else {
                             return;
                         };
-                        if progress.proceed() >= copying.proceed {
+                        if copying.job == id && progress.proceed() >= copying.proceed {
                             copying.proceed = progress.proceed();
                             copying.total = progress.total();
                             cx.notify();
@@ -2339,49 +2392,34 @@ impl ProjectsView {
         })
         .detach();
 
-        spawn_foreground(&self.env, cx, async move |view, cx| {
-            let result = copy_project(
-                &env.settings,
-                &env.io,
-                &project_path,
-                &new_path,
-                move |progress| {
-                    let _ = progress_tx.send(progress);
-                },
-            )
-            .await;
-            let Some(strong) = view.upgrade() else {
-                return;
-            };
-            cx.update(|app| {
-                strong.update(app, |view, cx| match result {
-                    Ok(_) => {
-                        view.dialog = None;
-                        let (title, runs) = view.tr_rich(
+        cx.spawn(async move |view, cx| {
+            let result = task.await.map_err(RustError::unrecoverable).and_then(|r| r);
+            let _ = view.update(cx, |v, cx| {
+                let Some(ProjectDialog::Copy(state)) = &mut v.dialog else {
+                    return;
+                };
+                if !state.copying.as_ref().is_some_and(|copy| copy.job == id) {
+                    return;
+                }
+                match result {
+                    Ok(new_path) => {
+                        v.dialog = None;
+                        let (title, runs) = v.tr_rich(
                             "projects:toast:successfully copied project",
                             &Values::new().var("name", old_name),
                         );
-                        view.push_rich_toast(ToastKind::Success, title, Some(runs), cx);
-                        // The old mutation invalidates the project-list
-                        // query; the manage navigation remounts the
-                        // manage screen, whose load refetches the
-                        // project's details.
-                        view.refresh(cx);
+                        v.push_rich_toast(ToastKind::Success, title, Some(runs), cx);
+                        v.refresh(cx);
                         if navigate_on_success {
-                            // The old `navigate({replace: true, to:
-                            // "/projects/manage", search: {projectPath:
-                            // newPath}})`.
-                            view.open_manage(new_path, cx);
+                            v.open_manage(new_path, cx);
                         }
                     }
                     Err(err) => {
-                        // The old `dialog.error` rejected with no catch —
-                        // the dialog froze. Surface the error and close
-                        // instead (documented deviation).
-                        view.dialog = None;
-                        view.push_thrown_error(err, cx);
+                        state.copying = None;
+                        v.push_thrown_error(err, cx);
+                        v.schedule_name_check(cx);
                     }
-                })
+                }
             });
         })
         .detach();
@@ -4037,7 +4075,7 @@ impl Render for ProjectsView {
         // the displayed list before the build reads them (the settings
         // screen's dialog-field handles work the same way).
         if let Some(ProjectDialog::LaunchOptions(state)) = &self.dialog {
-            let len = if state.dialog.customize {
+            let len = if state.saving.is_none() && state.dialog.customize {
                 state.dialog.displayed().len()
             } else {
                 0
@@ -6253,8 +6291,35 @@ mod tests {
         cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| matches!(&v.dialog,
             Some(ProjectDialog::Copy(state)) if dialogs::valid_project_name(&state.check))));
+        // Another process creates this destination after validation.
+        let taken = dir.path().join("Sample-Copy");
+        std::fs::create_dir(&taken).unwrap();
+        std::fs::write(taken.join("untouched"), "existing data").unwrap();
         view.update(cx, |view, cx| view.copy_create(cx));
-        let new_path = dir.path().join("Sample-Copy");
+        drive_until(cx, "conflicting copy", |cx| {
+            view.read_with(
+                cx,
+                |v, _| !matches!(&v.dialog, Some(ProjectDialog::Copy(s)) if s.copying.is_some()),
+            )
+        });
+        assert_eq!(
+            std::fs::read(taken.join("untouched")).unwrap(),
+            b"existing data"
+        );
+        view.update(cx, |v, cx| {
+            let Some(ProjectDialog::Copy(s)) = &v.dialog else {
+                panic!("Copy lost the draft")
+            };
+            assert_eq!(s.name_raw, "Sample-Copy");
+            assert_eq!(s.location, dir.path());
+            assert!(!dialogs::valid_project_name(&s.check));
+            v.set_copy_name("Sample-Retry", cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(550));
+        cx.run_until_parked();
+        view.update(cx, |view, cx| view.copy_create(cx));
+        let new_path = dir.path().join("Sample-Retry");
         drive_until(cx, "the copy settled", |cx| {
             view.read_with(cx, |view, _| view.dialog.is_none())
         });
@@ -6491,10 +6556,9 @@ mod tests {
         click(cx, "option-Down-0");
         click(cx, "option-Up-1");
         click(cx, "save-options");
-        assert!(
-            view.read_with(cx, |view, _| view.dialog.is_none()),
-            "the save must close the dialog"
-        );
+        drive_until(cx, "saved launch options", |cx| {
+            view.read_with(cx, |v, _| v.dialog.is_none())
+        });
         let expected = Some(Some(vec![
             "-nographics".to_string(),
             "-logFile".into(),
@@ -6561,6 +6625,9 @@ mod tests {
             }
         });
         view.update(cx, |view, cx| view.launch_options_save(cx));
+        drive_until(cx, "cleared launch options", |cx| {
+            view.read_with(cx, |v, _| v.dialog.is_none())
+        });
         // Settle + read back: the cleared list persists as `null`.
         let settled = settle_read_back!(
             cx,
@@ -6619,11 +6686,8 @@ mod tests {
         );
     }
 
-    /// A failed save stays silent: the dialog closes regardless (the old
-    /// flow closes before its unawaited write), and the corrupt litedb
-    /// breaks the write with a console-only rejection — no toast.
     #[gpui::test]
-    async fn launch_options_save_failure_is_silent(cx: &mut TestAppContext) {
+    async fn launch_options_save_failure_preserves_the_draft_for_retry(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let (env, dir, runtime) = test_env();
         let project = create_test_project(dir.path(), "Sample");
@@ -6640,38 +6704,78 @@ mod tests {
                     .unwrap();
             });
         }
-        let view = cx.new(|_| ProjectsView::new(env.clone()));
-        view.update(cx, |view, cx| {
-            view.open_launch_options_dialog(path.clone(), cx);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut v = ProjectsView::new(env.clone());
+            v.setup = None;
+            v.state = ProjectListState::Loaded(seeded_projects());
+            v.open_launch_options_dialog(path.clone(), cx);
+            v
         });
-        drive_until(cx, "the launch-options dialog opened", |cx| {
-            view.read_with(cx, |view, _| {
-                matches!(view.dialog, Some(ProjectDialog::LaunchOptions(_)))
-            })
+        cx.simulate_resize(gpui::size(px(950.), px(560.)));
+        drive_until(cx, "launch options", |cx| {
+            view.read_with(cx, |v, _| v.dialog.is_some())
         });
-        // Corrupt the litedb between the open and the save: the spawned
-        // write then fails in `start_no_migration` (a full 0xFF page —
-        // sub-page garbage parses as an empty valid file, see the
-        // fetch-failure test's note).
-        std::fs::write(dir.path().join("vcc.liteDb"), vec![0xFF; 8192]).unwrap();
-        view.update(cx, |view, cx| {
-            view.set_launch_option_arg(0, "-nographics", cx);
-        });
-        view.update(cx, |view, cx| view.launch_options_save(cx));
-        assert!(
-            view.read_with(cx, |view, _| view.dialog.is_none()),
-            "the save must close the dialog even when the write fails"
-        );
-        // Pump rounds for the failed write to raise any toast.
-        for _ in 0..10 {
+        let db = dir.path().join("vcc.liteDb");
+        let original = std::fs::read(&db).unwrap();
+        std::fs::write(&db, vec![0xff; 8192]).unwrap();
+        let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            let center = cx.debug_bounds(id).unwrap().center();
+            cx.simulate_click(center, gpui::Modifiers::default());
             cx.run_until_parked();
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        };
+        click(cx, "launch-field-0");
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input("-nographics");
+        click(cx, "save-options");
+        drive_until(cx, "a save result", |cx| {
+            view.read_with(cx, |v, _| !matches!(&v.dialog, Some(ProjectDialog::LaunchOptions(d)) if d.saving.is_some()))
+        });
         assert!(
-            view.read_with(cx, |view, _| view.toasts.is_empty()),
-            "a failed save must not toast"
+            cx.debug_bounds("launch-save-error").is_some(),
+            "the editor must explain why it stayed open"
+        );
+        view.read_with(cx, |v, _| {
+            let Some(ProjectDialog::LaunchOptions(d)) = &v.dialog else {
+                panic!("Failed save discarded the draft");
+            };
+            assert_eq!(
+                d.dialog.current_value(),
+                Some(vec!["-nographics".to_string()])
+            );
+        });
+
+        std::fs::write(&db, original).unwrap();
+        assert_eq!(
+            runtime
+                .block_on(get_custom_unity_args(&env.io, path.clone()))
+                .unwrap(),
+            Some(vec!["-batchmode".into()])
+        );
+        let held = runtime
+            .block_on(vrc_get_vpm::environment::VccDatabaseConnection::connect(
+                &env.io,
+            ))
+            .unwrap();
+        click(cx, "save-options");
+        cx.simulate_keystrokes("escape");
+        assert!(cx.debug_bounds("save-options").is_none());
+        view.read_with(cx, |v, _| {
+            assert!(
+                matches!(&v.dialog, Some(ProjectDialog::LaunchOptions(d)) if d.saving.is_some())
+            );
+        });
+        drop(held);
+        drive_until(cx, "the retry closed the editor", |cx| {
+            view.read_with(cx, |v, _| v.dialog.is_none())
+        });
+        assert_eq!(
+            runtime
+                .block_on(get_custom_unity_args(&env.io, path))
+                .unwrap(),
+            Some(vec!["-nographics".into()])
         );
     }
+
     /// The manage menu's remove entry: the confirmation hardcodes
     /// `is_exists: true` (the old manage flow), Cancel closes without
     /// touching anything, and a successful removal navigates back to the
@@ -6884,7 +6988,6 @@ mod tests {
             view.rename_save(cx);
         });
         view.read_with(cx, |view, _| {
-            assert!(view.dialog.is_none(), "the save must close the dialog");
             assert_eq!(
                 view.manage
                     .as_ref()
@@ -6903,6 +7006,11 @@ mod tests {
                     .any(|toast| toast.kind == ToastKind::Success)
             );
             assert!(v.toasts.iter().any(|toast| toast.kind == ToastKind::Error));
+            assert!(
+                matches!(&v.dialog, Some(ProjectDialog::Rename(d))
+                if d.saving.is_none() && d.name == "Renamed World"),
+                "Rename lost the draft"
+            );
         });
     }
 
@@ -7558,7 +7666,7 @@ mod tests {
                     state.name.clone(),
                     state.initial.clone(),
                     state.project_path.clone(),
-                    state.pending,
+                    state.saving.is_some(),
                 )),
                 _ => None,
             })

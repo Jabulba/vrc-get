@@ -171,8 +171,37 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
         };
         assert_eq!(s.name_raw, "Sunset");
         assert_eq!(s.location, dir.path());
+        // Race the name check without changing the validated form.
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("untouched"), "existing data").unwrap();
         v.submit_new_project(cx);
     });
+    drive_until(cx, "conflicting destination", |cx| {
+        view.read_with(cx, |v, _| !matches!(&v.dialog, Some(ProjectDialog::Create(s)) if matches!(s.phase, CreatePhase::Creating(_))))
+    });
+    assert_eq!(
+        fs::read(target.join("untouched")).unwrap(),
+        b"existing data"
+    );
+    view.update(cx, |v, cx| {
+        let Some(ProjectDialog::Create(s)) = &v.dialog else {
+            panic!("New project lost the draft")
+        };
+        assert_eq!(s.name_raw, "Sunset");
+        assert_eq!(s.location, dir.path());
+        assert_eq!(
+            s.template_id,
+            *v.library.templates.expanded.as_ref().unwrap()
+        );
+        assert!(!crate::projects::dialogs::valid_project_name(&s.check));
+        v.set_create_name("Sunset Retry", cx);
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(550));
+    cx.run_until_parked();
+    let target = dir.path().join("Sunset Retry");
+    view.update(cx, |v, cx| v.submit_new_project(cx));
     drive_until(cx, "create project", |cx| {
         view.read_with(cx, |v, _| v.dialog.is_none())
     });

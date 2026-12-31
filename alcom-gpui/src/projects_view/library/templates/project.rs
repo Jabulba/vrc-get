@@ -172,7 +172,7 @@ impl ProjectsView {
         };
         dialog.title = "New project";
         match &state.phase {
-            CreatePhase::Creating => {
+            CreatePhase::Creating(_) => {
                 dialog.locked = true;
                 dialog.body = note("Creating the Unity project and installing packages…", c);
                 return;

@@ -75,6 +75,9 @@ impl ProjectsView {
     fn edit_options(&mut self, i: usize, action: Edit, w: &mut Window, cx: &mut Context<Self>) {
         let (fields, focus, len, stride) =
             if let Some(ProjectDialog::LaunchOptions(state)) = &mut self.dialog {
+                if state.saving.is_some() {
+                    return;
+                }
                 let len = action.apply(&mut state.dialog, i);
                 (
                     &mut self.launch_options_fhs,

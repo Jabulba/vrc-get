@@ -120,7 +120,7 @@ impl ProjectsView {
                     "enter" => {
                         match &v.dialog {
                             Some(ProjectDialog::Rename(d))
-                                if !d.pending
+                                if d.saving.is_none()
                                     && dialogs::rename_save_enabled(&d.initial, &d.name) =>
                             {
                                 v.rename_save(cx)

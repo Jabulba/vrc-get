@@ -87,8 +87,7 @@ pub(crate) struct RenameDialogState {
     /// input initializes to it and Save stays disabled while it is
     /// unchanged or blank.
     pub(crate) initial: String,
-    /// A rename mutation is in flight.
-    pub(crate) pending: bool,
+    pub(crate) saving: Option<tokio::task::Id>,
 }
 
 /// The change-launch-options dialog's state (`LaunchSettings`, the manage
@@ -101,6 +100,8 @@ pub(crate) struct LaunchOptionsDialogState {
     pub(crate) project_path: String,
     /// The argument-list state machine (the old hook's context).
     pub(crate) dialog: LaunchArgumentsDialog,
+    pub(crate) saving: Option<tokio::task::Id>,
+    pub(crate) save_error: Option<&'static str>,
 }
 
 impl LaunchOptionsDialogState {
@@ -117,6 +118,8 @@ impl LaunchOptionsDialogState {
         let args = initial.unwrap_or_else(|| default_args.clone());
         Self {
             project_path,
+            saving: None,
+            save_error: None,
             dialog: LaunchArgumentsDialog {
                 customize,
                 args,
@@ -154,6 +157,7 @@ pub(crate) enum NameCheck {
 /// The copy progress snapshot fed to the `Progress` widget
 /// (`TauriCopyProjectProgress`).
 pub(crate) struct CopyingState {
+    pub(crate) job: tokio::task::Id,
     /// Files copied so far.
     pub(crate) proceed: usize,
     /// The total file count.

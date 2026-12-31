@@ -167,7 +167,7 @@ impl ProjectsView {
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
         let name = match &self.dialog {
-            Some(ProjectDialog::Rename(d)) => !d.pending,
+            Some(ProjectDialog::Rename(d)) => d.saving.is_none(),
             Some(ProjectDialog::Copy(d)) => d.copying.is_none(),
             _ => false,
         };
@@ -204,8 +204,8 @@ impl ProjectsView {
             }
             Some(ProjectDialog::Rename(d)) => {
                 modal.title = "Set display name";
-                modal.locked = d.pending;
-                if d.pending {
+                modal.locked = d.saving.is_some();
+                if modal.locked {
                     modal.body = p.body().child("Saving display name…");
                 } else {
                     modal.body = p
@@ -244,9 +244,23 @@ impl ProjectsView {
             Some(ProjectDialog::LaunchOptions(d)) => {
                 modal.title = "Launch options";
                 modal.width = 620.;
+                if d.saving.is_some() {
+                    modal.locked = true;
+                    modal.body = p.body().child("Saving launch options…");
+                    return self.dialog_surface(modal, c, s, w, cx, Self::dismiss_project_prompt);
+                }
                 modal.body = p
                     .body()
                     .child(p.label(self.project_label(&d.project_path)))
+                    .when_some(d.save_error, |body, message| {
+                        body.child(
+                            p.warning(message)
+                                .id("launch-save-error")
+                                .role(gpui::Role::Alert)
+                                .aria_label(message)
+                                .debug_selector(|| "launch-save-error".into()),
+                        )
+                    })
                     .child(self.launch_form(arguments::Form::Project(d), c, s, w, cx));
                 let enabled = d.dialog.error_key().is_none();
                 modal.buttons.push(
