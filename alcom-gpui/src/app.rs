@@ -423,20 +423,39 @@ fn initial_window_bounds(env: &AppEnv, cx: &App) -> WindowBounds {
     WindowBounds::Windowed(restore)
 }
 
-/// The bounds to open a window at: the saved position when its title bar is
-/// reachable on a current monitor, else `target_size` centered. Mirrors the
-/// old UI's restore (`start.rs` + `window_placement.rs::restore_position`).
+/// Keep the window on the monitor containing most of its title bar. Visible
+/// bounds and saved geometry are both logical pixels, even after a DPI change.
 fn restore_bounds(
     saved_position: Option<WindowPosition>,
     target_size: Size<Pixels>,
     cx: &App,
 ) -> Bounds<Pixels> {
     if let Some(position) = saved_position {
-        let work_areas: Vec<window_state::WorkArea> =
-            cx.displays().iter().map(|d| work_area_of(&**d)).collect();
-        if window_state::title_bar_visible(position, target_size.width.as_f32(), &work_areas) {
-            let origin = point(px(position.x as f32), px(position.y as f32));
-            return Bounds::new(origin, target_size);
+        let origin = point(px(position.x as f32), px(position.y as f32));
+        let saved = Bounds::new(origin, target_size);
+        let monitor = cx
+            .displays()
+            .into_iter()
+            .filter(|d| {
+                window_state::title_bar_visible(
+                    position,
+                    target_size.width.as_f32(),
+                    &[work_area_of(&**d)],
+                )
+            })
+            .map(|d| d.visible_bounds())
+            .max_by_key(|work| work.intersect(&saved).size.width);
+        if let Some(work) = monitor {
+            let size = target_size.min(&work.size);
+            let origin = point(
+                origin
+                    .x
+                    .clamp(work.left(), work.left() + (work.size.width - size.width)),
+                origin
+                    .y
+                    .clamp(work.top(), work.top() + (work.size.height - size.height)),
+            );
+            return Bounds::new(origin, size);
         }
         log::info!(
             "saved window position ({}, {}) is not visible on any monitor; leaving it to the OS",
@@ -490,6 +509,21 @@ fn fullscreen_ish(window: &Window) -> bool {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+    #[gpui::test]
+    async fn window_restores_within_the_scaled_work_area(cx: &mut TestAppContext) {
+        cx.update(|app| {
+            let work = app.primary_display().unwrap().visible_bounds();
+            let position = Some(WindowPosition { x: 120., y: 55. });
+            let normal = size(px(900.), px(600.));
+            assert_eq!(
+                restore_bounds(position, normal, app),
+                Bounds::new(point(px(120.), px(55.)), normal)
+            );
+            let oversized = size(work.size.width * 2., work.size.height * 2.);
+            assert_eq!(restore_bounds(position, oversized, app), work);
+            assert_eq!(restore_bounds(None, oversized, app), work);
+        });
+    }
 
     /// A forwarded batch that arrives before the main window exists parks
     /// for the replay instead of being dropped — the old UI never drops a
