@@ -219,7 +219,8 @@ def macos(tmp, binary, info, revision, stem):
     try:
         run("codesign", "--verify", "--deep", "--strict", mount / app.name)
         installed = mount / exe.relative_to(folder)
-        run("lipo", "-verify_arch", "arm64", "x86_64", installed)
+        if set(output("lipo", "-archs", installed).split()) != {"arm64", "x86_64"}:
+            raise RuntimeError("The Mac app must contain Intel and Apple Silicon code")
         verify(info, installed)
     finally:
         run("hdiutil", "detach", mount)
