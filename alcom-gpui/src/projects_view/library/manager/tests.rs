@@ -337,11 +337,7 @@ async fn native_table_details_shift_select_filters_and_back(cx: &mut TestAppCont
     });
     cx.update(|window, cx| view.update(cx, |v, cx| v.focus_search(window, cx)));
     cx.run_until_parked();
-    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-a"
-    } else {
-        "ctrl-a"
-    });
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("avatar");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert_eq!(v.search_query, "avatar"));

@@ -138,7 +138,7 @@ async fn inherited_arguments_can_be_overridden_reset_or_cancelled(cx: &mut TestA
     cx.run_until_parked();
     assert!(cx.debug_bounds("launch-field-0").is_none());
     click(cx, "custom-arguments");
-    cx.simulate_keystrokes("tab ctrl-a");
+    cx.simulate_keystrokes("tab secondary-a");
     cx.simulate_input("New Logs/Editor.log");
     cx.simulate_keystrokes("shift-tab backspace");
     view.read_with(cx, |v, _| {
@@ -218,7 +218,7 @@ async fn editing_a_name_does_not_change_the_library_search(cx: &mut TestAppConte
         v
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("Evening 🌅");
     cx.simulate_keystrokes("backspace");
     view.read_with(cx, |v, _| {

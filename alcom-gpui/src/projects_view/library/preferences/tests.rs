@@ -289,7 +289,7 @@ async fn launch_options_validate_reorder_and_save(cx: &mut TestAppContext) {
     });
     assert!(env.config.get().unity_environment_variables.is_empty());
     click(cx, "launch-field-2");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("CHANNEL");
     click(cx, "save-launch-settings");
     drive_until(cx, "save environment", |cx| {

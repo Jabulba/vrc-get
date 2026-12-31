@@ -103,7 +103,7 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
         v.edit_template(Some(LIGHTING), true, cx);
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("Evening");
     view.update(cx, |v, cx| {
         let ws = &mut v.library.templates;

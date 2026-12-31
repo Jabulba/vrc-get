@@ -6555,7 +6555,7 @@ mod tests {
             cx.run_until_parked();
         };
         click(cx, "launch-field-0");
-        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_keystrokes("secondary-a");
         cx.simulate_input("-nographics");
         click(cx, "add-option");
         click(cx, "save-options");
@@ -6738,7 +6738,7 @@ mod tests {
             cx.run_until_parked();
         };
         click(cx, "launch-field-0");
-        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_keystrokes("secondary-a");
         cx.simulate_input("-nographics");
         click(cx, "save-options");
         drive_until(cx, "a save result", |cx| {

@@ -100,7 +100,7 @@ async fn search_fold_copy_and_reset(cx: &mut TestAppContext) {
         assert!(!logs.session.is_expanded(2, msg));
     });
     cx.simulate_input("other");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("started");
     click(cx, "copy-logs");
     assert_eq!(
