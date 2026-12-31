@@ -10,6 +10,10 @@ struct Table {
     actions: f32,
 }
 
+fn radius(s: Size) -> f32 {
+    if s.compact { 8. } else { 12. }
+}
+
 impl Table {
     fn new(width: f32) -> Self {
         let roomy = width >= 980.;
@@ -77,6 +81,7 @@ impl ProjectsView {
         let mut heading = table
             .row(c)
             .bg(c.field)
+            .rounded_t(px(radius(s) - 1.))
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .h(px(if s.compact { 36. } else { 42. }))
@@ -129,7 +134,16 @@ impl ProjectsView {
             cx.processor(move |this, range: Range<usize>, _, cx| {
                 let projects = this.library_source();
                 range
-                    .map(|i| this.project_row(&projects[order[i]], c, s, &table, cx))
+                    .map(|i| {
+                        this.project_row(
+                            &projects[order[i]],
+                            c,
+                            s,
+                            &table,
+                            i + 1 == order.len(),
+                            cx,
+                        )
+                    })
                     .collect()
             }),
         )
@@ -145,7 +159,7 @@ impl ProjectsView {
             .flex_col()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(if s.compact { 8. } else { 12. }))
+            .rounded(px(radius(s)))
             .border_1()
             .border_color(c.border)
             .bg(c.card)
@@ -159,6 +173,7 @@ impl ProjectsView {
         c: Palette,
         s: Size,
         table: &Table,
+        last: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let selected = self.library.selected.as_deref() == Some(p.path());
@@ -202,6 +217,8 @@ impl ProjectsView {
             );
         let mut row = table
             .row(c)
+            // Keep the same text baseline when the table border replaces the divider.
+            .when(last, |d| d.border_color(rgba(0)))
             .h(px(if s.compact { 44. } else { 63. }))
             .text_size(px(13.))
             .child(self.star(p, c, false, table.star, cx))
@@ -248,6 +265,7 @@ impl ProjectsView {
             .child(self.more(p, c, cx));
         self.project_container(p, cx)
             .w_full()
+            .when(last, |d| d.rounded_b(px(radius(s) - 1.)))
             .when(selected, |d| d.bg(c.wash))
             .hover(move |d| d.bg(c.hover))
             .child(row.child(actions))

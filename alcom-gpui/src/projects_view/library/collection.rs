@@ -22,10 +22,25 @@ fn initials(name: &str) -> String {
         .to_uppercase()
 }
 
-fn monogram(name: String, hue: f32, height: f32, preview: Option<f32>) -> Div {
+// GPUI clips children to a rectangle. Each painted layer needs the same
+// corners as the cover, including the gradient while an image loads.
+fn round_artwork<T: Styled>(layer: T, height: f32, panorama: bool, preview: Option<f32>) -> T {
+    if let Some(width) = preview {
+        layer.rounded(px(width * 0.012))
+    } else if panorama {
+        layer.rounded(px(15.))
+    } else if height <= 60. {
+        layer.rounded(px(7.))
+    } else {
+        layer.rounded_t(px(13.))
+    }
+}
+
+fn monogram(name: String, hue: f32, height: f32, panorama: bool, preview: Option<f32>) -> Div {
+    let layer = || round_artwork(div(), height, panorama, preview);
     let height = preview.map_or(height, |w| (w * 0.055).clamp(15., 27.));
     let size = (height * 0.36).min(38.);
-    div()
+    layer()
         .size_full()
         .relative()
         .overflow_hidden()
@@ -33,12 +48,11 @@ fn monogram(name: String, hue: f32, height: f32, preview: Option<f32>) -> Div {
         .items_center()
         .justify_center()
         .bg(hsla(hue, 0.46, 0.35, 1.))
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().absolute().inset_0().bg(linear_gradient(
             32.,
             linear_color_stop(rgba(0x181c37c9), 0.),
             linear_color_stop(rgba(0x181c3700), 1.),
         )))
-        .when_some(preview, |d, w| d.rounded(px(w * 0.012)))
         .when(height > 60. || preview.is_some(), |d| {
             d.child(
                 svg()
@@ -195,7 +209,8 @@ impl ProjectsView {
         } else {
             initials(title(p))
         };
-        let fallback = move || monogram(letters.clone(), hue, height, preview).into_any_element();
+        let fallback =
+            move || monogram(letters.clone(), hue, height, panorama, preview).into_any_element();
         let area = div()
             .relative()
             .overflow_hidden()
@@ -211,7 +226,7 @@ impl ProjectsView {
                 SharedString::from(path.clone()),
                 self.library.cover_revision,
             );
-            let cover = img(PathBuf::from(path))
+            let cover = round_artwork(img(PathBuf::from(path)), height, panorama, preview)
                 .absolute()
                 .inset_0()
                 .w_full()
@@ -219,12 +234,6 @@ impl ProjectsView {
                 .max_w_full()
                 .max_h_full()
                 .object_fit(ObjectFit::Cover)
-                .when_some(preview, |i, w| i.rounded(px(w * 0.012)))
-                .when(preview.is_none() && height <= 60., |i| i.rounded(px(7.)))
-                .when(panorama, |i| i.rounded(px(15.)))
-                .when(preview.is_none() && !panorama && height > 60., |i| {
-                    i.rounded_t(px(13.))
-                })
                 .with_loading(fallback.clone())
                 .with_fallback(fallback);
             area.image_cache(gpui::retain_all(id)).child(cover)

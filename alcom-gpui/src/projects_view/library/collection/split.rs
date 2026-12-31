@@ -243,11 +243,17 @@ impl ProjectsView {
             .overflow_hidden()
             .rounded(px(15.))
             .child(self.artwork(p, height, true))
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                180.,
-                linear_color_stop(rgba(0x08091300), 0.3),
-                linear_color_stop(rgba(0x080913da), 1.),
-            )))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(15.))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(rgba(0x08091300), 0.3),
+                        linear_color_stop(rgba(0x080913da), 1.),
+                    )),
+            )
             .child(
                 div()
                     .absolute()

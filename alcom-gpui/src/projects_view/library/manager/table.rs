@@ -153,6 +153,7 @@ impl ProjectsView {
             .row()
             .h(px(if s.compact { 37. } else { 43. }))
             .bg(c.field)
+            .rounded_t(px(11.))
             .border_b_1()
             .border_color(c.border)
             .text_color(c.sub)
@@ -498,7 +499,9 @@ fn latest_version(row: &PackageRowInfo, col: Columns, c: Palette) -> Div {
     let mut cell = line()
         .w(px(col.latest))
         .flex_shrink_0()
-        .gap(px(6.))
+        // Long translations of "Major" can crowd out even a short version.
+        .flex_wrap()
+        .gap_x(px(6.))
         .when(upgrade, |d| {
             d.text_color(c.accent).font_weight(FontWeight::SEMIBOLD)
         });
