@@ -549,22 +549,21 @@ pub fn menus(
 mod tests {
     use super::*;
     use crate::app::AppEnv;
-    use gpui::{Styled, px};
 
     use crate::manage::view::ManageData;
     use crate::projects_view::CaptureSeed;
     use crate::test_support::test_env;
     use crate::theme::ThemeMode;
+    #[cfg(target_os = "linux")]
     use crate::widgets::test_support::{
         assert_pixel_near, capture_widget, parse_hex, pixel_rgb, point,
     };
     use alcom_core::dto::TauriVersion;
     use alcom_core::operations::projects::TauriProjects;
 
-    use gpui::{
-        AppContext, FocusHandle, Modifiers, Render, Size, TestAppContext, VisualTestContext,
-        Window, rgb,
-    };
+    use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext};
+    #[cfg(target_os = "linux")]
+    use gpui::{FocusHandle, Render, Size, Styled, Window, px, rgb};
 
     /// Project and package data for the package manager interaction tests.
     const MANAGE_FIXTURE: &str = include_str!("../../tests/fixtures/manage-states.json");
@@ -797,12 +796,14 @@ mod tests {
     /// screen's `menu_panel` builds — `open_below` at the theme's
     /// `menu_side_offset` and, for the two radix-`Select` menus
     /// (`width_match`), `menu_width`-matched to the trigger.
+    #[cfg(target_os = "linux")]
     struct MenuHost {
         theme: &'static Theme,
         width_match: bool,
         handles: Vec<FocusHandle>,
     }
 
+    #[cfg(target_os = "linux")]
     impl MenuHost {
         fn new(theme: &'static Theme, width_match: bool, cx: &mut gpui::Context<Self>) -> Self {
             Self {
@@ -813,6 +814,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     impl Render for MenuHost {
         fn render(
             &mut self,

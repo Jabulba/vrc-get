@@ -21,7 +21,9 @@
 //!   gpui's `TestAppContext` (`simulate_click`, `simulate_keystrokes`,
 //!   `dispatch_keystroke`) and assert on widget state — no pixels needed.
 
-use gpui::{App, AppContext, Entity, Render, Rgba, Window};
+use gpui::AppContext;
+#[cfg(target_os = "linux")]
+use gpui::{App, Entity, Render, Rgba, Window};
 
 /// Opens a headless window rendering `build`, settles it, and captures the
 /// frame at a pinned 1× scale factor.
@@ -65,12 +67,14 @@ where
 }
 
 /// The RGB channels of one pixel, opaque.
+#[cfg(target_os = "linux")]
 pub fn pixel_rgb(img: &image::RgbaImage, x: u32, y: u32) -> [u8; 3] {
     let pixel = img.get_pixel(x, y);
     [pixel.0[0], pixel.0[1], pixel.0[2]]
 }
 
 /// Parses `#rrggbb` into RGB channels.
+#[cfg(target_os = "linux")]
 pub fn parse_hex(hex: &str) -> [u8; 3] {
     let hex = hex.strip_prefix('#').unwrap_or(hex);
     [
@@ -81,6 +85,7 @@ pub fn parse_hex(hex: &str) -> [u8; 3] {
 }
 
 /// Formats an [`Rgba`] as `#rrggbb` (the mirror of [`parse_hex`]).
+#[cfg(target_os = "linux")]
 pub fn to_hex(color: Rgba) -> String {
     format!(
         "#{:02x}{:02x}{:02x}",
@@ -94,6 +99,7 @@ pub fn to_hex(color: Rgba) -> String {
 ///
 /// The tolerance covers text antialiasing and GPU blending at edges; solid
 /// token areas assert exact equality (tolerance 0).
+#[cfg(target_os = "linux")]
 pub fn assert_pixel_near(
     img: &image::RgbaImage,
     x: u32,
@@ -116,6 +122,7 @@ pub fn assert_pixel_near(
 
 /// Counts pixels matching `expected` within `tolerance` per channel — the
 /// "did the widget paint this token color at all" gate.
+#[cfg(target_os = "linux")]
 pub fn count_pixels_near(img: &image::RgbaImage, expected: [u8; 3], tolerance: u8) -> usize {
     let mut count = 0;
     for y in 0..img.height() {
@@ -140,6 +147,7 @@ pub fn point(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
 /// transparent or semi-transparent fill composites over the *shaded* page
 /// rather than the bare page. (The old UI ran in a browser, which clips an
 /// outer shadow at the border box — see the shadow note in theme-tokens.md.)
+#[cfg(target_os = "linux")]
 pub fn over(base: Rgba, top: Rgba) -> Rgba {
     Rgba {
         r: top.r * top.a + base.r * (1.0 - top.a),

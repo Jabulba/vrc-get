@@ -183,10 +183,12 @@ pub fn aux_click_listener(
 mod tests {
     use super::*;
     use crate::theme::Theme;
-    use crate::widgets::test_support::{assert_pixel_near, capture_widget, parse_hex, point};
-    use gpui::{
-        IntoElement, Modifiers, MouseButton, Render, Size, TestAppContext, VisualTestContext, px,
-    };
+    use crate::widgets::test_support::point;
+    #[cfg(target_os = "linux")]
+    use crate::widgets::test_support::{assert_pixel_near, capture_widget, parse_hex};
+    use gpui::{IntoElement, Modifiers, MouseButton, Render, TestAppContext, VisualTestContext};
+    #[cfg(target_os = "linux")]
+    use gpui::{Size, px};
     use std::cell::RefCell;
 
     /// Host view: a full-size right-click target plus the context menu at
@@ -250,6 +252,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn window_size() -> Size<gpui::Pixels> {
         Size {
             width: px(240.0),
@@ -419,11 +422,13 @@ mod tests {
 
     /// Host view: the menu opened via [`ContextMenu::open_below`] under a
     /// fixed trigger bounds (20,60) 100×36.
+    #[cfg(target_os = "linux")]
     struct BelowHost {
         theme: &'static Theme,
         handles: Vec<FocusHandle>,
     }
 
+    #[cfg(target_os = "linux")]
     impl BelowHost {
         fn new(theme: &'static Theme, cx: &mut gpui::Context<Self>) -> Self {
             Self {
@@ -433,6 +438,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     impl Render for BelowHost {
         fn render(
             &mut self,

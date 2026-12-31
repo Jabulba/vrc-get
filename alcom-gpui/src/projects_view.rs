@@ -4473,20 +4473,24 @@ mod picker_flow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use crate::i18n::LocaleSet;
     use crate::manage::migration_flow::{MigrationFlow, MigrationPhase};
     pub(super) use crate::test_support::test_env;
     use crate::theme::ThemeMode;
     use crate::widgets::test_support::redraw_window;
+    #[cfg(unix)]
     use alcom_core::config::UnityHubAccessMethod;
     use alcom_core::operations::projects::{
         ProjectListListener, TauriProjects, TauriUpdatedRealProjectInfo, add_projects_from_paths,
     };
+    #[cfg(target_os = "linux")]
     use alcom_core::state::{GuiConfigState, PackagesState, SettingsState};
     use gpui::{TestAppContext, VisualTestContext};
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
+    #[cfg(target_os = "linux")]
     use vrc_get_vpm::io::DefaultEnvironmentIo;
 
     /// The old UI harness's frozen clock: 2026-06-15T12:00:00Z in millis.

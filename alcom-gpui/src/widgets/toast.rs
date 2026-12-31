@@ -503,11 +503,14 @@ impl<'a> ToastStack<'a> {
 mod tests {
     use super::*;
     use crate::theme::Theme;
+    #[cfg(target_os = "linux")]
     use crate::widgets::test_support::{
-        assert_pixel_near, capture_widget, count_pixels_near, over, parse_hex, point,
-        redraw_window, simulate_key_press, to_hex,
+        assert_pixel_near, capture_widget, count_pixels_near, over, parse_hex, to_hex,
     };
-    use gpui::{IntoElement, Render, Size, TestAppContext, VisualTestContext, px};
+    use crate::widgets::test_support::{point, redraw_window, simulate_key_press};
+    use gpui::{IntoElement, Render, TestAppContext, VisualTestContext};
+    #[cfg(target_os = "linux")]
+    use gpui::{Size, px};
     use std::cell::RefCell;
 
     /// Host view: `relative` root (the documented contract) with one toast.
@@ -538,6 +541,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn window_size() -> Size<gpui::Pixels> {
         Size {
             width: px(400.0),
@@ -545,6 +549,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn toast_host(theme: &'static Theme, data: ToastData) -> ToastHost {
         ToastHost {
             theme,
@@ -808,11 +813,13 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     struct StackHost {
         theme: &'static Theme,
         toasts: Vec<ToastData>,
     }
 
+    #[cfg(target_os = "linux")]
     impl Render for StackHost {
         fn render(
             &mut self,

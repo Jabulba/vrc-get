@@ -32,7 +32,7 @@
 use super::testharness::*;
 use super::windows::build_updater_args;
 use super::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
@@ -525,7 +525,7 @@ async fn download_status_error_is_reported() {
 // ---------------------------------------------------------------------------
 
 #[cfg(all(target_os = "linux", not(feature = "no-self-updater")))]
-fn linux_request<'a>(bytes: &'a [u8], extract_path: &'a Path) -> InstallRequest<'a> {
+fn linux_request<'a>(bytes: &'a [u8], extract_path: &'a std::path::Path) -> InstallRequest<'a> {
     InstallRequest {
         os: InstallOs::Linux,
         bytes,

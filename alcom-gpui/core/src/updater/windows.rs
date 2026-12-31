@@ -10,7 +10,7 @@
 //! Windows install procedure: write the installer to a persistent temp file
 //! and launch it with `ShellExecuteW` so UAC elevation works correctly.
 
-use super::{CurrentInstallMode, Error, InstallRequest, Result};
+use super::{CurrentInstallMode, InstallRequest, Result};
 
 /// ### Expected format:
 /// A plain `.exe` installer (the ALCOM setup wrapper, which bundles the
@@ -129,7 +129,7 @@ fn start_installer(op: Vec<u16>, file: Vec<u16>, params: Vec<u16>) -> Result<()>
             // Unreachable in production (the dispatch only selects the Windows
             // procedure on Windows); an error keeps a hand-built request from
             // panicking the app.
-            Err(Error::Io(std::io::Error::new(
+            Err(super::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "the installer can only be launched on Windows",
             )))
