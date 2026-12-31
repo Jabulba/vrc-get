@@ -158,7 +158,7 @@ fn selection_survives_search_tabs_and_source_changes_without_widening() {
     let visible = Results::new(&m);
     assert_eq!(visible.counts, [1, 1, 1]);
     let scope = Scope::new(&m, &visible);
-    assert_eq!(scope.label(), "matches");
+    assert!(scope.searched && !scope.selected);
     assert_eq!(scope.installed_ids(true), ["toolkit"]);
     visible.mark(&mut m, None, false);
     m.search = "VRCHAT".into();
@@ -168,7 +168,7 @@ fn selection_survives_search_tabs_and_source_changes_without_widening() {
     sdk.mark(&mut m, None, false);
     let scope = Scope::new(&m, &Results::new(&m));
     assert_eq!(scope.installed_ids(false), ["com.vrchat.base", "toolkit"]);
-    assert_eq!(scope.label(), "selected");
+    assert!(scope.selected);
     m.set_hide_local(true);
     m.search.clear();
     m.change_package_tab(Tab::Installed);

@@ -175,7 +175,7 @@ impl ProjectsView {
             .when(field == Field::Search && !empty, |d| {
                 d.child(
                     c.button("clear-template-options", "", Some(Icon::X), Tone::Bare, 25.)
-                        .aria_label("Clear package search")
+                        .aria_label(c.language.ui("templates.clear_package_search"))
                         .ml_auto()
                         .on_click(cx.listener(|v, _, _, cx| {
                             if let Some(d) = v.library.templates.draft_mut() {
@@ -232,7 +232,7 @@ impl ProjectsView {
         let mut control = line()
             .id(key.into())
             .control(label.clone(), c)
-            .when(!enabled, |d| d.unavailable())
+            .when(!enabled, |d| d.unavailable(c.language))
             .h(px(if small { 32. } else { 38. }))
             .w_full()
             .flex_shrink_0()
@@ -280,19 +280,34 @@ impl ProjectsView {
         let actions = if entry.category() == Category::Vcc {
             vec![
                 Selection::new(
-                    "Open folder",
+                    self.language.ui("common.open_folder"),
                     Action::Open(entry.info.source_path.clone().unwrap_or_default()),
                 )
                 .icon(Icon::FolderOpen),
             ]
         } else {
             vec![
-                Selection::new("Edit template", Action::Edit(id.into(), false)).icon(Icon::Pencil),
-                Selection::new("Duplicate", Action::Edit(id.into(), true)).icon(Icon::Copy),
-                Selection::new("Export template", Action::Export(id.into()))
-                    .icon(Icon::FileUp)
-                    .disabled(entry.info.has_unitypackage),
-                Selection::new("Remove template", Action::Remove(id.into())).icon(Icon::Trash2),
+                Selection::new(
+                    self.language.ui("templates.edit_template"),
+                    Action::Edit(id.into(), false),
+                )
+                .icon(Icon::Pencil),
+                Selection::new(
+                    self.language.ui("common.duplicate"),
+                    Action::Edit(id.into(), true),
+                )
+                .icon(Icon::Copy),
+                Selection::new(
+                    self.language.ui("templates.export_template"),
+                    Action::Export(id.into()),
+                )
+                .icon(Icon::FileUp)
+                .disabled(entry.info.has_unitypackage),
+                Selection::new(
+                    self.language.ui("templates.remove_template"),
+                    Action::Remove(id.into()),
+                )
+                .icon(Icon::Trash2),
             ]
         };
         self.open_template_menu(std::rc::Rc::new(actions), point, true, w, cx);
@@ -427,7 +442,7 @@ impl ProjectsView {
         let mut panel = column()
             .id("template-dropdown")
             .role(gpui::Role::Menu)
-            .aria_label("Template options")
+            .aria_label(c.language.ui("templates.template_options"))
             .absolute()
             .left(x)
             .top(y.max(px(7.)))
@@ -485,7 +500,7 @@ impl ProjectsView {
                         .pl(px(11.))
                         .h(px(27.))
                         .text_size(px(11.5))
-                        .child("Remove local Unity files to export."),
+                        .child(c.language.ui("templates.local_files_block_export")),
                 );
             }
             if danger {

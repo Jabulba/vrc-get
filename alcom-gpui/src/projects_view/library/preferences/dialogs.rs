@@ -50,10 +50,18 @@ impl ProjectsView {
                         {
                             v.save_cli(Some(path.to_owned()), cx);
                         } else {
-                            v.push_toast(ToastKind::Error, "Choose a Unity CLI executable", cx);
+                            v.push_toast(
+                                ToastKind::Error,
+                                v.language.ui("settings.choose_a_unity_cli_executable"),
+                                cx,
+                            );
                         }
                     }
-                    _ => v.push_toast(ToastKind::Error, "Choose a Unity CLI executable", cx),
+                    _ => v.push_toast(
+                        ToastKind::Error,
+                        v.language.ui("settings.choose_a_unity_cli_executable"),
+                        cx,
+                    ),
                 }
             });
         })
@@ -69,7 +77,7 @@ impl ProjectsView {
                 guard.save().await?;
                 Ok(())
             },
-            "Unity CLI selection saved",
+            self.language.ui("settings.unity_cli_selection_saved"),
             cx,
         );
     }
@@ -106,7 +114,11 @@ impl ProjectsView {
 
     pub(super) fn copy_system_info(&mut self, details: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(details));
-        self.push_toast(ToastKind::Success, "System information copied", cx);
+        self.push_toast(
+            ToastKind::Success,
+            self.language.ui("settings.system_information_copied"),
+            cx,
+        );
     }
 
     fn apply_confirmation(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -126,7 +138,11 @@ impl ProjectsView {
                 };
                 self.library.reset_scroll();
                 self.store_preferences(cx);
-                self.push_toast(ToastKind::Success, "Appearance reset", cx);
+                self.push_toast(
+                    ToastKind::Success,
+                    self.language.ui("settings.appearance_reset"),
+                    cx,
+                );
             }
             Confirmation::Report(details) => self.copy_system_info(details, cx),
             Confirmation::Cache => self.settings.as_mut().unwrap().clear_package_cache(),
@@ -140,7 +156,7 @@ impl ProjectsView {
                         installations.notify_installations_changed();
                         Ok(())
                     },
-                    "Editor removed from the list",
+                    self.language.ui("settings.editor_removed_from_the_list"),
                     cx,
                 );
             }
@@ -213,34 +229,37 @@ impl ProjectsView {
             width: 490.,
             focus,
             body: column(),
-            cancel: "Cancel",
+            cancel: c.language.ui("common.cancel"),
             locked: false,
             buttons: vec![],
         };
         if let Some(action) = &ws.confirm {
             let (title, description, button, tone) = match action {
                 Confirmation::Reset => (
-                    "Reset appearance?",
-                    "Restore the dark theme, mint accent, comfortable density and Gallery view with covers, animations and the full sidebar. Language and other settings stay as they are.".into(),
-                    "Reset appearance",
+                    c.language.ui("settings.reset_appearance"),
+                    c.language.ui("settings.reset_hint").into(),
+                    c.language.ui("common.reset_appearance"),
                     Tone::Primary,
                 ),
                 Confirmation::Cache => (
-                    "Clear package cache?",
-                    "ALCOM will download the packages again when you need them.".into(),
-                    "Clear cache",
+                    c.language.ui("settings.clear_package_cache"),
+                    c.language.ui("settings.cache_hint").into(),
+                    c.language.ui("common.clear_cache"),
                     Tone::Danger,
                 ),
                 Confirmation::Remove(_, version) => (
-                    "Remove Unity editor?",
-                    format!("Remove {version} from ALCOM’s editor list? The editor and its projects stay on disk."),
-                    "Remove editor",
+                    c.language.ui("settings.remove_unity_editor"),
+                    c.language.message(
+                        "settings.remove_editor_confirm",
+                        crate::i18n::Values::new().var("version", (version).to_string()),
+                    ),
+                    c.language.ui("settings.remove_editor"),
                     Tone::Danger,
                 ),
                 Confirmation::Report(_) => (
-                    "Report an issue",
-                    "Copy these details to include in a bug report. This fork has no active issue tracker.".into(),
-                    "Copy details",
+                    c.language.ui("common.report_an_issue"),
+                    c.language.ui("settings.report_hint").into(),
+                    c.language.ui("settings.copy_details"),
                     Tone::Primary,
                 ),
             };
@@ -283,9 +302,9 @@ impl ProjectsView {
                 .resize_with(count, || cx.focus_handle());
             let saving = screen.saving_dialog();
             modal.title = if env {
-                "Environment variables"
+                c.language.ui("common.environment_variables")
             } else {
-                "Default launch arguments"
+                c.language.ui("settings.default_launch_arguments")
             };
             modal.width = 620.;
             modal.locked = saving;
@@ -299,13 +318,13 @@ impl ProjectsView {
             modal.buttons.push(
                 c.button(
                     "save-launch-settings",
-                    "Save",
+                    c.language.ui("common.save"),
                     None,
                     Tone::Primary,
                     s.control,
                 )
                 .debug_selector(|| "save-launch-settings".into())
-                .when(error.is_some(), |b| b.opacity(0.45).unavailable())
+                .when(error.is_some(), |b| b.opacity(0.45).unavailable(c.language))
                 .when(error.is_none(), |b| {
                     b.on_click(cx.listener(move |v, _, _, cx| {
                         let screen = v.settings.as_mut().unwrap();

@@ -99,7 +99,7 @@ impl ProjectsView {
                     .id("session-logs")
                     .track_focus(&focus.clone().tab_stop(true))
                     .role(gpui::Role::List)
-                    .aria_label("Session logs")
+                    .aria_label(c.language.ui("logs.session_logs"))
                     .keyboard_outline(c.accent)
                     .flex_1()
                     .min_h_0()
@@ -173,7 +173,10 @@ impl ProjectsView {
         // LogEntry's Display includes the precise time, original target and
         // entire message, including lines currently folded out of sight.
         let (text, status) = if let Some(i) = entry {
-            (logs.entries()[i].to_string(), "Log entry copied")
+            (
+                logs.entries()[i].to_string(),
+                self.language.ui("logs.log_entry_copied"),
+            )
         } else {
             let lines: Vec<_> = logs
                 .session
@@ -181,7 +184,10 @@ impl ProjectsView {
                 .iter()
                 .map(|&i| logs.entries()[i].to_string())
                 .collect();
-            (lines.join("\n"), "Visible logs copied")
+            (
+                lines.join("\n"),
+                self.language.ui("logs.visible_logs_copied"),
+            )
         };
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         self.push_toast(ToastKind::Success, status, cx);
@@ -213,23 +219,34 @@ impl ProjectsView {
                     } else {
                         30.
                     }))
-                    .child("Logs"),
+                    .child(c.language.ui("common.logs")),
             )
             .child(
                 line()
                     .gap(px(10.))
                     .child(
-                        action("log-folder", "Log folder", Icon::FolderOpen, Tone::Solid).on_click(
+                        action(
+                            "log-folder",
+                            c.language.ui("logs.log_folder"),
+                            Icon::FolderOpen,
+                            Tone::Solid,
+                        )
+                        .on_click(
                             cx.listener(|v, _, _, _| v.logs.as_mut().unwrap().open_logs_folder()),
                         ),
                     )
                     .child(
-                        action("copy-logs", "Copy visible", Icon::Copy, Tone::Primary)
-                            .debug_selector(|| "copy-logs".into())
-                            .when(empty, |b| b.opacity(0.5).unavailable())
-                            .when(!empty, |b| {
-                                b.on_click(cx.listener(|v, _, _, cx| v.copy_logs(None, cx)))
-                            }),
+                        action(
+                            "copy-logs",
+                            c.language.ui("logs.copy_visible"),
+                            Icon::Copy,
+                            Tone::Primary,
+                        )
+                        .debug_selector(|| "copy-logs".into())
+                        .when(empty, |b| b.opacity(0.5).unavailable(c.language))
+                        .when(!empty, |b| {
+                            b.on_click(cx.listener(|v, _, _, cx| v.copy_logs(None, cx)))
+                        }),
                     ),
             )
     }
@@ -264,7 +281,13 @@ impl ProjectsView {
                 let count = logs.session.count(level);
                 line()
                     .id(("log-level", level as usize))
-                    .control(format!("{} ({count})", level_name(level)), c)
+                    .control(
+                        format!(
+                            "{} ({count})",
+                            crate::logs::localized_level(level, c.language)
+                        ),
+                        c,
+                    )
                     .aria_toggled(enabled.into())
                     .debug_selector(move || format!("log-{}", level_name(level)))
                     .justify_center()
@@ -296,14 +319,21 @@ impl ProjectsView {
                     })
                     .when(icons, |d| d.child(mark(icon, 15., ink)))
                     .tooltip(move |_, cx| {
-                        let action = if enabled { "Hide" } else { "Show" };
-                        let noun = if count == 1 { "entry" } else { "entries" };
                         cx.new(|_| {
-                            Hint(format!("{action} {count} {} {noun}", level_name(level)), c)
+                            Hint(
+                                c.language.message(
+                                    if enabled { "logs.hide" } else { "logs.show" },
+                                    Values::new().count(count as i64).var(
+                                        "level",
+                                        crate::logs::localized_level(level, c.language),
+                                    ),
+                                ),
+                                c,
+                            )
                         })
                         .into()
                     })
-                    .child(level_name(level))
+                    .child(crate::logs::localized_level(level, c.language))
                     .child(div().text_size(px(12.)).child(count.to_string()))
             }));
         let controls = line()
@@ -347,23 +377,23 @@ impl ProjectsView {
                     .text_color(c.text)
                     .text_size(px(17.))
                     .child(if no_filter {
-                        "No log entries yet"
+                        c.language.ui("logs.no_log_entries_yet")
                     } else {
-                        "No matching entries"
+                        c.language.ui("logs.no_matching_entries")
                     }),
             )
             .child(if no_filter {
-                "New entries will appear here."
+                c.language.ui("logs.new_entries_will_appear_here")
             } else if logs.levels().is_empty() {
-                "Choose at least one log level."
+                c.language.ui("logs.choose_at_least_one_log_level")
             } else {
-                "Try another search or enable more levels."
+                c.language.ui("logs.try_another_search_enable_more_levels")
             })
             .when(!no_filter, |d| {
                 d.child(
                     c.button(
                         "reset-logs",
-                        "Reset filters",
+                        c.language.ui("logs.reset_filters"),
                         Some(Icon::RotateCcw),
                         Tone::Solid,
                         s.control,
@@ -389,16 +419,21 @@ impl ProjectsView {
         let pending = logs.session.pending();
         let jump = !logs.auto_scroll() && visible != 0;
         let count = if visible == total {
-            format!("{total} {}", if total == 1 { "entry" } else { "entries" })
+            c.language.quantity("logs.entries", total)
         } else {
-            format!("{visible} of {total} entries")
+            c.language.message(
+                "logs.filtered",
+                Values::new()
+                    .count(total as i64)
+                    .var("visible", visible.to_string()),
+            )
         };
         let tiny = s.inner <= 355.;
         let status = line()
             .gap(px(9.))
             .when(s.inner > 740. || (tiny && !jump), |d| {
                 d.child(div().size(px(7.)).rounded_full().bg(c.accent))
-                    .child("Current session")
+                    .child(c.language.ui("logs.current_session"))
                     .child("·")
             })
             .child(div().truncate().child(count));
@@ -411,9 +446,12 @@ impl ProjectsView {
                     c.button(
                         "jump-to-latest",
                         if pending == 0 {
-                            "Jump to latest".to_string()
+                            c.language.ui("logs.jump_to_latest").to_string()
                         } else {
-                            format!("{pending} new")
+                            c.language.message(
+                                "logs.new_entries",
+                                crate::i18n::Values::new().var("pending", (pending).to_string()),
+                            )
                         },
                         Some(Icon::ArrowDownToLine),
                         Tone::Active,
@@ -459,7 +497,7 @@ impl ProjectsView {
             .child(
                 line()
                     .id("log-auto-scroll")
-                    .control("Auto-scroll", c)
+                    .control(c.language.ui("logs.auto_scroll"), c)
                     .role(gpui::Role::Switch)
                     .aria_toggled(logs.auto_scroll().into())
                     .debug_selector(|| "log-auto-scroll".into())
@@ -472,7 +510,7 @@ impl ProjectsView {
                         v.logs.as_mut().unwrap().toggle_auto_scroll();
                         cx.notify();
                     }))
-                    .child("Auto-scroll")
+                    .child(c.language.ui("logs.auto_scroll"))
                     .child(switch(c, logs.auto_scroll())),
             )
     }

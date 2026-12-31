@@ -80,16 +80,16 @@ impl ProjectsView {
         let probe = MenuProbe::new("manage-project-chevron");
         let trigger = c
             .button("project-actions", "", Some(Icon::Ellipsis), Tone::Bare, 30.)
-            .aria_label("Project actions")
+            .aria_label(c.language.ui("packages.project_actions"))
             .on_click(probe.click(&cx.entity().downgrade(), |m, b, cx| {
                 m.project_menu_below = b;
                 m.refresh_project_unity_path(cx);
                 cx.notify();
             }));
         let back = if self.library.favorites {
-            "Favorites"
+            c.language.ui("packages.favorites")
         } else {
-            "Projects"
+            c.language.ui("common.projects")
         };
         let breadcrumb = line()
             .w_full()
@@ -113,13 +113,13 @@ impl ProjectsView {
                         .mx(px(10.))
                         .child(mark(Icon::ChevronRight, 13., c.dim)),
                 )
-                .child("Manage project")
+                .child(c.language.ui("packages.manage_project"))
             })
             .child(div().flex_1())
             .child(
                 c.button(
                     "manager-backup",
-                    "Backup",
+                    c.language.ui("common.backup"),
                     Some(Icon::Archive),
                     Tone::Bare,
                     31.,
@@ -152,17 +152,24 @@ impl ProjectsView {
                     .w_full()
                     .child(mark(Icon::CircleAlert, 17., c.warning))
                     .child(
-                        div()
-                            .flex_1()
-                            .child("This project has missing dependencies."),
+                        div().flex_1().child(
+                            c.language
+                                .ui("packages.this_project_has_missing_dependencies"),
+                        ),
                     )
                     .child(
-                        c.button("resolve-project", "Resolve", None, Tone::Solid, 30.)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
-                                    m.request_operation(RequestedOperation::Resolve, cx);
-                                }
-                            })),
+                        c.button(
+                            "resolve-project",
+                            c.language.ui("packages.resolve"),
+                            None,
+                            Tone::Solid,
+                            30.,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
+                                m.request_operation(RequestedOperation::Resolve, cx);
+                            }
+                        })),
                     ),
             );
         }
@@ -181,32 +188,37 @@ impl ProjectsView {
                 continue;
             }
             let label = match request.card {
-                crate::manage::view::MigrationCard::China => "Switch to international Unity",
-                crate::manage::view::MigrationCard::Major { .. } => "Migrate project to Unity",
-                crate::manage::view::MigrationCard::Patch { .. } => "Update Unity to",
+                crate::manage::view::MigrationCard::China => "packages.switch_unity",
+                crate::manage::view::MigrationCard::Major { .. } => "packages.migrate_unity",
+                crate::manage::view::MigrationCard::Patch { .. } => "packages.update_unity",
             };
             notices.push(
                 line()
                     .gap(px(10.))
                     .w_full()
                     .child(mark(Icon::Info, 17., c.sub))
+                    .child(div().flex_1().child(c.language.message(
+                        label,
+                        Values::new().var("version", request.target_version.to_string()),
+                    )))
                     .child(
-                        div()
-                            .flex_1()
-                            .child(format!("{label} {}", request.target_version)),
-                    )
-                    .child(
-                        c.button(("manager-migrate", i), "Migrate", None, Tone::Solid, 30.)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
-                                    m.start_migration(
-                                        request.target_version.clone(),
-                                        request.may_use_china_variant,
-                                        this.language,
-                                        cx,
-                                    );
-                                }
-                            })),
+                        c.button(
+                            ("manager-migrate", i),
+                            c.language.ui("common.migrate"),
+                            None,
+                            Tone::Solid,
+                            30.,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
+                                m.start_migration(
+                                    request.target_version.clone(),
+                                    request.may_use_china_variant,
+                                    this.language,
+                                    cx,
+                                );
+                            }
+                        })),
                     ),
             );
         }
@@ -244,12 +256,12 @@ impl ProjectsView {
             .text_color(c.sub);
         if let ManageLoad::Failed(error) = &self.manage.as_ref().unwrap().load {
             message = message
-                .child("Couldn’t load packages")
+                .child(c.language.ui("packages.couldnt_load_packages"))
                 .child(error.clone())
                 .child(
                     c.button(
                         "retry-packages",
-                        "Retry",
+                        c.language.ui("common.retry"),
                         Some(Icon::RefreshCw),
                         Tone::Solid,
                         s.control,
@@ -261,7 +273,7 @@ impl ProjectsView {
                     })),
                 );
         } else {
-            message = message.child("Loading packages…");
+            message = message.child(c.language.ui("packages.loading_packages"));
         }
         message
     }
@@ -316,7 +328,7 @@ impl ProjectsView {
                     .child(
                         line()
                             .id("manage-directory")
-                            .control("Open project folder", c)
+                            .control(c.language.ui("library.open_project_folder"), c)
                             .gap(px(7.))
                             .cursor_pointer()
                             .text_size(px(13.))
@@ -334,7 +346,7 @@ impl ProjectsView {
             .load
             .data()
             .map(|d| d.details.unity_str.clone())
-            .unwrap_or_else(|| "Loading…".into());
+            .unwrap_or_else(|| c.language.ui("common.loading").into());
         let selector = c
             .button("choose-unity", version, None, Tone::Solid, s.control)
             .bg(c.field)

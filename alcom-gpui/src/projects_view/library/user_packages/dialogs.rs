@@ -25,28 +25,28 @@ impl ProjectsView {
         }
         let screen = self.packages.as_ref()?;
         let mut dialog = ResourceDialog {
-            title: "Add user packages",
+            title: c.language.ui("local.add_user_packages"),
             width: 520.,
             focus,
-            body: div().text_color(c.sub).child("Checking package folders…"),
+            body: div()
+                .text_color(c.sub)
+                .child(c.language.ui("local.checking_package_folders")),
             locked: false,
-            cancel: "Cancel",
+            cancel: c.language.ui("common.cancel"),
             buttons: Vec::new(),
         };
         if let Some(PackagesDialog::RemoveUserPackage(remove)) = screen.dialog() {
             let projects = eligible_projects(&self.state);
             let results = screen.local_results(&projects);
             let row = results.rows.iter().find(|r| r.folder.path == remove.path);
-            let copies = match row.map(|r| r.installed.len()) {
-                Some(1) => "the installed copy in one project".into(),
-                Some(n) if n > 1 => format!("the installed copies in {n} projects"),
-                _ => "any installed copies".into(),
-            };
-            dialog.title = "Remove package from list?";
+            let copies = row.map(|r| r.installed.len()).unwrap_or_default();
+            dialog.title = c.language.ui("local.remove_package_from_list");
             dialog.width = 465.;
-            let notice = format!(
-                "ALCOM will stop offering this package for new installs. The folder and {copies} will stay intact."
-            );
+            let notice = if copies == 0 {
+                c.language.ui("local.remove_hint").to_owned()
+            } else {
+                c.language.quantity("local.remove_in_use", copies)
+            };
             dialog.body = column()
                 .gap(px(16.))
                 .child(
@@ -74,7 +74,7 @@ impl ProjectsView {
             dialog.buttons.push(
                 c.button(
                     "unregister-package",
-                    "Remove from list",
+                    c.language.ui("projects.remove_from_list"),
                     None,
                     Tone::Danger,
                     s.control,
@@ -90,13 +90,13 @@ impl ProjectsView {
             let selected = choices.iter().filter(|r| r.selected).count();
             dialog.body = self.folder_review(choices, c, cx);
             let label = match selected {
-                0 => "Add packages".into(),
-                1 => "Add 1 package".into(),
-                n => format!("Add {n} packages"),
+                0 => c.language.ui("local.add_packages").into(),
+
+                n => c.language.quantity("local.add_count", n),
             };
             dialog.buttons.push(
                 c.button("register-folders", label, None, Tone::Primary, s.control)
-                    .when(selected == 0, |b| b.opacity(0.45).unavailable())
+                    .when(selected == 0, |b| b.opacity(0.45).unavailable(c.language))
                     .when(selected > 0, |b| {
                         b.on_click(cx.listener(|this, _, _, cx| {
                             this.packages.as_mut().unwrap().register_folders();
@@ -120,7 +120,7 @@ impl ProjectsView {
             });
         let prefix = parent
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "Selected folders".to_string());
+            .unwrap_or_else(|| c.language.ui("local.selected_folders").to_string());
         let mut list = column()
             .rounded(px(9.))
             .border_1()
@@ -175,7 +175,7 @@ impl ProjectsView {
                         .text_color(c.text),
                 ),
                 Err(reason) => {
-                    let duplicate = *reason == "Already added";
+                    let duplicate = *reason == "packages.already_added";
                     let ink = if duplicate { c.sub } else { c.warning };
                     line()
                         .gap(px(6.))
@@ -190,7 +190,7 @@ impl ProjectsView {
                             14.,
                             ink,
                         ))
-                        .child(div().min_w_0().child(*reason))
+                        .child(div().min_w_0().child(c.language.ui(reason)))
                 }
             };
             let icon = if selected {
@@ -205,7 +205,7 @@ impl ProjectsView {
                 .control(choice.path.to_string_lossy().into_owned(), c)
                 .role(gpui::Role::CheckBox)
                 .aria_toggled(selected.into())
-                .when(!valid, |d| d.unavailable())
+                .when(!valid, |d| d.unavailable(c.language))
                 .flex_shrink_0()
                 .line_height(px(18.))
                 .border_t_1()
@@ -261,16 +261,17 @@ impl ProjectsView {
         column()
             .gap(px(16.))
             .child(
-                div()
-                    .text_color(c.sub)
-                    .child("Choose one or more folders containing a package.json file."),
+                div().text_color(c.sub).child(
+                    c.language
+                        .ui("local.choose_one_more_folders_containing_package"),
+                ),
             )
             .child(list)
             .child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(c.sub)
-                    .child("Adding folders to this list leaves your projects unchanged."),
+                div().text_size(px(12.5)).text_color(c.sub).child(
+                    c.language
+                        .ui("local.adding_folders_list_leaves_projects_unchanged"),
+                ),
             )
     }
 }

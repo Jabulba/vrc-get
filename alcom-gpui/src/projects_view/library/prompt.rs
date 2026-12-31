@@ -194,7 +194,7 @@ impl ProjectsView {
             focus,
             body: p.body(),
             locked: false,
-            cancel: "Cancel",
+            cancel: c.language.ui("common.cancel"),
             buttons: Vec::new(),
         };
         match self.dialog.as_ref() {
@@ -203,23 +203,34 @@ impl ProjectsView {
                 p.removal(&mut modal, d, self.project_label(&d.project_path), cx)
             }
             Some(ProjectDialog::Rename(d)) => {
-                modal.title = "Set display name";
+                modal.title = c.language.ui("common.set_display_name");
                 modal.locked = d.saving.is_some();
                 if modal.locked {
-                    modal.body = p.body().child("Saving display name…");
+                    modal.body = p
+                        .body()
+                        .child(c.language.ui("projects.saving_display_name"));
                 } else {
                     modal.body = p
                         .body()
-                        .child(self.name_field(p, "Display name", &d.name, w, cx))
-                        .child(p.path("Folder stays here", d.project_path.clone()));
+                        .child(self.name_field(
+                            p,
+                            c.language.ui("common.display_name"),
+                            &d.name,
+                            w,
+                            cx,
+                        ))
+                        .child(p.path(
+                            c.language.ui("projects.unchanged_folder"),
+                            d.project_path.clone(),
+                        ));
                     modal.buttons.push(
-                        p.button("reset-name", "Reset", Tone::Solid)
+                        p.button("reset-name", c.language.ui("common.reset"), Tone::Solid)
                             .on_click(cx.listener(|v, _, _, cx| v.rename_reset(cx))),
                     );
                     let enabled = dialogs::rename_save_enabled(&d.initial, &d.name);
                     modal.buttons.push(
-                        p.button("save-name", "Save", Tone::Primary)
-                            .when(!enabled, |b| b.opacity(0.45).unavailable())
+                        p.button("save-name", c.language.ui("common.save"), Tone::Primary)
+                            .when(!enabled, |b| b.opacity(0.45).unavailable(c.language))
                             .when(enabled, |b| {
                                 b.on_click(cx.listener(|v, _, _, cx| v.rename_save(cx)))
                             }),
@@ -228,25 +239,27 @@ impl ProjectsView {
             }
             Some(ProjectDialog::Copy(d)) => self.copy_prompt(p, &mut modal, d, w, cx),
             Some(ProjectDialog::Backup(d)) => {
-                modal.title = "Creating backup";
+                modal.title = c.language.ui("migration.creating_backup");
                 modal.body = p
                     .body()
                     .child(p.path(self.project_label(&d.project_path), d.project_path.clone()))
                     .child(p.progress(
                         d.progress.proceed,
                         d.progress.total,
-                        d.progress.last_proceed_line(),
+                        d.progress.last_proceed_line(p.c.language),
                     ));
             }
             Some(ProjectDialog::LegacyMigration(d)) => {
                 self.legacy_migration_prompt(p, &mut modal, d, cx)
             }
             Some(ProjectDialog::LaunchOptions(d)) => {
-                modal.title = "Launch options";
+                modal.title = c.language.ui("common.launch_options");
                 modal.width = 620.;
                 if d.saving.is_some() {
                     modal.locked = true;
-                    modal.body = p.body().child("Saving launch options…");
+                    modal.body = p
+                        .body()
+                        .child(c.language.ui("projects.saving_launch_options"));
                     return self.dialog_surface(modal, c, s, w, cx, Self::dismiss_project_prompt);
                 }
                 modal.body = p
@@ -264,8 +277,8 @@ impl ProjectsView {
                     .child(self.launch_form(arguments::Form::Project(d), c, s, w, cx));
                 let enabled = d.dialog.error_key().is_none();
                 modal.buttons.push(
-                    p.button("save-options", "Save", Tone::Primary)
-                        .when(!enabled, |b| b.opacity(0.45).unavailable())
+                    p.button("save-options", c.language.ui("common.save"), Tone::Primary)
+                        .when(!enabled, |b| b.opacity(0.45).unavailable(c.language))
                         .when(enabled, |b| {
                             b.on_click(cx.listener(|v, _, _, cx| v.launch_options_save(cx)))
                         }),

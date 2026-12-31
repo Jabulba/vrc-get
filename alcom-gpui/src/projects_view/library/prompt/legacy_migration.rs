@@ -32,13 +32,15 @@ impl ProjectsView {
         let body = p.body().child(header);
         match &d.phase {
             Phase::Review { copy, backup_dir } => {
-                modal.title = "Migrate legacy project";
+                modal.title = self.language.ui("migration.migrate_legacy_project");
                 let mut options = column().gap(px(8.));
                 for choice in [Copy, BackupArchive, ProjectBackupType::None] {
                     let path = match choice {
-                        Copy if backup_dir.is_some() && copy.is_none() => {
-                            Some("No available copy destination.".into())
-                        }
+                        Copy if backup_dir.is_some() && copy.is_none() => Some(
+                            self.language
+                                .ui("migration.no_available_copy_destination")
+                                .into(),
+                        ),
                         Copy => copy.clone(),
                         BackupArchive => backup_dir.clone(),
                         ProjectBackupType::None => Some(project.path().to_owned()),
@@ -55,60 +57,101 @@ impl ProjectsView {
                             })),
                     );
                 }
-                modal.body = body.child(p.warning("SDK migration can affect scenes and packages. Your Unity version stays the same.")).child(options);
+                modal.body = body
+                    .child(
+                        p.warning(
+                            self.language
+                                .ui("migration.sdk_migration_can_affect_scenes_packages"),
+                        ),
+                    )
+                    .child(options);
                 modal.buttons.push(
-                    p.button("confirm-legacy-migration", "Migrate", Tone::Primary)
-                        .when(!d.can_start(), |b| b.opacity(0.45).unavailable())
-                        .when(d.can_start(), |b| {
-                            b.on_click(cx.listener(|v, _, _, cx| v.start_legacy_migration(cx)))
-                        }),
+                    p.button(
+                        "confirm-legacy-migration",
+                        self.language.ui("common.migrate"),
+                        Tone::Primary,
+                    )
+                    .when(!d.can_start(), |b| {
+                        b.opacity(0.45).unavailable(self.language)
+                    })
+                    .when(d.can_start(), |b| {
+                        b.on_click(cx.listener(|v, _, _, cx| v.start_legacy_migration(cx)))
+                    }),
                 );
             }
             Phase::Preparing { progress, .. } => {
                 modal.locked = d.choice == Copy;
                 modal.title = if modal.locked {
-                    "Copying project"
+                    self.language.ui("migration.copying_project")
                 } else {
-                    "Creating backup"
+                    self.language.ui("migration.creating_backup")
                 };
                 modal.body = body
                     .child(p.progress(
                         progress.proceed,
                         progress.total,
-                        progress.last_proceed_line(),
+                        progress.last_proceed_line(p.c.language),
                     ))
                     .child(if modal.locked {
-                        "Migration will continue in the copy."
+                        self.language
+                            .ui("migration.migration_will_continue_in_the_copy")
                     } else {
-                        "Cancel now to leave the original unchanged."
+                        self.language
+                            .ui("migration.cancel_now_leave_original_unchanged")
                     });
             }
             Phase::Converting { target, archive } => {
-                modal.title = "Migrating to VPM";
+                modal.title = self.language.ui("migration.migrating_to_vpm");
                 modal.locked = true;
                 modal.body = body
-                    .child(p.path(if d.choice == Copy { "Project copy" } else { "Original project" }, target.clone()))
-                    .when_some(archive.clone(), |body, zip| body.child(p.path("Backup saved", zip)))
-                    .child("Resolving packages and installing the VRChat SDK. Keep ALCOM open and Unity closed.");
+                    .child(p.path(
+                        if d.choice == Copy {
+                            self.language.ui("migration.project_copy")
+                        } else {
+                            self.language.ui("migration.original_project")
+                        },
+                        target.clone(),
+                    ))
+                    .when_some(archive.clone(), |body, zip| {
+                        body.child(p.path(self.language.ui("migration.backup_saved"), zip))
+                    })
+                    .child(
+                        self.language
+                            .ui("migration.resolving_packages_installing_vrchat_sdk_keep"),
+                    );
             }
             Phase::Failed {
                 message,
                 target,
                 archive,
             } => {
-                modal.title = "Migration couldn’t finish";
-                modal.cancel = "Close";
+                modal.title = self.language.ui("migration.migration_couldnt_finish");
+                modal.cancel = self.language.ui("common.close");
                 modal.body = body
                     .child(p.warning(message.clone()))
                     .child(if target.is_none() {
-                        "Migration didn’t start. The original project is unchanged."
+                        self.language
+                            .ui("migration.migration_didnt_start_original_project_unchanged")
                     } else if d.choice == Copy {
-                        "The original is unchanged. Check the copy before using it."
+                        self.language
+                            .ui("migration.original_unchanged_check_copy_before_using")
                     } else {
-                        "Check the original project before opening it in Unity. Some files may have changed."
+                        self.language
+                            .ui("migration.check_original_project_before_opening_unity")
                     })
-                    .when_some(target.clone(), |body, path| body.child(p.path(if d.choice == Copy { "Project copy" } else { "Original project" }, path)))
-                    .when_some(archive.clone(), |body, zip| body.child(p.path("Backup saved", zip)));
+                    .when_some(target.clone(), |body, path| {
+                        body.child(p.path(
+                            if d.choice == Copy {
+                                self.language.ui("migration.project_copy")
+                            } else {
+                                self.language.ui("migration.original_project")
+                            },
+                            path,
+                        ))
+                    })
+                    .when_some(archive.clone(), |body, zip| {
+                        body.child(p.path(self.language.ui("migration.backup_saved"), zip))
+                    });
             }
         }
     }

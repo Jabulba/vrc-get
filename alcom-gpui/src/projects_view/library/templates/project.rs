@@ -13,10 +13,10 @@ pub(super) struct Preview {
     pub task: Option<gpui::Task<()>>,
 }
 
-fn caption(e: &Entry, favorites: &[String]) -> String {
+fn caption(e: &Entry, favorites: &[String], lang: crate::i18n::Language) -> String {
     let category = match e.category() {
-        Category::Builtin => "Built-in",
-        Category::Alcom => "Custom",
+        Category::Builtin => lang.ui("common.built_in"),
+        Category::Alcom => lang.ui("common.custom"),
         Category::Vcc => "VCC",
     };
     format!(
@@ -27,7 +27,11 @@ fn caption(e: &Entry, favorites: &[String]) -> String {
             ""
         },
         e.info.display_name,
-        if e.usable() { "" } else { " · Unavailable" }
+        if e.usable() {
+            ""
+        } else {
+            lang.ui("templates.unavailable")
+        }
     )
 }
 
@@ -92,9 +96,10 @@ impl ProjectsView {
             .filter(|e| e.usable())
             .or_else(|| catalog.entries.values().find(|e| e.usable()));
         let Some(e) = selected else {
-            ws.preview.result = Some(Err(
-                "No templates are available. Check your package sources and Unity editors.".into(),
-            ));
+            ws.preview.result = Some(Err(self
+                .language
+                .ui("projects.no_templates_are_available_check_package")
+                .into()));
             return;
         };
         s.template_id = e.info.id.clone();
@@ -170,19 +175,26 @@ impl ProjectsView {
         let Some(ProjectDialog::Create(state)) = &self.dialog else {
             return;
         };
-        dialog.title = "New project";
+        dialog.title = c.language.ui("common.new_project");
         match &state.phase {
             CreatePhase::Creating(_) => {
                 dialog.locked = true;
-                dialog.body = note("Creating the Unity project and installing packages…", c);
+                dialog.body = note(
+                    c.language
+                        .ui("projects.creating_unity_project_installing_packages"),
+                    c,
+                );
                 return;
             }
             CreatePhase::MissingUnityPackages { paths } => {
-                dialog.title = "Missing Unity files";
-                dialog.cancel = "Close";
+                dialog.title = c.language.ui("projects.missing_unity_files");
+                dialog.cancel = c.language.ui("common.close");
                 dialog.body = column()
                     .gap(px(10.))
-                    .child("Replace or remove these files in Edit template.")
+                    .child(
+                        c.language
+                            .ui("projects.replace_remove_these_files_edit_template"),
+                    )
                     .children(paths.iter().map(|path| note(path.clone(), c)));
                 return;
             }
@@ -193,7 +205,7 @@ impl ProjectsView {
             dialog.body = note(
                 ws.error
                     .as_deref()
-                    .unwrap_or("Loading templates…")
+                    .unwrap_or(c.language.ui("projects.loading_templates"))
                     .to_owned(),
                 c,
             );
@@ -205,14 +217,17 @@ impl ProjectsView {
         let choices = options
             .iter()
             .map(|e| {
-                Selection::new(caption(e, favorites), Action::Template(e.info.id.clone()))
-                    .disabled(!e.usable())
+                Selection::new(
+                    caption(e, favorites, c.language),
+                    Action::Template(e.info.id.clone()),
+                )
+                .disabled(!e.usable())
             })
             .collect();
         let entry = catalog.entries.get(&state.template_id);
         let template = entry
-            .map(|e| caption(e, favorites))
-            .unwrap_or_else(|| "Choose a template".into());
+            .map(|e| caption(e, favorites, c.language))
+            .unwrap_or_else(|| c.language.ui("projects.choose_a_template").into());
         let versions = entry
             .map(|e| e.info.unity_versions.as_slice())
             .unwrap_or_default();
@@ -227,7 +242,10 @@ impl ProjectsView {
                         if catalog.installed.contains(v) {
                             v.clone()
                         } else {
-                            format!("{v} · Not installed")
+                            c.language.message(
+                                "projects.not_installed",
+                                crate::i18n::Values::new().var("version", (v).to_string()),
+                            )
                         },
                         Action::Unity(v.clone()),
                     )
@@ -235,30 +253,41 @@ impl ProjectsView {
                 .collect()
         };
         let hint = if !installed {
-            Some("Install this editor before opening the project.")
+            Some(
+                c.language
+                    .ui("projects.install_editor_before_opening_project"),
+            )
         } else if versions.len() == 1 {
-            Some("This template specifies the editor version.")
+            Some(
+                c.language
+                    .ui("projects.this_template_specifies_the_editor_version"),
+            )
         } else {
             None
         };
         let preview = match &ws.preview.result {
-            Some(Ok(contents)) => {
-                editor::summary(contents.count(), ws.preview.expanded, contents, c, cx, true)
-            }
+            Some(Ok(contents)) => editor::summary(
+                contents.count(c.language),
+                ws.preview.expanded,
+                contents,
+                c,
+                cx,
+                true,
+            ),
             Some(Err(err)) => column()
                 .gap(px(6.))
                 .child(note(err.clone(), c).text_color(c.warning))
                 .child(
                     c.button(
                         "retry-resolution",
-                        "Retry",
+                        c.language.ui("common.retry"),
                         Some(Icon::RefreshCw),
                         Tone::Solid,
                         30.,
                     )
                     .on_click(cx.listener(|v, _, _, cx| v.prepare_project_preview(cx))),
                 ),
-            None => note("Resolving packages…", c),
+            None => note(c.language.ui("projects.resolving_packages"), c),
         };
         let recent = create::location_items(
             &state.last_picked_location.to_string_lossy(),
@@ -268,7 +297,7 @@ impl ProjectsView {
             .gap(px(7.))
             .child(column().flex_1().child(self.template_field(
                 Field::Location,
-                "Project location",
+                c.language.ui("projects.project_location"),
                 c,
                 w,
                 cx,
@@ -282,7 +311,7 @@ impl ProjectsView {
                         Tone::Solid,
                         38.,
                     )
-                    .aria_label("Recent locations")
+                    .aria_label(c.language.ui("projects.recent_locations"))
                     .on_click(cx.listener(
                         move |v, e: &gpui::ClickEvent, w, cx| {
                             let choices = recent
@@ -308,12 +337,16 @@ impl ProjectsView {
                     Tone::Solid,
                     38.,
                 )
-                .aria_label("Select project location")
+                .aria_label(c.language.ui("projects.select_project_location"))
                 .on_click(cx.listener(|v, _, _, cx| v.create_pick_location(cx))),
             );
         let name = state.name_raw.trim();
         let error = if !state.location.is_absolute() {
-            Some("Enter an absolute folder path.".to_owned())
+            Some(
+                c.language
+                    .ui("projects.enter_an_absolute_folder_path")
+                    .to_owned(),
+            )
         } else if name.is_empty() {
             None
         } else {
@@ -332,23 +365,29 @@ impl ProjectsView {
             .child(
                 column()
                     .flex_1()
-                    .child(title("Project folder"))
+                    .child(title(c.language.ui("common.project_folder")))
                     .child(note(state.location.join(name).display().to_string(), c))
                     .when_some(error, |d, msg| d.child(note(msg, c).text_color(c.warning))),
             );
         dialog.body = column()
             .gap(px(16.))
             .child(editor::label(
-                "Project name",
-                self.template_field(Field::Project, "My new project", c, w, cx),
+                c.language.ui("common.project_name"),
+                self.template_field(
+                    Field::Project,
+                    c.language.ui("projects.my_new_project"),
+                    c,
+                    w,
+                    cx,
+                ),
             ))
             .child(editor::label(
-                "Template",
+                c.language.ui("common.template"),
                 self.select_control("project-template", template, choices, false, c, cx),
             ))
             .child(
                 editor::label(
-                    "Unity version",
+                    c.language.ui("common.unity_version"),
                     self.select_control(
                         "project-unity",
                         state.unity_version.clone(),
@@ -361,18 +400,18 @@ impl ProjectsView {
                 .when_some(hint, |d, msg| d.child(note(msg, c))),
             )
             .child(preview)
-            .child(editor::label("Location", folder))
+            .child(editor::label(c.language.ui("common.location"), folder))
             .child(destination);
         let enabled = self.can_create_template_project(state);
         dialog.buttons.push(
             c.button(
                 "create-template-project",
-                "Create project",
+                c.language.ui("common.create_project"),
                 None,
                 Tone::Primary,
                 s.control,
             )
-            .when(!enabled, |d| d.opacity(0.45).unavailable())
+            .when(!enabled, |d| d.opacity(0.45).unavailable(c.language))
             .when(enabled, |d| {
                 d.on_click(cx.listener(|v, _, _, cx| v.submit_new_project(cx)))
             }),

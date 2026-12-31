@@ -351,6 +351,16 @@ pub fn level_name(level: LogLevel) -> &'static str {
     }
 }
 
+pub(crate) fn localized_level(level: LogLevel, lang: crate::i18n::Language) -> &'static str {
+    match level {
+        LogLevel::Error => lang.ui("logs.error"),
+        LogLevel::Warn => lang.ui("logs.warn"),
+        LogLevel::Info => lang.ui("logs.info"),
+        LogLevel::Debug => lang.ui("logs.debug"),
+        LogLevel::Trace => lang.ui("logs.trace"),
+    }
+}
+
 /// The old `formatDate`: `new Date(time).toLocaleString()` under the
 /// harness's pinned `en-US` locale. The entry renders in its own zone:
 /// the live sink stamps the process-local zone, and the seeded fixtures

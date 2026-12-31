@@ -55,7 +55,7 @@ impl Choice {
             .unwrap_or("default");
         Self::Backup(current)
     }
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self, lang: crate::i18n::Language) -> &'static str {
         match self {
             Self::Language(l) => match l {
                 Language::En => "English",
@@ -68,47 +68,37 @@ impl Choice {
                 Language::ZhHans => "简体中文",
                 Language::ZhHant => "繁體中文",
             },
-            Self::Hub(UnityHubAccessMethod::ReadConfig) => "Read Hub configuration",
-            Self::Hub(UnityHubAccessMethod::CallHub) => "Run Hub in background",
-            Self::Hub(UnityHubAccessMethod::CallCli) => "Use Unity CLI",
-            Self::Sync(SyncMode::ProjectsUnion) => "Preserve removed projects",
-            Self::Sync(SyncMode::TrustLitedb) => "Use the VCC list",
-            Self::Sync(SyncMode::AskForUser) => "Ask when lists differ",
-            Self::Backup("zip-store") => "ZIP · uncompressed",
-            Self::Backup("zip-fast") => "ZIP · low compression",
-            Self::Backup("zip-best") => "ZIP · high compression",
-            Self::Backup(_) => "ZIP · default",
-            Self::Xml(Libxml2MissingAction::Ask) => "Ask every time",
-            Self::Xml(Libxml2MissingAction::UseBundled) => "Use bundled library",
-            Self::Xml(Libxml2MissingAction::Ignore) => "Continue anyway",
+            Self::Hub(UnityHubAccessMethod::ReadConfig) => {
+                lang.ui("settings.read_hub_configuration")
+            }
+            Self::Hub(UnityHubAccessMethod::CallHub) => lang.ui("settings.run_hub_in_background"),
+            Self::Hub(UnityHubAccessMethod::CallCli) => lang.ui("settings.use_unity_cli"),
+            Self::Sync(SyncMode::ProjectsUnion) => lang.ui("settings.preserve_removed_projects"),
+            Self::Sync(SyncMode::TrustLitedb) => lang.ui("settings.use_the_vcc_list"),
+            Self::Sync(SyncMode::AskForUser) => lang.ui("settings.ask_when_lists_differ"),
+            Self::Backup("zip-store") => lang.ui("settings.zip_uncompressed"),
+            Self::Backup("zip-fast") => lang.ui("settings.zip_low_compression"),
+            Self::Backup("zip-best") => lang.ui("settings.zip_high_compression"),
+            Self::Backup(_) => lang.ui("settings.zip_default"),
+            Self::Xml(Libxml2MissingAction::Ask) => lang.ui("settings.ask_every_time"),
+            Self::Xml(Libxml2MissingAction::UseBundled) => lang.ui("settings.use_bundled_library"),
+            Self::Xml(Libxml2MissingAction::Ignore) => lang.ui("common.continue_anyway"),
         }
     }
-    pub fn hint(self) -> &'static str {
+    pub fn hint(self, lang: crate::i18n::Language) -> &'static str {
         match self {
-            Self::Language(_) => "Choose the language for translated text.",
-            Self::Hub(UnityHubAccessMethod::ReadConfig) => {
-                "Find installed editors without launching Unity Hub."
-            }
-            Self::Hub(UnityHubAccessMethod::CallHub) => {
-                "Starting Unity Hub takes longer. This method is being phased out."
-            }
-            Self::Hub(UnityHubAccessMethod::CallCli) => {
-                "Use the Unity CLI installed alongside Unity Hub or choose an executable."
-            }
-            Self::Sync(SyncMode::ProjectsUnion) => {
-                "ALCOM keeps unavailable projects and restores projects removed in VCC."
-            }
-            Self::Sync(SyncMode::TrustLitedb) => {
-                "Projects missing from VCC also disappear from ALCOM, including those on disconnected drives."
-            }
-            Self::Sync(SyncMode::AskForUser) => {
-                "Choose which projects to keep when ALCOM and VCC disagree."
-            }
-            Self::Backup("zip-store") => "Fastest to create. Uses the most disk space.",
-            Self::Backup("zip-fast") => "Reduce archive size with a little extra processing.",
-            Self::Backup("zip-best") => "Save more disk space. Backups take longer to create.",
-            Self::Backup(_) => "ALCOM currently uses low compression by default.",
-            Self::Xml(_) => "Some older Unity editors need this library on Linux.",
+            Self::Language(_) => lang.ui("settings.language_hint"),
+            Self::Hub(UnityHubAccessMethod::ReadConfig) => lang.ui("settings.read_hub_hint"),
+            Self::Hub(UnityHubAccessMethod::CallHub) => lang.ui("settings.call_hub_hint"),
+            Self::Hub(UnityHubAccessMethod::CallCli) => lang.ui("settings.cli_hint"),
+            Self::Sync(SyncMode::ProjectsUnion) => lang.ui("settings.preserve_hint"),
+            Self::Sync(SyncMode::TrustLitedb) => lang.ui("settings.vcc_hint"),
+            Self::Sync(SyncMode::AskForUser) => lang.ui("settings.sync_prompt_hint"),
+            Self::Backup("zip-store") => lang.ui("settings.uncompressed_hint"),
+            Self::Backup("zip-fast") => lang.ui("settings.fast_hint"),
+            Self::Backup("zip-best") => lang.ui("settings.best_hint"),
+            Self::Backup(_) => lang.ui("settings.default_compression_hint"),
+            Self::Xml(_) => lang.ui("settings.some_older_unity_editors_need_library"),
         }
     }
     fn apply(self, screen: &mut SettingsScreen) {
@@ -258,7 +248,7 @@ impl Page {
         let control = line()
             .id(label)
             .control(label, c)
-            .aria_value(current.label())
+            .aria_value(current.label(c.language))
             .debug_selector(move || label.into())
             .flex_shrink_0()
             .h(px(s.control))
@@ -274,7 +264,7 @@ impl Page {
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(move |d| d.border_color(c.dim))
-            .child(div().truncate().child(current.label()))
+            .child(div().truncate().child(current.label(c.language)))
             .child(mark(Icon::ChevronDown, 14., c.sub))
             .on_click(cx.listener(move |v, e: &gpui::ClickEvent, w, cx| {
                 let focus = cx.focus_handle();
@@ -293,7 +283,7 @@ impl Page {
                 });
                 cx.notify();
             }));
-        Row::new(label, current.hint(), control).stack(530.)
+        Row::new(label, current.hint(c.language), control).stack(530.)
     }
 }
 
@@ -326,7 +316,7 @@ impl ProjectsView {
             column()
                 .id("setting-choices")
                 .role(gpui::Role::Menu)
-                .aria_label("Settings choices")
+                .aria_label(c.language.ui("settings.settings_choices"))
                 .absolute()
                 .left(x)
                 .top(y.max(px(7.)))
@@ -376,10 +366,10 @@ impl ProjectsView {
                     line()
                         .id(("settings-choice", i))
                         .role(gpui::Role::MenuItem)
-                        .aria_label(choice.label())
+                        .aria_label(choice.label(c.language))
                         .aria_selected(active)
                         .when(m.selected == i, |d| d.aria_active_descendant())
-                        .debug_selector(move || choice.label().into())
+                        .debug_selector(move || choice.label(Language::En).into())
                         .justify_between()
                         .h(px(34.))
                         .px(px(9.))
@@ -390,7 +380,7 @@ impl ProjectsView {
                         .text_color(if active { c.accent } else { c.text })
                         .when(i == m.selected, |d| d.bg(c.wash))
                         .hover(move |d| d.bg(c.hover))
-                        .child(choice.label())
+                        .child(choice.label(c.language))
                         .when(active, |d| d.child(mark(Icon::Check, 15., c.accent)))
                         .on_click(cx.listener(move |v, _, w, cx| v.choose_setting(choice, w, cx)))
                 })),

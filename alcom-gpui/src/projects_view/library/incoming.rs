@@ -37,7 +37,7 @@ impl ProjectsView {
         if !self.incoming.push_batch(inputs) {
             self.push_toast(
                 ToastKind::Error,
-                "Open a VCC or ALCOM repository link, a .alcomrepositories list or a .alcomtemplate file.",
+                self.language.ui("links.unsupported_link"),
                 cx,
             );
         }
@@ -79,7 +79,7 @@ impl ProjectsView {
         }
         while let Some(next) = self.incoming.next() {
             match next {
-                Request::Repository(url) => match descriptor(url.as_str(), &[]) {
+                Request::Repository(url) => match descriptor(self.language, url.as_str(), &[]) {
                     Ok(repo) => {
                         self.open_resource(PackagesTab::Repositories, cx);
                         self.packages
@@ -90,7 +90,10 @@ impl ProjectsView {
                     Err(error) => {
                         self.push_toast(
                             ToastKind::Error,
-                            format!("Invalid repository link. {error}"),
+                            self.language.message(
+                                "links.bad_link",
+                                crate::i18n::Values::new().var("error", (error).to_string()),
+                            ),
                             cx,
                         );
                         continue;

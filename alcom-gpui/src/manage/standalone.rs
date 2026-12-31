@@ -92,12 +92,12 @@ impl BackupProgress {
 
     /// The dialog's last-proceed line: the snapshot's text, or the old
     /// UI's hardcoded fallback while it is empty.
-    pub fn last_proceed_line(&self) -> &str {
+    pub fn last_proceed_line(&self, lang: crate::i18n::Language) -> &str {
         if self.last_proceed.is_empty() {
-            // The old `progress.last_proceed || "Collecting files..."` —
+            // The old `progress.last_proceed || "Collecting files…"` —
             // the fallback is hardcoded in the old UI; no locale defines
             // a key for it, so this port hardcodes it too.
-            "Collecting files..."
+            lang.ui("packages.collecting_files")
         } else {
             &self.last_proceed
         }
@@ -248,9 +248,15 @@ mod tests {
     #[test]
     fn backup_progress_last_line_falls_back_while_empty() {
         let mut progress = BackupProgress::initial();
-        assert_eq!(progress.last_proceed_line(), "Collecting files...");
+        assert_eq!(
+            progress.last_proceed_line(crate::i18n::Language::En),
+            "Collecting files…"
+        );
         progress.last_proceed = "Assets/scene.txt".to_string();
-        assert_eq!(progress.last_proceed_line(), "Assets/scene.txt");
+        assert_eq!(
+            progress.last_proceed_line(crate::i18n::Language::En),
+            "Assets/scene.txt"
+        );
     }
 
     /// The completion toast mapping — the old dialog's `!header` branch:

@@ -45,10 +45,12 @@ impl ProjectsView {
         };
         match action {
             Action::Open => self.menu_open_directory(menu.path),
-            Action::CopyPath => self.copy_local(menu.path, "Folder path copied", cx),
+            Action::CopyPath => {
+                self.copy_local(menu.path, self.language.ui("local.folder_path_copied"), cx)
+            }
             Action::CopyId => {
                 let id = pkg.package.name.clone();
-                self.copy_local(id, "Package ID copied", cx);
+                self.copy_local(id, self.language.ui("common.package_id_copied"), cx);
             }
             Action::Remove => {
                 screen.open_remove_user_package(display_name(pkg).to_owned(), menu.path)
@@ -101,7 +103,7 @@ impl ProjectsView {
             .left(x)
             .focus_scope(&menu.focus)
             .role(gpui::Role::Menu)
-            .aria_label("User package actions")
+            .aria_label(c.language.ui("local.user_package_actions"))
             .occlude()
             .rounded(px(12.))
             .w(width)
@@ -149,7 +151,7 @@ impl ProjectsView {
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex_shrink_0()
-                    .child("CHOOSE A PROJECT"),
+                    .child(c.language.ui("local.choose_a_project")),
             );
             for (i, p) in row.available.iter().enumerate() {
                 let path = p.path().to_owned();
@@ -185,10 +187,26 @@ impl ProjectsView {
             }
         } else {
             for (action, icon, title) in [
-                (Action::Open, Icon::FolderOpen, "Open folder"),
-                (Action::CopyPath, Icon::Copy, "Copy path"),
-                (Action::CopyId, Icon::Package, "Copy package ID"),
-                (Action::Remove, Icon::Unplug, "Remove from list"),
+                (
+                    Action::Open,
+                    Icon::FolderOpen,
+                    c.language.ui("common.open_folder"),
+                ),
+                (
+                    Action::CopyPath,
+                    Icon::Copy,
+                    c.language.ui("local.copy_path"),
+                ),
+                (
+                    Action::CopyId,
+                    Icon::Package,
+                    c.language.ui("local.copy_package_id"),
+                ),
+                (
+                    Action::Remove,
+                    Icon::Unplug,
+                    c.language.ui("projects.remove_from_list"),
+                ),
             ] {
                 let remove = matches!(action, Action::Remove);
                 if remove {

@@ -19,25 +19,41 @@ impl Prompt {
         let body = self.body();
         let body = match state.step {
             DependencyStep::Initial => {
-                modal.title = "Unity needs Rosetta 2";
-                body.child(format!("Rosetta 2 lets {editor} run tools built for Intel Macs. macOS will ask you to confirm the installation."))
+                modal.title = self.c.language.ui("unity.unity_needs_rosetta_2");
+                body.child(self.c.language.message(
+                    "unity.rosetta_explanation",
+                    crate::i18n::Values::new().var("editor", (editor).to_string()),
+                ))
             }
             DependencyStep::RosettaRequested => {
-                modal.title = "Finish installing Rosetta 2";
-                let task = if migration {
-                    "continue the migration".to_owned()
+                modal.title = self.c.language.ui("unity.finish_installing_rosetta_2");
+                body.child(if migration {
+                    self.c.language.ui("unity.rosetta_migrate").to_string()
                 } else {
-                    format!("open {editor}")
-                };
-                body.child(format!("Follow the instructions in the macOS window. When installation finishes, return here to {task}."))
+                    self.c
+                        .language
+                        .message("unity.rosetta_open", Values::new().var("editor", editor))
+                })
             }
             DependencyStep::StillMissing => {
-                modal.title = "Rosetta 2 wasn’t detected";
-                body.child(self.warning("If macOS is still installing Rosetta 2, wait for it to finish and check again. Otherwise, reopen the installer."))
+                modal.title = self.c.language.ui("unity.rosetta_2_wasnt_detected");
+                body.child(
+                    self.warning(
+                        self.c
+                            .language
+                            .ui("unity.macos_still_installing_rosetta_2_wait"),
+                    ),
+                )
             }
             DependencyStep::RosettaRequestFailed => {
-                modal.title = "Couldn’t open the installer";
-                body.child(self.warning("Try opening the macOS installer again. If you’ve already installed Rosetta 2, choose Other options to check."))
+                modal.title = self.c.language.ui("unity.couldnt_open_the_installer");
+                body.child(
+                    self.warning(
+                        self.c
+                            .language
+                            .ui("unity.try_opening_macos_installer_again_youve"),
+                    ),
+                )
             }
         };
 
@@ -45,9 +61,9 @@ impl Prompt {
         let open = state.rosetta_options_open;
         let toggle = line()
             .id("rosetta-options")
-            .control("Other options", c)
+            .control(self.c.language.ui("unity.other_options"), c)
             .aria_expanded(open)
-            .when(state.busy(), |d| d.unavailable())
+            .when(state.busy(), |d| d.unavailable(self.c.language))
             .debug_selector(|| "rosetta-options".into())
             .gap(px(6.))
             .h(px(28.))
@@ -64,7 +80,7 @@ impl Prompt {
                 16.,
                 c.sub,
             ))
-            .child("Other options")
+            .child(self.c.language.ui("unity.other_options"))
             .when(!state.busy(), |d| {
                 d.cursor_pointer()
                     .hover(move |h| h.text_color(c.text))
@@ -77,29 +93,29 @@ impl Prompt {
             });
 
         let check = if state.rechecking.is_some() {
-            "Checking…"
+            self.c.language.ui("common.checking")
         } else if migration {
-            "Check and migrate"
+            self.c.language.ui("unity.check_and_migrate")
         } else {
-            "Check and open Unity"
+            self.c.language.ui("unity.check_and_open_unity")
         };
         let verify = matches!(
             state.step,
             DependencyStep::RosettaRequested | DependencyStep::StillMissing
         );
         let install = if state.installing_rosetta.is_some() {
-            "Opening installer…"
+            self.c.language.ui("unity.opening_installer")
         } else if verify {
-            "Reopen the installer"
+            self.c.language.ui("unity.reopen_the_installer")
         } else if state.step == DependencyStep::RosettaRequestFailed {
-            "Try again"
+            self.c.language.ui("common.try_again")
         } else {
-            "Install Rosetta 2"
+            self.c.language.ui("unity.install_rosetta_2")
         };
         let action =
             |button: Stateful<Div>, handler: fn(&mut ProjectsView, &mut Context<ProjectsView>)| {
                 if state.busy() {
-                    button.opacity(0.55).unavailable()
+                    button.opacity(0.55).unavailable(self.c.language)
                 } else {
                     button.on_click(cx.listener(move |v, _, _, cx| handler(v, cx)))
                 }
@@ -111,7 +127,9 @@ impl Prompt {
                     self.rosetta_option(
                         "install-rosetta",
                         install,
-                        "Ask macOS to show the installation window again.",
+                        self.c
+                            .language
+                            .ui("unity.ask_macos_show_installation_window_again"),
                         false,
                     ),
                     ProjectsView::unity_dependency_install_rosetta,
@@ -121,7 +139,9 @@ impl Prompt {
                     self.rosetta_option(
                         "check-installation",
                         check,
-                        "Use this if you’ve already installed Rosetta 2.",
+                        self.c
+                            .language
+                            .ui("unity.use_youve_already_installed_rosetta_2"),
                         false,
                     ),
                     ProjectsView::unity_dependency_recheck,
@@ -129,13 +149,17 @@ impl Prompt {
             };
             let (label, warning) = if migration {
                 (
-                    "Migrate without Rosetta 2",
-                    "Unity may freeze during migration.",
+                    self.c.language.ui("unity.migrate_without_rosetta_2"),
+                    self.c
+                        .language
+                        .ui("unity.unity_may_freeze_during_migration"),
                 )
             } else {
                 (
-                    "Open without Rosetta 2",
-                    "Unity may freeze while opening this project.",
+                    self.c.language.ui("unity.open_without_rosetta_2"),
+                    self.c
+                        .language
+                        .ui("unity.unity_may_freeze_while_opening_project"),
                 )
             };
             options = options.child(alternate).child(action(

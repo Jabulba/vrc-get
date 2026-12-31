@@ -1003,7 +1003,8 @@ impl ManageScreen {
         let prerelease = changes.package_changes.iter().any(|(_, change)| {
             matches!(change, TauriPackageChange::InstallNew(p) if !p.version.pre.is_empty())
         });
-        let missing_after_removal = super::workspace::missing_after_removal(&installed, &changes);
+        let missing_after_removal =
+            super::workspace::missing_after_removal(self.env.language(), &installed, &changes);
         let needs_check = prerelease
             || !missing_after_removal.is_empty()
             || needs_double_check(&displays, &changes.conflicts, &changes.skipped_missing);
@@ -1065,9 +1066,11 @@ impl ManageScreen {
         {
             self.pending_effects.push(ManageEffect::Toast {
                 kind: ToastKind::Error,
-                title:
-                    "This local package is hidden or incompatible with the project’s Unity version."
-                        .into(),
+                title: self
+                    .env
+                    .language()
+                    .ui("packages.local_package_hidden_incompatible_projects_unity")
+                    .into(),
             });
             return;
         }
@@ -2870,7 +2873,7 @@ mod tests {
             "projects:menuitem:forget unity path",
         )
         .label;
-        assert_eq!(en, "Forget Unity path");
+        assert_eq!(en, "Forget saved editor");
     }
 
     /// The BackingUp drain: queued archive-progress events land on the

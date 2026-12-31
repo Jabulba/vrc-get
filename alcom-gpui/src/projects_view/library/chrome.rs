@@ -18,6 +18,7 @@ impl ProjectsView {
         let theme = self.theme_state.theme();
         (
             Palette {
+                language: self.language,
                 motion: self
                     .settings_form()
                     .and_then(|s| s.load.data())
@@ -96,11 +97,11 @@ impl ProjectsView {
                 30.,
             )
             .aria_label(if s.mobile {
-                "Close sidebar"
+                c.language.ui("library.close_sidebar")
             } else if s.rail {
-                "Expand sidebar"
+                c.language.ui("library.expand_sidebar")
             } else {
-                "Collapse sidebar"
+                c.language.ui("library.collapse_sidebar")
             })
             .aria_expanded(!s.rail)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -134,7 +135,7 @@ impl ProjectsView {
         let mut sidebar = div()
             .id("library-sidebar")
             .role(gpui::Role::Navigation)
-            .aria_label("Workspace")
+            .aria_label(c.language.ui("library.workspace"))
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -286,9 +287,9 @@ impl ProjectsView {
             s.control,
         )
         .aria_label(if dark {
-            "Switch to light mode"
+            c.language.ui("library.switch_to_light_mode")
         } else {
-            "Switch to dark mode"
+            c.language.ui("library.switch_to_dark_mode")
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.apply_library_theme(
@@ -321,7 +322,7 @@ impl ProjectsView {
             .border_color(c.border)
             .child(
                 c.button("open-sidebar", "", Some(Icon::Menu), Tone::Bare, 35.)
-                    .aria_label("Open sidebar")
+                    .aria_label(c.language.ui("library.open_sidebar"))
                     .debug_selector(|| "open-sidebar".into())
                     .relative()
                     .when(self.available_update.is_some(), |d| {
@@ -459,13 +460,13 @@ impl ProjectsView {
                     Tone::Bare,
                     31.,
                 )
-                .aria_label("Refresh projects")
-                .when(loading, |e| e.opacity(0.5).unavailable())
+                .aria_label(c.language.ui("library.refresh_projects"))
+                .when(loading, |e| e.opacity(0.5).unavailable(c.language))
                 .when(!loading, |e| {
                     e.on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
                 }),
             );
-        let english = self.language == Language::En;
+
         let actions = div()
             .flex()
             .items_center()
@@ -474,11 +475,7 @@ impl ProjectsView {
             .child(
                 c.button(
                     "alcom-add-existing",
-                    if english {
-                        "Add existing".into()
-                    } else {
-                        self.tr("projects:add existing project")
-                    },
+                    c.language.ui("common.add_existing"),
                     Some(Icon::FolderPlus),
                     Tone::Solid,
                     s.control,
@@ -488,11 +485,7 @@ impl ProjectsView {
             .child(
                 c.button(
                     "alcom-create-project",
-                    if english {
-                        "New project".into()
-                    } else {
-                        self.tr("projects:create new project")
-                    },
+                    c.language.ui("common.new_project"),
                     Some(Icon::Plus),
                     Tone::Primary,
                     s.control,
@@ -515,7 +508,7 @@ impl ProjectsView {
         };
         let mut filters = tabs();
         for (filter, label) in [
-            (Filter::All, SharedString::from("All")),
+            (Filter::All, SharedString::from(c.language.ui("common.all"))),
             (Filter::Worlds, self.tr("projects:type:worlds")),
             (Filter::Avatars, self.tr("projects:type:avatars")),
         ] {
@@ -549,9 +542,21 @@ impl ProjectsView {
         let mut views = tabs();
         let icons_only = s.inner <= 795. && (s.inner > 696. || s.inner <= 540.);
         for (mode, icon, label) in [
-            (LibraryView::Gallery, Icon::LayoutGrid, "Gallery"),
-            (LibraryView::List, Icon::LayoutList, "List"),
-            (LibraryView::Split, Icon::Columns2, "Split"),
+            (
+                LibraryView::Gallery,
+                Icon::LayoutGrid,
+                c.language.ui("common.gallery"),
+            ),
+            (
+                LibraryView::List,
+                Icon::LayoutList,
+                c.language.ui("common.list"),
+            ),
+            (
+                LibraryView::Split,
+                Icon::Columns2,
+                c.language.ui("common.split"),
+            ),
         ] {
             let active = self.library.prefs.view == mode;
             views = views.child(
@@ -584,8 +589,8 @@ impl ProjectsView {
             .1;
         let sort_title = if s.inner < 405. {
             "".into()
-        } else if english && self.sorting.key() == SortingKey::LastModified {
-            "Last modified".into()
+        } else if self.sorting.key() == SortingKey::LastModified {
+            c.language.ui("common.last_modified").into()
         } else {
             self.tr(sort_key)
         };
@@ -601,14 +606,13 @@ impl ProjectsView {
                 Tone::Solid,
                 s.control,
             )
-            .aria_label(format!(
-                "Sort by {}, {}",
-                self.tr(sort_key),
+            .aria_label(c.language.message(
                 if descending(self.sorting) {
-                    "descending"
+                    "library.sort_by_descending"
                 } else {
-                    "ascending"
-                }
+                    "library.sort_by_ascending"
+                },
+                Values::new().var("label", self.tr(sort_key).to_string()),
             ))
             .bg(c.field)
             .text_color(c.sub)

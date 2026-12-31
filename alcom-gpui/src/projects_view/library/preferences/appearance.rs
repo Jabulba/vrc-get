@@ -56,9 +56,21 @@ impl Page {
             }
         };
         let layouts = [
-            (LibraryView::Gallery, "Gallery", Icon::LayoutGrid),
-            (LibraryView::List, "List", Icon::List),
-            (LibraryView::Split, "Split", Icon::Columns2),
+            (
+                LibraryView::Gallery,
+                self.c.language.ui("common.gallery"),
+                Icon::LayoutGrid,
+            ),
+            (
+                LibraryView::List,
+                self.c.language.ui("common.list"),
+                Icon::List,
+            ),
+            (
+                LibraryView::Split,
+                self.c.language.ui("common.split"),
+                Icon::Columns2,
+            ),
         ];
         line()
             .gap(px(gap))
@@ -279,9 +291,9 @@ impl Page {
         };
         let themes = self.tabs_control(
             [
-                (ThemeMode::System, "System"),
-                (ThemeMode::Light, "Light"),
-                (ThemeMode::Dark, "Dark"),
+                (ThemeMode::System, self.c.language.ui("common.system")),
+                (ThemeMode::Light, self.c.language.ui("common.light")),
+                (ThemeMode::Dark, self.c.language.ui("common.dark")),
             ]
             .map(|(mode, name)| {
                 tab(name, mode == v.theme_mode())
@@ -310,7 +322,14 @@ impl Page {
                     let selected = color == prefs.accent;
                     line()
                         .id(("settings-accent", color as usize))
-                        .control(format!("{color:?} accent"), c)
+                        .control(
+                            self.c.language.message(
+                                "library.accent_label",
+                                crate::i18n::Values::new()
+                                    .var("color", (color.label(self.c.language)).to_string()),
+                            ),
+                            c,
+                        )
                         .aria_toggled(selected.into())
                         .debug_selector(move || format!("{color:?}"))
                         .cursor_pointer()
@@ -337,37 +356,41 @@ impl Page {
                         }))
                 }),
             );
-        let density = self.tabs_control([(false, "Comfortable"), (true, "Compact")].map(
-            |(compact, name)| {
+        let density = self.tabs_control(
+            [
+                (false, self.c.language.ui("common.comfortable")),
+                (true, self.c.language.ui("common.compact")),
+            ]
+            .map(|(compact, name)| {
                 tab(name, compact == s.compact).on_click(cx.listener(move |v, _, _, cx| {
                     v.settings_form_mut().unwrap().set_gui_compact(compact);
                     cx.notify();
                 }))
-            },
-        ));
+            }),
+        );
         let language = self.select(
-            "Language",
+            self.c.language.ui("common.language"),
             Choice::Language(v.language),
             Language::ALL.map(Choice::Language),
             cx,
         );
         let mut rows = vec![
-            Row::new("Theme", "", themes).stack(380.),
-            Row::new("Accent color", "", accents),
-            Row::new("Density", "", density).stack(380.),
+            Row::new(self.c.language.ui("common.theme"), "", themes).stack(380.),
+            Row::new(self.c.language.ui("common.accent_color"), "", accents),
+            Row::new(self.c.language.ui("common.density"), "", density).stack(380.),
             if v.setup.is_some() {
                 Row::new(
-                    "Project covers",
-                    "Show artwork in your project library.",
+                    self.c.language.ui("library.project_covers"),
+                    self.c.language.ui("settings.covers_hint"),
                     self.covers_toggle(prefs, cx),
                 )
             } else {
                 Row::new(
-                    "Collapse sidebar",
-                    "Show only the navigation icons.",
+                    self.c.language.ui("library.collapse_sidebar"),
+                    self.c.language.ui("settings.sidebar_hint"),
                     self.toggle(
                         "collapse-settings",
-                        "Collapse sidebar",
+                        self.c.language.ui("library.collapse_sidebar"),
                         prefs.collapsed,
                         cx,
                         |v, on, cx| {
@@ -378,11 +401,11 @@ impl Page {
                 )
             },
             Row::new(
-                "Animations",
+                self.c.language.ui("settings.animations"),
                 "",
                 self.toggle(
                     "animations",
-                    "Animations",
+                    self.c.language.ui("settings.animations"),
                     d.gui_animation,
                     cx,
                     |v, on, _| v.settings_form_mut().unwrap().set_gui_animation(on),
@@ -404,7 +427,7 @@ impl Page {
     ) -> impl IntoElement {
         self.toggle(
             "settings-covers",
-            "Project covers",
+            self.c.language.ui("library.project_covers"),
             !prefs.hide_covers,
             cx,
             |v, on, cx| {

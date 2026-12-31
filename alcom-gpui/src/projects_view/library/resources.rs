@@ -75,11 +75,23 @@ impl ProjectsView {
                 585.
             };
         let labels = if templates {
-            ["All", "Favorites", ""]
+            [
+                c.language.ui("common.all"),
+                c.language.ui("packages.favorites"),
+                "",
+            ]
         } else if local {
-            ["All", "In use", "Unused"]
+            [
+                c.language.ui("common.all"),
+                c.language.ui("library.in_use"),
+                c.language.ui("library.unused"),
+            ]
         } else {
-            ["All", "Visible", "Hidden"]
+            [
+                c.language.ui("common.all"),
+                c.language.ui("repositories.visible"),
+                c.language.ui("repositories.hidden"),
+            ]
         };
         let current = if templates {
             usize::from(self.library.templates.favorites)
@@ -224,11 +236,7 @@ impl ProjectsView {
     ) -> Option<Stateful<Div>> {
         let waiting = self.incoming.len();
         if waiting > 0 && (self.native_repositories_open() || self.native_templates_open()) {
-            let message = if waiting == 1 {
-                "1 more request waiting".into()
-            } else {
-                format!("{waiting} more requests waiting")
-            };
+            let message = c.language.quantity("library.waiting", waiting);
             dialog.body = dialog.body.child(
                 div()
                     .pt(px(6.))
@@ -320,7 +328,7 @@ impl ProjectsView {
                     .when(!dialog.locked, |d| {
                         d.child(
                             c.button("cancel-source", "", Some(Icon::X), Tone::Bare, 32.)
-                                .aria_label("Close dialog")
+                                .aria_label(c.language.ui("library.close_dialog"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     dismiss(this, window, cx)
                                 })),

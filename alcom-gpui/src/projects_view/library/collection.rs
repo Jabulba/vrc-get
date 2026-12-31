@@ -84,11 +84,11 @@ fn metadata(icon: Icon, ink: Rgba, label: impl Into<SharedString>) -> Div {
         .child(div().truncate().child(label.into()))
 }
 
-fn unavailable(p: &TauriProject) -> Option<&'static str> {
+fn unavailable(p: &TauriProject, lang: crate::i18n::Language) -> Option<&'static str> {
     if !p.is_exists() {
-        Some("Missing folder")
+        Some(lang.ui("library.missing_folder"))
     } else if !p.is_valid() {
-        Some("Invalid project")
+        Some(lang.ui("library.invalid_project"))
     } else {
         None
     }
@@ -107,20 +107,21 @@ impl ProjectsView {
             let (icon, label, description) = if filtered {
                 (
                     Icon::Search,
-                    "No matching projects",
-                    "Try a different project name, path, or Unity version.",
+                    c.language.ui("library.no_matching_projects"),
+                    c.language
+                        .ui("library.try_different_project_name_path_unity"),
                 )
             } else if self.library.favorites {
                 (
                     Icon::Star,
-                    "No favorites yet",
-                    "Star a project to keep it here.",
+                    c.language.ui("library.no_favorites_yet"),
+                    c.language.ui("library.star_project_keep_here"),
                 )
             } else {
                 (
                     Icon::FolderPlus,
-                    "No projects yet",
-                    "Add an existing project or create a new one to get started.",
+                    c.language.ui("library.no_projects_yet"),
+                    c.language.ui("library.add_existing_project_create_new_one"),
                 )
             };
             return div()
@@ -143,9 +144,9 @@ impl ProjectsView {
                         c.button(
                             "clear-filter",
                             if filtered {
-                                "Clear filters"
+                                c.language.ui("common.clear_filters")
                             } else {
-                                "All projects"
+                                c.language.ui("library.all_projects")
                             },
                             None,
                             Tone::Solid,
@@ -372,7 +373,13 @@ impl ProjectsView {
         let path = p.path().to_owned();
         div()
             .id(id)
-            .control(format!("Inspect {}", title(p)), c)
+            .control(
+                c.language.message(
+                    "library.inspect",
+                    crate::i18n::Values::new().var("name", (title(p)).to_string()),
+                ),
+                c,
+            )
             .when(id == "cover", |d| d.tab_stop(false))
             .when(
                 id != "cover" && self.library.selected.as_deref() == Some(p.path()),
@@ -392,7 +399,10 @@ impl ProjectsView {
     fn more(&self, p: &TauriProject, c: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = p.path().to_owned();
         c.button("more", "", None, Tone::Bare, 28.)
-            .aria_label(format!("More actions for {}", title(p)))
+            .aria_label(c.language.message(
+                "library.more_actions",
+                crate::i18n::Values::new().var("name", (title(p)).to_string()),
+            ))
             .child(mark(Icon::Ellipsis, 20., c.sub))
             .on_click(cx.listener(move |this, event, _, cx| {
                 this.open_project_menu(path.clone(), ContextMenu::position_from_event(event), cx)
@@ -410,9 +420,12 @@ impl ProjectsView {
         let path = p.path().to_owned();
         let ink = if overlay { rgb(0xffffff) } else { c.sub };
         c.button("favorite", "", None, Tone::Bare, size)
-            .aria_label(format!("Favorite {}", title(p)))
+            .aria_label(c.language.message(
+                "library.favorite",
+                crate::i18n::Values::new().var("name", (title(p)).to_string()),
+            ))
             .aria_toggled(p.favorite().into())
-            .when(self.loading(), |d| d.unavailable())
+            .when(self.loading(), |d| d.unavailable(c.language))
             .when(overlay, |d| d.bg(rgba(0x12151dcc)))
             .child(favorite_icon(p.favorite(), ink, 17.))
             .when(!self.loading(), |d| {
@@ -437,7 +450,7 @@ impl ProjectsView {
             BringToFront => "projects:button:bring unity to front",
             AlreadyOpen => "projects:button:unity is open",
         };
-        let disabled = unavailable(p).is_some()
+        let disabled = unavailable(p, c.language).is_some()
             || self.loading()
             || self.manage.as_ref().is_some_and(|m| m.is_loading())
             || self.open_unity_guard_active(p.path())
@@ -458,7 +471,7 @@ impl ProjectsView {
             height,
         )
         .aria_description(title(p).to_owned())
-        .when(disabled, |b| b.opacity(0.5).unavailable())
+        .when(disabled, |b| b.opacity(0.5).unavailable(c.language))
         .when(!disabled, |b| {
             b.on_click(cx.listener(move |this, _, _, cx| {
                 if matches!(action, BringToFront) {
@@ -486,11 +499,11 @@ impl ProjectsView {
         let path = p.path().to_owned();
         let action = PackageAction::for_project(p);
         let migration = action.migration();
-        let disabled = unavailable(p).is_some() || self.loading() || !action.enabled();
+        let disabled = unavailable(p, c.language).is_some() || self.loading() || !action.enabled();
         let label = if migration {
             self.tr("projects:button:migrate")
         } else if full && self.language == Language::En {
-            "Manage packages".into()
+            c.language.ui("library.manage_packages").into()
         } else {
             self.tr("projects:button:manage")
         };
@@ -510,7 +523,7 @@ impl ProjectsView {
             height,
         )
         .aria_description(title(p).to_owned())
-        .when(disabled, |b| b.opacity(0.6).unavailable())
+        .when(disabled, |b| b.opacity(0.6).unavailable(c.language))
         .when(!disabled, |b| {
             b.when(migration, |b| b.debug_selector(|| "migrate-legacy".into()))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_project_packages(&path, cx)))
@@ -527,7 +540,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let path = p.path().to_owned();
-        let disabled = unavailable(p).is_some() || self.loading();
+        let disabled = unavailable(p, c.language).is_some() || self.loading();
         let label = if full {
             self.tr("projects:backup")
         } else {
@@ -536,7 +549,7 @@ impl ProjectsView {
         c.button("backup", label, Some(Icon::Archive), tone, height)
             .aria_label(self.tr("projects:backup"))
             .aria_description(title(p).to_owned())
-            .when(disabled, |b| b.opacity(0.5).unavailable())
+            .when(disabled, |b| b.opacity(0.5).unavailable(c.language))
             .when(!disabled, |b| {
                 b.on_click(
                     cx.listener(move |this, _, _, cx| this.open_backup_dialog(path.clone(), cx)),

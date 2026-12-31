@@ -11,17 +11,33 @@ use crate::manage::{
 
 impl Prompt {
     pub(super) fn prerelease(self, modal: &mut ResourceDialog, cx: &mut Context<ProjectsView>) {
-        modal.title = "Show prerelease packages?";
-        modal.body = self.body().child("Include prerelease versions in package lists across all projects. You can change this later in Settings.")
-            .child(self.warning("Prerelease versions may be less stable."));
+        modal.title = self.c.language.ui("migration.show_prerelease_packages");
+        modal.body = self
+            .body()
+            .child(
+                self.c
+                    .language
+                    .ui("migration.include_prerelease_versions_package_lists_across"),
+            )
+            .child(
+                self.warning(
+                    self.c
+                        .language
+                        .ui("migration.prerelease_versions_may_be_less_stable"),
+                ),
+            );
         modal.buttons.push(
-            self.button("enable-prerelease", "Show prereleases", Tone::Primary)
-                .on_click(cx.listener(|v, _, _, cx| {
-                    if let Some(m) = &mut v.manage {
-                        m.prerelease_confirm = false;
-                        m.change_filters(FilterChange::Prerelease(true), cx);
-                    }
-                })),
+            self.button(
+                "enable-prerelease",
+                self.c.language.ui("common.show_prereleases"),
+                Tone::Primary,
+            )
+            .on_click(cx.listener(|v, _, _, cx| {
+                if let Some(m) = &mut v.manage {
+                    m.prerelease_confirm = false;
+                    m.change_filters(FilterChange::Prerelease(true), cx);
+                }
+            })),
         );
     }
 
@@ -33,16 +49,22 @@ impl Prompt {
     ) -> Stateful<Div> {
         let (title, hint) = match choice {
             ProjectBackupType::Copy => (
-                "Migrate a copy",
-                "Keep the original and open the new project.",
+                self.c.language.ui("migration.migrate_a_copy"),
+                self.c
+                    .language
+                    .ui("migration.keep_original_open_new_project"),
             ),
             ProjectBackupType::BackupArchive => (
-                "Back up and migrate",
-                "Save a ZIP before changing the original.",
+                self.c.language.ui("migration.back_up_and_migrate"),
+                self.c
+                    .language
+                    .ui("migration.save_zip_before_changing_original"),
             ),
             ProjectBackupType::None => (
-                "Migrate in place",
-                "Change the original without creating a backup.",
+                self.c.language.ui("migration.migrate_in_place"),
+                self.c
+                    .language
+                    .ui("migration.change_original_without_creating_backup"),
             ),
         };
         let id = format!("migration-{choice:?}");
@@ -94,7 +116,13 @@ impl Prompt {
         );
         let mut body = self.body().child(header);
         if kind == ConfirmDialogKind::Migration {
-            body = body.child(self.warning("Changing the editor or SDK can break scenes and packages. Choose how to protect your work."));
+            body = body.child(
+                self.warning(
+                    self.c
+                        .language
+                        .ui("migration.changing_editor_sdk_can_break_scenes"),
+                ),
+            );
             let mut options = column().gap(px(8.));
             for choice in [
                 Copy,
@@ -125,29 +153,30 @@ impl Prompt {
         } else {
             let warning = match flow.data.kind {
                 ChangeUnityKind::DowngradeMajor | ChangeUnityKind::DowngradePatchOrMinor => {
-                    "Unity doesn’t support downgrades. Opening this project in an older editor can break it."
+                    self.c.language.ui("migration.downgrade_warning")
                 }
-                ChangeUnityKind::ChangeChina => {
-                    "Switching between Chinese and international editions can change scripts and rebuild the Library folder."
-                }
+                ChangeUnityKind::ChangeChina => self.c.language.ui("migration.edition_warning"),
                 _ if flow.data.is_vrc && flow.data.kind == ChangeUnityKind::UpgradeMajor => {
-                    "This upgrade changes the VRChat SDK and may change scripts and rebuild the Library folder."
+                    self.c.language.ui("migration.sdk_warning")
                 }
-                _ => "Changing Unity versions may change scripts and rebuild the Library folder.",
+                _ => self.c.language.ui("migration.version_warning"),
             };
-            body = body.child(warning)
-                .when(flow.data.is_vrc && !flow.data.is_target_version_supported_by_vrc,|d|
-                    d.child(self.warning("VRChat doesn’t support this editor version. You won’t be able to upload content from it.")))
-                .child(self.label("This changes the original project in place. Back it up before continuing."));
+            body = body
+                .child(warning)
+                .when(
+                    flow.data.is_vrc && !flow.data.is_target_version_supported_by_vrc,
+                    |d| d.child(self.warning(self.c.language.ui("migration.unsupported_warning"))),
+                )
+                .child(self.label(self.c.language.ui("migration.backup_warning")));
         }
         modal.body = body;
         modal.buttons.push(
             self.button(
                 "confirm-migration",
                 if kind == ConfirmDialogKind::VersionChange {
-                    "Change version"
+                    self.c.language.ui("common.change_version")
                 } else {
-                    "Migrate"
+                    self.c.language.ui("common.migrate")
                 },
                 Tone::Primary,
             )
@@ -172,7 +201,7 @@ impl ProjectsView {
         flow: &MigrationFlow,
         cx: &mut Context<Self>,
     ) {
-        modal.title = "Change Unity version";
+        modal.title = self.language.ui("migration.change_unity_version");
         modal.locked = !flow.can_cancel();
         modal.width = 520.;
         let target = &flow.target_version;
@@ -202,7 +231,7 @@ impl ProjectsView {
                 rechecking,
                 not_found,
             } => {
-                modal.title = "Unity editor missing";
+                modal.title = self.language.ui("migration.unity_editor_missing");
                 modal.body = p.missing_editor(target, *not_found).when_some(
                     install_link.clone(),
                     |body, link| {
@@ -227,16 +256,27 @@ impl ProjectsView {
                 p.confirmation(modal, flow, *dialog_kind, header, cx)
             }
             MigrationPhase::SelectUnity { installations } => {
-                modal.title = "Choose Unity editor";
+                modal.title = self.language.ui("common.choose_unity_editor");
                 modal.body =
                     p.body()
                         .child(header)
-                        .child("Select the editor to start migration.")
+                        .child(
+                            self.language
+                                .ui("migration.select_the_editor_to_start_migration"),
+                        )
                         .children(installations.iter().enumerate().map(
                             |(i, (path, version, _))| {
                                 p.editor(version, path, flow.unity_path.as_ref() == Some(path))
                                     .id(("migration-editor", i))
-                                    .control(format!("Unity {version} at {path}"), p.c)
+                                    .control(
+                                        self.language.message(
+                                            "migration.editor_path",
+                                            crate::i18n::Values::new()
+                                                .var("version", (version).to_string())
+                                                .var("path", (path).to_string()),
+                                        ),
+                                        p.c,
+                                    )
                                     .role(gpui::Role::RadioButton)
                                     .aria_toggled((flow.unity_path.as_ref() == Some(path)).into())
                                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -256,24 +296,30 @@ impl ProjectsView {
                     .iter()
                     .position(|(path, _, _)| flow.unity_path.as_ref() == Some(path));
                 modal.buttons.push(
-                    p.button("continue-migration", "Migrate", Tone::Primary)
-                        .when(selected.is_none(), |b| b.opacity(0.45).unavailable())
-                        .when_some(selected, |b, i| {
-                            b.on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(m) = &mut v.manage {
-                                    m.migration_select_unity(i, cx);
-                                }
-                            }))
-                        }),
+                    p.button(
+                        "continue-migration",
+                        self.language.ui("common.migrate"),
+                        Tone::Primary,
+                    )
+                    .when(selected.is_none(), |b| {
+                        b.opacity(0.45).unavailable(self.language)
+                    })
+                    .when_some(selected, |b, i| {
+                        b.on_click(cx.listener(move |v, _, _, cx| {
+                            if let Some(m) = &mut v.manage {
+                                m.migration_select_unity(i, cx);
+                            }
+                        }))
+                    }),
                 );
             }
             MigrationPhase::Copying { progress, .. }
             | MigrationPhase::BackingUp { progress, .. } => {
                 let copy = matches!(flow.phase, MigrationPhase::Copying { .. });
                 modal.title = if copy {
-                    "Copying project"
+                    self.language.ui("migration.copying_project")
                 } else {
-                    "Creating backup"
+                    self.language.ui("migration.creating_backup")
                 };
                 modal.body = p
                     .body()
@@ -281,23 +327,29 @@ impl ProjectsView {
                     .child(p.progress(
                         progress.proceed,
                         progress.total,
-                        progress.last_proceed_line(),
+                        progress.last_proceed_line(p.c.language),
                     ))
-                    .child("Keep ALCOM open until this step finishes.");
+                    .child(
+                        self.language
+                            .ui("migration.keep_alcom_open_until_step_finishes"),
+                    );
             }
             MigrationPhase::Migrating { .. } => {
-                modal.title = "Migrating project";
-                modal.body = p
-                    .body()
-                    .child(header)
-                    .child("Updating the VRChat SDK. Keep ALCOM open until migration finishes.");
+                modal.title = self.language.ui("migration.migrating_project");
+                modal.body = p.body().child(header).child(
+                    self.language
+                        .ui("migration.updating_vrchat_sdk_keep_alcom_open"),
+                );
             }
             MigrationPhase::CallingUnity { output, .. } => {
-                modal.title = "Finalizing migration";
+                modal.title = self.language.ui("migration.finalizing_migration");
                 modal.body = p
                     .body()
                     .child(header)
-                    .child("Keep ALCOM open while Unity finishes importing the project.")
+                    .child(
+                        self.language
+                            .ui("migration.keep_alcom_open_while_unity_finishes"),
+                    )
                     .when(!output.lines().is_empty(), |body| {
                         body.child(
                             column()

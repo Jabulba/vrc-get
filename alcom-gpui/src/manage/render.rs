@@ -227,18 +227,20 @@ pub fn menus(
                     .find(|r| matches!(r.card, MigrationCard::Major { .. }))
         {
             items.push(
-                MenuItem::new(format!("Migrate to Unity {}", request.target_version)).on_select(
-                    on_view_action(&weak, move |view, cx| {
-                        if let Some(m) = view.manage.as_mut() {
-                            m.start_migration(
-                                request.target_version.clone(),
-                                request.may_use_china_variant,
-                                language,
-                                cx,
-                            );
-                        }
-                    }),
-                ),
+                MenuItem::new(language.message(
+                    "packages.migrate_version",
+                    crate::i18n::Values::new().var("version", (request.target_version).to_string()),
+                ))
+                .on_select(on_view_action(&weak, move |view, cx| {
+                    if let Some(m) = view.manage.as_mut() {
+                        m.start_migration(
+                            request.target_version.clone(),
+                            request.may_use_china_variant,
+                            language,
+                            cx,
+                        );
+                    }
+                })),
             );
         }
         for (index, entry) in entries.iter().enumerate() {
@@ -377,9 +379,9 @@ pub fn menus(
             let expanded = manage.workspace.expanded.as_ref() == Some(&id);
             items.push(
                 MenuItem::new(if expanded {
-                    "Hide details"
+                    language.ui("packages.hide_details")
                 } else {
-                    "Show details"
+                    language.ui("packages.show_details")
                 })
                 .on_select(on_view_action(&weak, move |view, cx| {
                     if let Some(m) = view.manage.as_mut() {
@@ -443,14 +445,16 @@ pub fn menus(
             }));
             if installed {
                 let operation = row_remove_operation(row_data);
-                items.push(MenuItem::new("Remove").on_select(on_view_action(
-                    &weak,
-                    move |view, cx| {
-                        if let Some(m) = view.manage.as_mut().filter(|m| !m.is_loading()) {
-                            m.request_operation(operation.clone(), cx);
-                        }
-                    },
-                )));
+                items.push(
+                    MenuItem::new(language.ui("common.remove")).on_select(on_view_action(
+                        &weak,
+                        move |view, cx| {
+                            if let Some(m) = view.manage.as_mut().filter(|m| !m.is_loading()) {
+                                m.request_operation(operation.clone(), cx);
+                            }
+                        },
+                    )),
+                );
             }
         }
         focus_menu(&items, &mut manage.row_menu_handles, window, cx);

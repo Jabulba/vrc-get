@@ -46,20 +46,24 @@ pub(super) fn header(c: Palette, s: Size) -> Div {
         .text_size(px(12.))
         .text_color(c.sub)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(div().w(px(cols.time)).child("Time"))
-        .child(div().w(px(cols.level)).child("Level"))
-        .child(div().w(px(cols.source)).child("Source"))
-        .child("Message")
+        .child(div().w(px(cols.time)).child(c.language.ui("logs.time")))
+        .child(div().w(px(cols.level)).child(c.language.ui("logs.level")))
+        .child(
+            div()
+                .w(px(cols.source))
+                .child(c.language.ui("common.source")),
+        )
+        .child(c.language.ui("logs.message"))
 }
 
 // Log targets are module paths. Keep the exact path in the tooltip and copy.
-fn source(target: &str) -> &str {
+fn source(target: &str, lang: crate::i18n::Language) -> &str {
     match target.rsplit("::").next().unwrap_or(target) {
         "unity_hub_update" | "unity_hub" => "Unity Hub",
-        "projects" | "project" => "Projects",
-        "templates" => "Templates",
-        "repo_holder" | "repositories" => "Repositories",
-        "package_collection" | "packages" => "Packages",
+        "projects" | "project" => lang.ui("common.projects"),
+        "templates" => lang.ui("common.templates"),
+        "repo_holder" | "repositories" => lang.ui("common.repositories"),
+        "package_collection" | "packages" => lang.ui("common.packages"),
         "alcom" | "alcom_gpui" | "alcom_core" => "ALCOM",
         other => other,
     }
@@ -145,7 +149,7 @@ impl ProjectsView {
             .text_color(ink)
             .font_weight(FontWeight::SEMIBOLD)
             .child(mark(icon, 15., ink))
-            .child(level_name(level));
+            .child(crate::logs::localized_level(level, c.language));
         let origin = div()
             .id(("log-source", i))
             .truncate()
@@ -154,14 +158,14 @@ impl ProjectsView {
             .when(!stacked, |d| d.w(px(cols.source)).flex_shrink_0())
             .text_color(c.sub)
             .text_size(px(meta_size))
-            .child(source(&target).to_string())
+            .child(source(&target, c.language).to_string())
             .tooltip(move |_, cx| cx.new(|_| Hint(target.clone(), c)).into());
         let copy = c
             .button(("copy-log", i), "", Some(Icon::Copy), Tone::Bare, 27.)
-            .aria_label("Copy log entry")
+            .aria_label(c.language.ui("logs.copy_log_entry"))
             .aria_description(format!(
                 "{} · {} · {message}",
-                level_name(level),
+                crate::logs::localized_level(level, c.language),
                 entry.target()
             ))
             .debug_selector(move || format!("copy-log-{i}"))
@@ -169,7 +173,10 @@ impl ProjectsView {
             .when(!open, |d| {
                 d.opacity(0.).group_hover("log-row", |d| d.opacity(1.))
             })
-            .tooltip(move |_, cx| cx.new(|_| Hint("Copy entry".into(), c)).into())
+            .tooltip(move |_, cx| {
+                cx.new(|_| Hint(c.language.ui("logs.copy_entry").into(), c))
+                    .into()
+            })
             .on_click(cx.listener(move |v, _, _, cx| v.copy_logs(Some(i), cx)));
         let content = if long {
             self.log_details(i, open, c, s, cx)
@@ -231,7 +238,7 @@ impl ProjectsView {
         let (_, ink) = level_style(c, entry.level());
         let label = line()
             .id(("log-details", i))
-            .control("Log details", c)
+            .control(c.language.ui("logs.log_details"), c)
             .aria_expanded(open)
             .debug_selector(move || format!("log-details-{i}"))
             .ml(px(-3.))
@@ -286,7 +293,10 @@ impl ProjectsView {
                 .text_size(px(11.5))
                 .text_color(c.sub)
                 .font_weight(FontWeight::NORMAL)
-                .child(format!("+{} lines", message.matches('\n').count()));
+                .child(
+                    c.language
+                        .quantity("logs.more_lines", message.matches('\n').count()),
+                );
             body = body.child(if s.inner <= 740. {
                 label
                     .flex_wrap()

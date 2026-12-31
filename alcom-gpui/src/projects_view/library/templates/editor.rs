@@ -122,7 +122,7 @@ impl ProjectsView {
         if id.is_some() && entry.is_none_or(|e| e.definition.is_none()) {
             return;
         }
-        let mut draft = Draft::new(entry, duplicate);
+        let mut draft = Draft::new(entry, duplicate, self.language);
         draft.custom_unity = !unity_ranges(catalog, &draft.base).contains(&draft.unity);
         for (pkg, range) in &draft.packages {
             if !package_ranges(catalog, pkg).contains(range) {
@@ -181,7 +181,7 @@ impl ProjectsView {
                 package_ranges(catalog, id),
                 d.custom.contains(id),
                 &d.packages[id],
-                "Any version",
+                c.language.ui("templates.any_version"),
                 Field::Range(id.into()),
             )
         } else {
@@ -189,7 +189,7 @@ impl ProjectsView {
                 unity_ranges(catalog, &d.base),
                 d.custom_unity,
                 &d.unity,
-                "Any supported version",
+                c.language.ui("templates.any_supported_version_title"),
                 Field::Unity,
             )
         };
@@ -201,7 +201,7 @@ impl ProjectsView {
             }
         };
         let text = if custom {
-            "Custom range…".to_string()
+            c.language.ui("templates.custom_range").to_string()
         } else {
             caption(current)
         };
@@ -210,7 +210,7 @@ impl ProjectsView {
             .map(|v| Selection::new(caption(&v), Action::Range(id.map(str::to_owned), Some(v))))
             .collect::<Vec<_>>();
         choices.push(Selection::new(
-            "Custom range…",
+            c.language.ui("templates.custom_range"),
             Action::Range(id.map(str::to_owned), None),
         ));
         column()
@@ -239,7 +239,11 @@ impl ProjectsView {
         let button = c
             .button(
                 "add-requirement",
-                if d.picking { "Done" } else { "Add package" },
+                if d.picking {
+                    c.language.ui("common.done")
+                } else {
+                    c.language.ui("common.add_package")
+                },
                 None,
                 Tone::Bare,
                 29.,
@@ -274,7 +278,7 @@ impl ProjectsView {
                 cx.notify();
             }));
         let mut body = section().border_color(c.border).child(header(
-            "VPM packages",
+            c.language.ui("templates.vpm_packages"),
             d.packages.len(),
             c,
             button,
@@ -285,13 +289,19 @@ impl ProjectsView {
                 .into_iter()
                 .map(|(id, _)| id.to_owned())
                 .collect::<Vec<_>>();
-            let search =
-                body.child(self.template_field(Field::Search, "Search by name or ID", c, w, cx));
+            let search = body.child(self.template_field(
+                Field::Search,
+                c.language.ui("templates.search_by_name_or_id"),
+                c,
+                w,
+                cx,
+            ));
             if ids.is_empty() {
                 let message = if self.library.templates.catalog_task.is_some() {
-                    "Loading package sources…"
+                    c.language.ui("templates.loading_package_sources")
                 } else {
-                    "No matching packages in active sources."
+                    c.language
+                        .ui("templates.no_matching_packages_in_active_sources")
                 };
                 return search.child(note(message, c).py(px(10.)));
             }
@@ -308,7 +318,14 @@ impl ProjectsView {
                             let pkg = &catalog.packages[id];
                             line()
                                 .id(SharedString::from(target.clone()))
-                                .control(format!("Add {}", pkg.name), c)
+                                .control(
+                                    c.language.message(
+                                        "templates.add_named",
+                                        crate::i18n::Values::new()
+                                            .var("name", (pkg.name).to_string()),
+                                    ),
+                                    c,
+                                )
                                 .w_full()
                                 .cursor_pointer()
                                 .gap(px(10.))
@@ -345,7 +362,8 @@ impl ProjectsView {
         }
         if d.packages.is_empty() {
             return body.child(note(
-                "Choose packages to install alongside the base template.",
+                c.language
+                    .ui("templates.choose_packages_install_alongside_base_template"),
                 c,
             ));
         }
@@ -366,7 +384,10 @@ impl ProjectsView {
                     )
                     .child(
                         c.button(("drop-requirement", i), "", Some(Icon::X), Tone::Bare, 30.)
-                            .aria_label(format!("Remove requirement {}", i + 1))
+                            .aria_label(c.language.message(
+                                "templates.remove_requirement",
+                                crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                            ))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 let ws = &mut v.library.templates;
                                 if let Some(d) = ws.draft_mut() {
@@ -386,7 +407,13 @@ impl ProjectsView {
 
     fn editor_files(&self, d: &Draft, c: Palette, cx: &mut Context<Self>) -> Div {
         let button = c
-            .button("choose-unity-files", "Choose files", None, Tone::Bare, 29.)
+            .button(
+                "choose-unity-files",
+                c.language.ui("common.choose_files"),
+                None,
+                Tone::Bare,
+                29.,
+            )
             .debug_selector(|| "choose-unity-files".into())
             .text_color(c.accent)
             .px(px(7.))
@@ -394,13 +421,16 @@ impl ProjectsView {
             .flex_row_reverse()
             .child(mark(Icon::FolderOpen, 15., c.accent))
             .on_click(cx.listener(|v, _, _, cx| v.pick_template_files(true, cx)));
-        let mut body =
-            section()
-                .border_color(c.border)
-                .child(header("Unity files", d.files.len(), c, button));
+        let mut body = section().border_color(c.border).child(header(
+            c.language.ui("templates.unity_files"),
+            d.files.len(),
+            c,
+            button,
+        ));
         if d.files.is_empty() {
             return body.child(note(
-                "Optionally import local .unitypackage files into new projects.",
+                c.language
+                    .ui("templates.optionally_import_local_unitypackage_files_into"),
                 c,
             ));
         }
@@ -421,7 +451,7 @@ impl ProjectsView {
                             .child(
                                 note(
                                     if missing {
-                                        "Missing file".into()
+                                        c.language.ui("templates.missing_file").into()
                                     } else {
                                         file.display().to_string()
                                     },
@@ -434,7 +464,10 @@ impl ProjectsView {
                     )
                     .child(
                         c.button(("remove-unity-file", i), "", Some(Icon::X), Tone::Bare, 30.)
-                            .aria_label(format!("Remove Unity package {}", i + 1))
+                            .aria_label(c.language.message(
+                                "templates.remove_unity_package",
+                                crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                            ))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(d) = v.library.templates.draft_mut() {
                                     d.files.remove(i);
@@ -458,11 +491,11 @@ impl ProjectsView {
     ) {
         dialog.width = 592.;
         dialog.title = if d.duplicate {
-            "Duplicate template"
+            c.language.ui("templates.duplicate_template")
         } else if d.id.is_some() {
-            "Edit template"
+            c.language.ui("templates.edit_template")
         } else {
-            "Create template"
+            c.language.ui("templates.create_template")
         };
         let catalog = self.library.templates.catalog.as_ref().unwrap();
         let favorites = self
@@ -504,11 +537,11 @@ impl ProjectsView {
             .gap(px(14.))
             .child(
                 label(
-                    "Base template",
+                    c.language.ui("templates.base_template"),
                     self.select_control(
                         "select-base",
                         base.map(caption)
-                            .unwrap_or_else(|| "Choose a new base".into()),
+                            .unwrap_or_else(|| c.language.ui("templates.choose_a_new_base").into()),
                         choices,
                         false,
                         c,
@@ -519,8 +552,11 @@ impl ProjectsView {
                 .when(!small, |d| d.w(gpui::relative(0.535))),
             )
             .child(
-                label("Unity version", self.range_control(None, d, c, w, cx))
-                    .when(!small, |d| d.flex_1()),
+                label(
+                    c.language.ui("common.unity_version"),
+                    self.range_control(None, d, c, w, cx),
+                )
+                .when(!small, |d| d.flex_1()),
             );
         let versions = d.versions(catalog);
         let error = d.error(catalog);
@@ -533,16 +569,19 @@ impl ProjectsView {
                     .find_map(|(id, r)| catalog.requirement_warning(id, &r.parse().ok()?))
             })
             .or_else(|| {
-                (!d.files.is_empty()).then(|| {
-                    "Local Unity files stay on this device. Remove them to enable export."
-                        .to_owned()
-                })
+                (!d.files.is_empty()).then(|| c.language.ui("templates.export_hint").to_owned())
             });
         dialog.body = column()
             .gap(px(14.))
             .child(label(
-                "Template name",
-                self.template_field(Field::Name, "My template", c, w, cx),
+                c.language.ui("templates.template_name"),
+                self.template_field(
+                    Field::Name,
+                    c.language.ui("templates.my_template"),
+                    c,
+                    w,
+                    cx,
+                ),
             ))
             .child(options)
             .when(!versions.is_empty(), |el| {
@@ -554,7 +593,12 @@ impl ProjectsView {
             })
             .when_some(base.filter(|b| !b.contents.empty()), |el, b| {
                 el.child(summary(
-                    format!("{} from {}", b.contents.count(), b.info.display_name),
+                    c.language.message(
+                        "templates.inherited_contents",
+                        crate::i18n::Values::new()
+                            .var("items", (b.contents.count(c.language)).to_string())
+                            .var("name", (b.info.display_name).to_string()),
+                    ),
                     d.inherited,
                     &b.contents,
                     c,
@@ -571,12 +615,12 @@ impl ProjectsView {
         dialog.buttons.push(
             c.button(
                 "save-template",
-                "Save template",
+                c.language.ui("templates.save_template"),
                 None,
                 Tone::Primary,
                 s.control,
             )
-            .when(!valid, |b| b.opacity(0.45).unavailable())
+            .when(!valid, |b| b.opacity(0.45).unavailable(c.language))
             .when(valid, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| v.save_draft(cx)))
             }),

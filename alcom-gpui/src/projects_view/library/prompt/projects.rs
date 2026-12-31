@@ -11,27 +11,24 @@ impl Prompt {
         cx: &mut Context<ProjectsView>,
     ) {
         let c = self.c;
-        modal.title = "Remove project";
+        modal.title = self.c.language.ui("common.remove_project");
         modal.locked = d.pending;
         let trash = d.trash && d.is_exists;
         modal.body = self
             .body()
             .child(if d.pending {
-                "Removing project…"
+                self.c.language.ui("projects.removing_project")
             } else if trash {
-                "This will remove the project from the list and move its folder and all its files to the trash."
+                self.c.language.ui("projects.trash_warning")
             } else {
-                "Removing a project from the list keeps its files on disk."
+                self.c.language.ui("projects.remove_hint")
             })
-            .child(self.path(
-                name,
-                d.project_path.clone(),
-            ))
+            .child(self.path(name, d.project_path.clone()))
             .when(d.is_exists && !d.pending, |body| {
                 body.child(
                     line()
                         .id("trash-folder")
-                        .control("Also move the folder to the trash", c)
+                        .control(self.c.language.ui("projects.also_move_folder_trash"), c)
                         .role(gpui::Role::CheckBox)
                         .aria_toggled(trash.into())
                         .debug_selector(|| "trash-folder".into())
@@ -39,7 +36,11 @@ impl Prompt {
                         .text_color(if trash { c.danger } else { c.text })
                         .cursor_pointer()
                         .child(check(c, trash, false))
-                        .child(div().flex_1().child("Also move the folder to the trash"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(self.c.language.ui("projects.also_move_folder_trash")),
+                        )
                         .on_click(cx.listener(|v, _, _, cx| {
                             if let Some(ProjectDialog::Remove(d)) = &mut v.dialog
                                 && d.is_exists
@@ -55,11 +56,11 @@ impl Prompt {
                 body.child(div().text_color(c.danger).child(err))
             });
         let action = if !trash {
-            "Remove from list"
+            self.c.language.ui("projects.remove_from_list")
         } else if d.directory_removal_error.is_some() {
-            "Try again"
+            self.c.language.ui("common.try_again")
         } else {
-            "Move to trash"
+            self.c.language.ui("projects.move_to_trash")
         };
         modal.buttons.push(
             self.button("confirm-removal", action, Tone::Danger)
@@ -156,19 +157,26 @@ impl ProjectsView {
             .to_string_lossy()
             .into_owned();
         if let Some(progress) = &d.copying {
-            modal.title = "Copying project";
+            modal.title = self.language.ui("migration.copying_project");
             modal.locked = true;
             modal.body = p
                 .body()
-                .child(p.path("Project folder", destination))
-                .child(p.progress(progress.proceed, progress.total, "Copying files…"))
-                .child("Keep ALCOM open until the copy is complete.");
+                .child(p.path(self.language.ui("common.project_folder"), destination))
+                .child(p.progress(
+                    progress.proceed,
+                    progress.total,
+                    self.language.ui("projects.copying_files"),
+                ))
+                .child(
+                    self.language
+                        .ui("projects.keep_alcom_open_until_copy_complete"),
+                );
             return;
         }
-        modal.title = "Copy project";
+        modal.title = self.language.ui("common.copy_project");
         let (color, hint) = match dialogs::copy_name_hint(&d.check) {
             Some((dialogs::CopyHintColor::Success, _)) if self.language == Language::En => {
-                (c.accent, "Ready to copy".into())
+                (c.accent, self.language.ui("projects.ready_to_copy").into())
             }
             Some((kind, key)) => (
                 match kind {
@@ -178,36 +186,58 @@ impl ProjectsView {
                 },
                 self.tr(key),
             ),
-            None => (c.sub, "Checking the project name…".into()),
+            None => (
+                c.sub,
+                self.language
+                    .ui("projects.checking_the_project_name")
+                    .into(),
+            ),
         };
         modal.body = p
             .body()
-            .child(self.name_field(p, "Project name", &d.name_raw, w, cx))
+            .child(self.name_field(
+                p,
+                self.language.ui("common.project_name"),
+                &d.name_raw,
+                w,
+                cx,
+            ))
             .child(
-                column().gap(px(7.)).child(p.label("Location")).child(
-                    line()
-                        .gap(px(9.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(d.location.to_string_lossy().into_owned()),
-                        )
-                        .child(
-                            p.button("pick-copy-location", "Browse", Tone::Solid)
+                column()
+                    .gap(px(7.))
+                    .child(p.label(self.language.ui("common.location")))
+                    .child(
+                        line()
+                            .gap(px(9.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(d.location.to_string_lossy().into_owned()),
+                            )
+                            .child(
+                                p.button(
+                                    "pick-copy-location",
+                                    self.language.ui("common.browse"),
+                                    Tone::Solid,
+                                )
                                 .on_click(cx.listener(|v, _, _, cx| v.pick_copy_location(cx))),
-                        ),
-                ),
+                            ),
+                    ),
             )
-            .child(p.path("Project folder", destination))
+            .child(p.path(self.language.ui("common.project_folder"), destination))
             .child(div().text_color(color).text_size(px(13.)).child(hint));
         let enabled = dialogs::valid_project_name(&d.check);
         modal.buttons.push(
-            p.button("confirm-copy", "Copy project", Tone::Primary)
-                .when(!enabled, |b| b.opacity(0.45).unavailable())
-                .when(enabled, |b| {
-                    b.on_click(cx.listener(|v, _, _, cx| v.copy_create(cx)))
-                }),
+            p.button(
+                "confirm-copy",
+                self.language.ui("common.copy_project"),
+                Tone::Primary,
+            )
+            .when(!enabled, |b| b.opacity(0.45).unavailable(self.language))
+            .when(enabled, |b| {
+                b.on_click(cx.listener(|v, _, _, cx| v.copy_create(cx)))
+            }),
         );
     }
 
@@ -223,14 +253,14 @@ impl ProjectsView {
         };
         let c = p.c;
         let narrow = w.viewport_size().width < px(480.);
-        modal.title = "Reconcile project lists";
+        modal.title = self.language.ui("projects.reconcile_project_lists");
         modal.width = 560.;
-        modal.cancel = "Check later";
-        let mut body = p.body().child("ALCOM and VCC have different project lists. Choose which projects to keep in both. Files stay on disk.");
+        modal.cancel = self.language.ui("projects.check_later");
+        let mut body = p.body().child(self.language.ui("projects.reconcile_hint"));
         for (group, label, paths) in [
             (
                 "vcc",
-                "Only in VCC",
+                self.language.ui("projects.only_in_vcc"),
                 projects
                     .only_in_vcc()
                     .iter()
@@ -239,7 +269,7 @@ impl ProjectsView {
             ),
             (
                 "alcom",
-                "Only in ALCOM",
+                self.language.ui("projects.only_in_alcom"),
                 projects
                     .only_in_vrc_get()
                     .iter()
@@ -260,7 +290,11 @@ impl ProjectsView {
                     let paths = paths.clone();
                     c.button(
                         SharedString::from(format!("{group}-{keep}")),
-                        if keep { "Keep all" } else { "Remove all" },
+                        if keep {
+                            self.language.ui("projects.keep_all")
+                        } else {
+                            self.language.ui("projects.remove_all")
+                        },
                         None,
                         if keep { Tone::Bare } else { Tone::BareDanger },
                         31.,
@@ -291,7 +325,11 @@ impl ProjectsView {
                         };
                         c.button(
                             SharedString::from(format!("reconcile-{choose}-{path}")),
-                            if choose { "Keep" } else { "Remove" },
+                            if choose {
+                                self.language.ui("projects.keep")
+                            } else {
+                                self.language.ui("common.remove")
+                            },
                             (choose == keep).then_some(Icon::Check),
                             tone,
                             32.,
@@ -326,8 +364,12 @@ impl ProjectsView {
         }
         modal.body = body;
         modal.buttons.push(
-            p.button("apply-reconciliation", "Apply changes", Tone::Primary)
-                .on_click(cx.listener(|v, _, _, cx| v.apply_mismatch(cx))),
+            p.button(
+                "apply-reconciliation",
+                self.language.ui("packages.apply_changes"),
+                Tone::Primary,
+            )
+            .on_click(cx.listener(|v, _, _, cx| v.apply_mismatch(cx))),
         );
         Some(())
     }

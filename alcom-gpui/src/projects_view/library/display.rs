@@ -21,7 +21,7 @@ impl ProjectsView {
                 if open { Tone::Active } else { Tone::Solid },
                 s.control,
             )
-            .aria_label("Display options")
+            .aria_label(c.language.ui("library.display_options"))
             .aria_expanded(open)
             .when(!open, |d| d.bg(c.field))
             .when(open, |d| d.border_color(c.tint))
@@ -44,7 +44,7 @@ impl ProjectsView {
         let content = self
             .display_options(c, s, cx)
             .role(gpui::Role::Dialog)
-            .aria_label("Display options")
+            .aria_label(c.language.ui("library.display_options"))
             .focus_scope(focus)
             .max_h(max_height)
             .overflow_y_scroll()
@@ -93,19 +93,23 @@ impl ProjectsView {
                 .aria_toggled(active.into())
                 .when(active, |d| d.bg(c.hover).text_color(c.text))
         };
-        let density = tabs().children([(false, "Comfortable"), (true, "Compact")].map(
-            |(compact, label)| {
+        let density = tabs().children(
+            [
+                (false, c.language.ui("common.comfortable")),
+                (true, c.language.ui("common.compact")),
+            ]
+            .map(|(compact, label)| {
                 tab(label, s.compact == compact).on_click(cx.listener(move |this, _, _, cx| {
                     this.theme_state.set_compact(compact);
                     this.write_preferences(cx, move |config| config.gui_compact = compact);
                     cx.notify();
                 }))
-            },
-        ));
+            }),
+        );
         let covers = !self.library.prefs.hide_covers;
         let switch = div()
             .id("project-covers")
-            .control("Project covers", c)
+            .control(c.language.ui("library.project_covers"), c)
             .role(gpui::Role::Switch)
             .when(covers, |d| d.keyboard_outline(c.on_accent))
             .aria_toggled(covers.into())
@@ -131,9 +135,9 @@ impl ProjectsView {
             }));
         let themes = tabs().children(
             [
-                (ThemeMode::System, "System"),
-                (ThemeMode::Light, "Light"),
-                (ThemeMode::Dark, "Dark"),
+                (ThemeMode::System, c.language.ui("common.system")),
+                (ThemeMode::Light, c.language.ui("common.light")),
+                (ThemeMode::Dark, c.language.ui("common.dark")),
             ]
             .map(|(mode, name)| {
                 tab(name, self.theme_mode() == mode)
@@ -151,7 +155,14 @@ impl ProjectsView {
                 let active = self.library.prefs.accent == accent;
                 div()
                     .id(("accent", accent as usize))
-                    .control(format!("{accent:?} accent"), c)
+                    .control(
+                        c.language.message(
+                            "library.accent_label",
+                            crate::i18n::Values::new()
+                                .var("color", (accent.label(c.language)).to_string()),
+                        ),
+                        c,
+                    )
                     .aria_toggled(active.into())
                     .cursor_pointer()
                     .rounded_full()
@@ -210,25 +221,33 @@ impl ProjectsView {
                         div()
                             .text_size(px(15.))
                             .font_weight(FontWeight::BOLD)
-                            .child("Display options"),
+                            .child(c.language.ui("library.display_options")),
                     )
                     .child(
                         c.button("dismiss-display", "", Some(Icon::X), Tone::Bare, 28.)
-                            .aria_label("Close display options")
+                            .aria_label(c.language.ui("library.close_display_options"))
                             .mr(px(-5.))
                             .on_click(cx.listener(|this, _, _, cx| this.close_display(cx))),
                     ),
             )
-            .child(section("Density", density))
-            .child(line().child("Project covers").child(switch))
+            .child(section(c.language.ui("common.density"), density))
+            .child(
+                line()
+                    .child(c.language.ui("library.project_covers"))
+                    .child(switch),
+            )
             .child(divider())
-            .child(section("Theme", themes))
-            .child(line().child("Accent color").child(colors))
+            .child(section(c.language.ui("common.theme"), themes))
+            .child(
+                line()
+                    .child(c.language.ui("common.accent_color"))
+                    .child(colors),
+            )
             .child(divider())
             .child(
                 c.button(
                     "reset-display",
-                    "Reset appearance",
+                    c.language.ui("common.reset_appearance"),
                     Some(Icon::RefreshCw),
                     Tone::Bare,
                     28.,

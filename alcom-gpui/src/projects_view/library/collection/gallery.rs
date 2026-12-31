@@ -114,7 +114,7 @@ impl ProjectsView {
                     .child(title(p).to_owned()),
             )
             .child(self.more(p, c, cx).mr(px(-5.)));
-        let version = match unavailable(p) {
+        let version = match unavailable(p, c.language) {
             Some(problem) => metadata(Icon::CircleAlert, c.warning, problem),
             None => metadata(Icon::Box, c.sub, p.unity().to_owned()),
         };

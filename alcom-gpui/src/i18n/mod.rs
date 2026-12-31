@@ -42,6 +42,7 @@
 pub mod gate;
 
 mod locale;
+mod native;
 mod plural;
 mod render;
 mod rich_text;
@@ -54,8 +55,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// The nine languages ALCOM ships.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Language {
+    #[default]
     En,
     Es,
     De,

@@ -36,14 +36,17 @@ pub(crate) struct Package {
     pub versions: Vec<Version>,
 }
 
-pub(crate) fn source(pkg: PackageInfo<'_>) -> &str {
-    pkg.repo().map_or("User packages", |r| {
-        r.name().or_else(|| r.id()).unwrap_or("Repository")
+pub(crate) fn source(pkg: PackageInfo<'_>, lang: crate::i18n::Language) -> &str {
+    pkg.repo().map_or(lang.ui("common.user_packages"), |r| {
+        r.name()
+            .or_else(|| r.id())
+            .unwrap_or(lang.ui("templates.repository"))
     })
 }
 
 #[derive(Default)]
 pub(crate) struct Catalog {
+    pub language: crate::i18n::Language,
     pub entries: IndexMap<String, Entry>,
     pub packages: BTreeMap<String, Package>,
     pub installed: Vec<String>,
@@ -74,12 +77,12 @@ pub(crate) struct Item {
 }
 
 impl Contents {
-    pub fn count(&self) -> String {
+    pub fn count(&self, lang: crate::i18n::Language) -> String {
         let n = self.packages.len();
         let f = self.files.len();
-        let mut text = format!("{n} package{}", if n == 1 { "" } else { "s" });
+        let mut text = lang.quantity("packages.count", n);
         if f != 0 {
-            text.push_str(&format!(" · {f} file{}", if f == 1 { "" } else { "s" }));
+            text.push_str(&format!(" · {}", lang.quantity("templates.file_count", f)));
         }
         text
     }
@@ -126,9 +129,10 @@ impl Catalog {
         templates: Arc<TemplatesState>,
         version: u32,
     ) -> anyhow::Result<Self> {
-        let snapshot = templates
-            .get_versioned(version)
-            .ok_or_else(|| anyhow::anyhow!("Templates changed. Refresh to reload them."))?;
+        let lang = env.language();
+        let snapshot = templates.get_versioned(version).ok_or_else(|| {
+            anyhow::anyhow!(lang.ui("templates.templates_changed_refresh_to_reload_them"))
+        })?;
         let collection = match env.packages.get() {
             Some(cache) => cache.collection_arc(),
             None => {
@@ -136,7 +140,10 @@ impl Catalog {
                 Arc::new(PackageCollection::load_cache(&settings, &env.io).await?)
             }
         };
-        let mut out = Self::default();
+        let mut out = Self {
+            language: lang,
+            ..Self::default()
+        };
         for p in collection.get_all_packages().filter(|p| !p.is_yanked()) {
             let pkg = out
                 .packages
@@ -147,7 +154,7 @@ impl Catalog {
                         .filter(|s| !s.is_empty())
                         .unwrap_or(p.name())
                         .into(),
-                    source: source(p).into(),
+                    source: source(p, lang).into(),
                     versions: Vec::new(),
                 });
             pkg.versions.push(p.version().clone());
@@ -170,15 +177,20 @@ impl Catalog {
     /// until New project resolves against the current repositories.
     pub fn requirement_warning(&self, id: &str, range: &VersionRange) -> Option<String> {
         let Some(package) = self.packages.get(id) else {
-            return Some(format!(
-                "{id} is missing from the package cache. Check your repositories."
+            return Some(self.language.message(
+                "templates.cache_missing",
+                crate::i18n::Values::new().var("id", (id).to_string()),
             ));
         };
         if !package.versions.iter().any(|v| range.matches(v)) {
-            return Some(format!(
-                "No cached version of {} matches {range}.",
-                package.name
-            ));
+            return Some(
+                self.language.message(
+                    "templates.no_match",
+                    crate::i18n::Values::new()
+                        .var("name", (package.name).to_string())
+                        .var("range", (range).to_string()),
+                ),
+            );
         }
         None
     }
@@ -188,7 +200,9 @@ impl Catalog {
         Item {
             id: id.into(),
             name: known.map_or(id, |p| &p.name).to_owned(),
-            source: known.map_or("Not in cache", |p| &p.source).to_owned(),
+            source: known
+                .map_or(self.language.ui("templates.not_in_cache"), |p| &p.source)
+                .to_owned(),
             version,
         }
     }
@@ -201,12 +215,12 @@ impl Catalog {
         let mut seen = HashSet::new();
         while let Some(definition) = &root.alcom_template {
             if !seen.insert(&root.id) {
-                error = Some("The base templates form a cycle. Choose a different base.".into());
+                error = Some(self.language.ui("templates.base_cycle").into());
                 break;
             }
             layers.push(definition);
             let Some(parent) = templates.iter().find(|v| v.id == definition.base) else {
-                error = Some("Base template missing. Choose another base in Edit template.".into());
+                error = Some(self.language.ui("templates.choose_base").into());
                 break;
             };
             root = parent;
@@ -247,7 +261,13 @@ impl Catalog {
                         );
                     }
                 }
-                Err(_) => error = Some("The VCC template folder is unavailable.".into()),
+                Err(_) => {
+                    error = Some(
+                        self.language
+                            .ui("templates.the_vcc_template_folder_is_unavailable")
+                            .into(),
+                    )
+                }
             }
         } else if kind != Kind::Blank {
             // The bundled SDK templates request 3.x. Its Base dependency
@@ -274,7 +294,10 @@ impl Catalog {
                 if !tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
                     contents.missing.insert(path.clone());
                     error.get_or_insert_with(|| {
-                        format!("Replace or remove {} in Edit template.", file_name(path))
+                        self.language.message(
+                            "templates.replace_file",
+                            crate::i18n::Values::new().var("name", (file_name(path)).to_string()),
+                        )
                     });
                 }
                 contents.files.push(path.clone());
@@ -288,17 +311,18 @@ impl Catalog {
         if info.unity_versions.is_empty() && error.is_none() {
             error = Some(
                 if root.id == BLANK_TEMPLATE_ID && root.unity_versions.is_empty() {
-                    "Add a Unity editor in Settings to use this template."
+                    self.language.ui("templates.needs_editor")
                 } else {
-                    "No Unity version matches this template."
+                    self.language
+                        .ui("templates.no_unity_version_matches_this_template")
                 }
                 .into(),
             );
         }
         let base_name = if t.id.starts_with(VCC_TEMPLATE_PREFIX) {
             match kind {
-                Kind::World => "World",
-                Kind::Avatar => "Avatar",
+                Kind::World => self.language.ui("common.world"),
+                Kind::Avatar => self.language.ui("common.avatar"),
                 Kind::Blank => "VCC",
             }
             .into()
@@ -307,7 +331,7 @@ impl Catalog {
                 .iter()
                 .find(|x| x.id == def.base)
                 .map(|x| x.display_name.clone())
-                .unwrap_or_else(|| "Missing base".into())
+                .unwrap_or_else(|| self.language.ui("templates.missing_base").into())
         } else {
             String::new()
         };
@@ -360,21 +384,22 @@ pub async fn preview(
     id: String,
     unity: String,
 ) -> anyhow::Result<Contents> {
+    let lang = env.language();
     let snapshot = templates
         .get_versioned(version)
-        .ok_or_else(|| anyhow::anyhow!("Templates changed. Reopen New project."))?;
-    let unity =
-        UnityVersion::parse(&unity).ok_or_else(|| anyhow::anyhow!("Select a Unity version."))?;
+        .ok_or_else(|| anyhow::anyhow!(lang.ui("templates.reopen_create")))?;
+    let unity = UnityVersion::parse(&unity)
+        .ok_or_else(|| anyhow::anyhow!(lang.ui("templates.select_a_unity_version")))?;
     let entry = snapshot
         .iter()
         .find(|t| t.id == id && t.available && t.unity_versions.contains(&unity))
-        .ok_or_else(|| anyhow::anyhow!("This template is unavailable for the selected editor."))?;
+        .ok_or_else(|| anyhow::anyhow!(lang.ui("templates.editor_unavailable")))?;
     let scratch = tempfile::tempdir()?;
     let project = if id.starts_with(VCC_TEMPLATE_PREFIX) {
         let path = entry
             .source_path
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("VCC template folder missing."))?;
+            .ok_or_else(|| anyhow::anyhow!(lang.ui("templates.vcc_template_folder_missing")))?;
         alcom_core::operations::load_project(path.to_string_lossy().into_owned())
             .await
             .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -420,7 +445,7 @@ pub async fn preview(
                 Item {
                     id: id.to_string(),
                     name: pkg.display_name().unwrap_or(id).into(),
-                    source: source(pkg).into(),
+                    source: source(pkg, lang).into(),
                     version: pkg.version().to_string(),
                 },
             );

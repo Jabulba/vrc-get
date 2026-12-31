@@ -50,7 +50,10 @@ impl ProjectsView {
             .id(SharedString::from(format!("grip-{id}")))
             .track_focus(&handle.clone().tab_stop(true))
             .role(gpui::Role::Button)
-            .aria_label(format!("Reorder {name}"))
+            .aria_label(c.language.message(
+                "repositories.reorder",
+                crate::i18n::Values::new().var("name", (name).to_string()),
+            ))
             .w(px(19.))
             .h(px(32.))
             .flex_shrink_0()
@@ -123,10 +126,18 @@ impl ProjectsView {
         match action {
             Action::Url => {
                 if let Some(url) = row.url.map(str::to_owned) {
-                    self.copy_source(url, "Repository URL copied", cx);
+                    self.copy_source(
+                        url,
+                        self.language.ui("repositories.repository_url_copied"),
+                        cx,
+                    );
                 }
             }
-            Action::Id => self.copy_source(menu.id, "Repository ID copied", cx),
+            Action::Id => self.copy_source(
+                menu.id,
+                self.language.ui("repositories.repository_id_copied"),
+                cx,
+            ),
             Action::Up | Action::Down => {
                 screen.move_relative(&menu.id, matches!(action, Action::Down));
                 if let Some(handle) = screen.sources.handles.get(&menu.id) {
@@ -178,7 +189,7 @@ impl ProjectsView {
         let mut panel = column()
             .id("source-menu")
             .role(gpui::Role::Menu)
-            .aria_label("Repository actions")
+            .aria_label(c.language.ui("repositories.repository_actions"))
             .absolute()
             .top(y.max(px(6.)))
             .left(x.min(bounds.width - px(240.)).max(px(6.)))
@@ -221,7 +232,7 @@ impl ProjectsView {
                 .id(label)
                 .control(label, c)
                 .role(gpui::Role::MenuItem)
-                .when(!enabled, |d| d.unavailable())
+                .when(!enabled, |d| d.unavailable(c.language))
                 .h(px(34.))
                 .gap(px(11.))
                 .px(px(12.))
@@ -246,11 +257,17 @@ impl ProjectsView {
                 .child(entry(
                     Action::Url,
                     Icon::Link,
-                    "Copy URL",
+                    c.language.ui("repositories.copy_url"),
                     row.url.is_some(),
                     cx,
                 ))
-                .child(entry(Action::Id, Icon::Copy, "Copy ID", true, cx));
+                .child(entry(
+                    Action::Id,
+                    Icon::Copy,
+                    c.language.ui("repositories.copy_id"),
+                    true,
+                    cx,
+                ));
         }
         if let Some(pos) = index {
             panel = panel
@@ -258,14 +275,14 @@ impl ProjectsView {
                 .child(entry(
                     Action::Up,
                     Icon::ArrowUp,
-                    "Move up",
+                    c.language.ui("common.move_up"),
                     editable && pos > 0,
                     cx,
                 ))
                 .child(entry(
                     Action::Down,
                     Icon::ArrowDown,
-                    "Move down",
+                    c.language.ui("common.move_down"),
                     editable && pos + 1 < groups.custom.len(),
                     cx,
                 ));
@@ -273,7 +290,7 @@ impl ProjectsView {
                 panel = panel.child(divider()).child(entry(
                     Action::Remove,
                     Icon::Trash2,
-                    "Remove repository",
+                    c.language.ui("common.remove_repository"),
                     editable,
                     cx,
                 ));

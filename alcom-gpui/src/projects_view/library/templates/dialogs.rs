@@ -111,7 +111,11 @@ impl ProjectsView {
                         }
                     }
                     if skipped {
-                        v.push_toast(ToastKind::Error, "Choose .unitypackage files.", cx);
+                        v.push_toast(
+                            ToastKind::Error,
+                            v.language.ui("templates.choose_unitypackage_files"),
+                            cx,
+                        );
                     }
                 } else {
                     v.queue_template_import(paths, cx);
@@ -145,7 +149,8 @@ impl ProjectsView {
             ws.reset_dialog();
             self.push_toast(
                 ToastKind::Error,
-                "Could not load templates to check for replacements.",
+                self.language
+                    .ui("templates.could_not_load_templates_check_replacements"),
                 cx,
             );
             return;
@@ -182,7 +187,7 @@ impl ProjectsView {
                 v.reload_templates(id, cx);
                 v.push_toast(
                     ToastKind::Success,
-                    format!("Imported {n} template{}", if n == 1 { "" } else { "s" }),
+                    v.language.quantity("templates.imported", n),
                     cx,
                 );
             },
@@ -202,7 +207,7 @@ impl ProjectsView {
             Ok((_, path)) => {
                 self.library.templates.modal = Some(Modal::Reading);
                 self.template_job(
-                    data::prepare_export(path),
+                    data::prepare_export(path, self.language),
                     |v, out, _| v.library.templates.modal = Some(Modal::Export(out)),
                     cx,
                 );
@@ -231,7 +236,11 @@ impl ProjectsView {
                         },
                         |v, _, cx| {
                             v.library.templates.reset_dialog();
-                            v.push_toast(ToastKind::Success, "Template exported", cx);
+                            v.push_toast(
+                                ToastKind::Success,
+                                v.language.ui("templates.template_exported"),
+                                cx,
+                            );
                         },
                         cx,
                     ),
@@ -273,11 +282,11 @@ impl ProjectsView {
             }
         }
         let mut modal = ResourceDialog {
-            title: "Templates",
+            title: c.language.ui("common.templates"),
             focus,
             width: 548.,
             locked: ws.work.is_some(),
-            cancel: "Cancel",
+            cancel: c.language.ui("common.cancel"),
             body: div(),
             buttons: vec![],
         };
@@ -285,24 +294,27 @@ impl ProjectsView {
         match &ws.modal {
             Some(Modal::Editor(d)) => self.editor_form(d, &mut modal, c, s, window, cx),
             Some(Modal::Reading) => {
-                modal.title = "Reading templates";
-                modal.body = note("Checking template files…", c);
+                modal.title = c.language.ui("templates.reading_templates");
+                modal.body = note(c.language.ui("templates.checking_template_files"), c);
                 modal.locked = false;
             }
             Some(Modal::Import(items)) => {
-                modal.title = "Import templates";
+                modal.title = c.language.ui("templates.import_templates");
                 let n = items.iter().filter(|t| t.selected).count();
                 let replace = items
                     .iter()
                     .filter(|t| t.selected)
                     .all(|t| t.existing.is_some());
                 let action = if n == 0 {
-                    "Import templates".into()
+                    c.language.ui("templates.import_templates").into()
                 } else {
-                    format!(
-                        "{} {n} template{}",
-                        if replace { "Replace" } else { "Import" },
-                        if n == 1 { "" } else { "s" }
+                    c.language.quantity(
+                        if replace {
+                            "templates.replace_count"
+                        } else {
+                            "templates.import_count"
+                        },
+                        n,
                     )
                 };
                 modal.body = self.import_choices(items, c, window, cx);
@@ -315,15 +327,15 @@ impl ProjectsView {
                         s.control,
                     )
                     .debug_selector(|| "apply-template-import".into())
-                    .when(n == 0, |d| d.opacity(0.45).unavailable())
+                    .when(n == 0, |d| d.opacity(0.45).unavailable(c.language))
                     .when(n > 0, |d| {
                         d.on_click(cx.listener(|v, _, _, cx| v.apply_import(cx)))
                     }),
                 );
             }
             Some(Modal::Export(export)) => {
-                modal.title = "Export template";
-                modal.cancel = "Close";
+                modal.title = c.language.ui("templates.export_template");
+                modal.cancel = c.language.ui("common.close");
                 modal.body = column()
                     .gap(px(12.))
                     .child(title(export.name.clone()))
@@ -343,13 +355,14 @@ impl ProjectsView {
                             .child(export.json.clone()),
                     )
                     .child(note(
-                        "The recipient needs the same base template and package sources.",
+                        c.language
+                            .ui("templates.recipient_needs_same_base_template_package"),
                         c,
                     ));
                 modal.buttons.push(
                     c.button(
                         "copy-template-json",
-                        "Copy JSON",
+                        c.language.ui("templates.copy_json"),
                         None,
                         Tone::Solid,
                         s.control,
@@ -360,14 +373,18 @@ impl ProjectsView {
                                 export.json.clone(),
                             ));
                             v.dismiss_template(w, cx);
-                            v.push_toast(ToastKind::Success, "Template JSON copied", cx);
+                            v.push_toast(
+                                ToastKind::Success,
+                                v.language.ui("templates.template_json_copied"),
+                                cx,
+                            );
                         }
                     })),
                 );
                 modal.buttons.push(
                     c.button(
                         "save-template-file",
-                        "Save file",
+                        c.language.ui("repositories.save_file"),
                         None,
                         Tone::Primary,
                         s.control,
@@ -384,12 +401,13 @@ impl ProjectsView {
                     .filter(|e| e.definition.as_ref().is_some_and(|d| &d.base == id))
                     .map(|e| e.info.display_name.as_str())
                     .collect::<Vec<_>>();
-                modal.title = "Remove template?";
+                modal.title = c.language.ui("templates.remove_template_title");
                 modal.width = 464.;
                 let name = item.info.display_name.clone();
                 let id = id.clone();
-                let question = format!(
-                    "Remove {name} from Templates and New project? Existing projects will stay intact."
+                let question = c.language.message(
+                    "templates.remove_named",
+                    crate::i18n::Values::new().var("name", (name).to_string()),
                 );
                 modal.body = column()
                     .gap(px(14.))
@@ -397,14 +415,16 @@ impl ProjectsView {
                     .child(question)
                     .when(!children.is_empty(), |d| {
                         let names = children.join(", ");
-                        let warning =
-                            format!("Choose a new base for {names} before using them again.");
+                        let warning = c.language.message(
+                            "templates.missing_base_hint",
+                            crate::i18n::Values::new().var("names", (names).to_string()),
+                        );
                         d.child(note(warning, c).text_color(c.warning))
                     });
                 modal.buttons.push(
                     c.button(
                         "remove-template",
-                        "Remove template",
+                        c.language.ui("templates.remove_template"),
                         None,
                         Tone::Danger,
                         s.control,
@@ -424,9 +444,9 @@ impl ProjectsView {
         }
         if modal.locked && ws.work.is_some() {
             let status = match ws.modal {
-                Some(Modal::Export(_)) => "Exporting template…",
-                Some(Modal::Import(_)) => "Importing templates…",
-                _ => "Updating template…",
+                Some(Modal::Export(_)) => c.language.ui("templates.exporting_template"),
+                Some(Modal::Import(_)) => c.language.ui("templates.importing_templates"),
+                _ => c.language.ui("templates.updating_template"),
             };
             modal.body = note(status, c);
         }
@@ -445,13 +465,13 @@ impl ProjectsView {
         for (index, item) in items.iter().enumerate() {
             let base = catalog.entries.get(&item.base);
             let (status, ink) = if item.data.is_none() {
-                ("Skipped", c.dim)
+                (c.language.ui("repositories.skipped"), c.dim)
             } else if item.existing.is_some() {
-                ("Replace", c.warning)
+                (c.language.ui("common.replace"), c.warning)
             } else if item.issue.is_some() {
-                ("Needs setup", c.warning)
+                (c.language.ui("templates.needs_setup"), c.warning)
             } else {
-                ("New", c.accent)
+                (c.language.ui("templates.new"), c.accent)
             };
             let name = match &item.previous {
                 Some(old) if old != &item.name => format!("{old} → {}", item.name),
@@ -461,14 +481,17 @@ impl ProjectsView {
             let detail = if let Some(e) = old {
                 format!(
                     "{} → {}",
-                    date(e.info.update_date.as_deref()),
-                    date(item.date.as_deref())
+                    date(e.info.update_date.as_deref(), c.language),
+                    date(item.date.as_deref(), c.language)
                 )
             } else {
                 format!(
                     "{} · {}",
-                    base.map_or("Missing base", |b| b.info.display_name.as_str()),
-                    date(item.date.as_deref())
+                    base.map_or(c.language.ui("templates.missing_base"), |b| b
+                        .info
+                        .display_name
+                        .as_str()),
+                    date(item.date.as_deref(), c.language)
                 )
             };
             list = list.child(
@@ -477,7 +500,7 @@ impl ProjectsView {
                     .control(name.clone(), c)
                     .role(gpui::Role::CheckBox)
                     .aria_toggled(item.selected.into())
-                    .when(item.data.is_none(), |d| d.unavailable())
+                    .when(item.data.is_none(), |d| d.unavailable(c.language))
                     .debug_selector(move || format!("incoming-template-{index}"))
                     .gap(px(12.))
                     .p(px(if w.viewport_size().width < px(500.) {
@@ -533,9 +556,9 @@ impl ProjectsView {
         column()
             .gap(px(16.))
             .child(
-                div().text_color(c.sub).child(
-                    "Choose templates to import. Selecting a matching ID replaces your copy.",
-                ),
+                div()
+                    .text_color(c.sub)
+                    .child(c.language.ui("templates.replace_hint")),
             )
             .child(list)
     }
@@ -561,7 +584,11 @@ impl ProjectsView {
             },
             |v, id, cx| {
                 v.reload_templates(Some(id), cx);
-                v.push_toast(ToastKind::Success, "Template saved", cx);
+                v.push_toast(
+                    ToastKind::Success,
+                    v.language.ui("templates.template_saved"),
+                    cx,
+                );
             },
             cx,
         );

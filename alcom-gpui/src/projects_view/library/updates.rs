@@ -57,22 +57,22 @@ fn footer_actions(flow: &UpdateFlow) -> &'static [Action] {
     }
 }
 
-fn title(flow: &UpdateFlow) -> &'static str {
+fn title(flow: &UpdateFlow, lang: crate::i18n::Language) -> &'static str {
     match flow {
         UpdateFlow::Idle => "",
-        UpdateFlow::Checking => "Checking for updates",
-        UpdateFlow::Confirming(_) => "Update available",
-        UpdateFlow::Downloading { .. } => "Downloading update",
-        UpdateFlow::Installing { .. } => "Installing update",
-        UpdateFlow::Relaunching { .. } => "Relaunching ALCOM",
-        UpdateFlow::UpToDate => "ALCOM is up to date",
-        UpdateFlow::Complete => "Update complete",
-        UpdateFlow::CheckFailed => "Couldn’t check for updates",
+        UpdateFlow::Checking => lang.ui("updates.checking_for_updates"),
+        UpdateFlow::Confirming(_) => lang.ui("updates.update_available"),
+        UpdateFlow::Downloading { .. } => lang.ui("updates.downloading_update"),
+        UpdateFlow::Installing { .. } => lang.ui("updates.installing_update"),
+        UpdateFlow::Relaunching { .. } => lang.ui("updates.relaunching_alcom"),
+        UpdateFlow::UpToDate => lang.ui("updates.alcom_is_up_to_date"),
+        UpdateFlow::Complete => lang.ui("updates.update_complete"),
+        UpdateFlow::CheckFailed => lang.ui("updates.couldnt_check_for_updates"),
         UpdateFlow::InstallFailed { problem, .. } => match problem {
-            InstallProblem::Interrupted => "Download interrupted",
-            InstallProblem::Verification => "Couldn’t verify the update",
-            InstallProblem::Installation => "Couldn’t install the update",
-            InstallProblem::Expired => "Update offer expired",
+            InstallProblem::Interrupted => lang.ui("common.download_interrupted"),
+            InstallProblem::Verification => lang.ui("updates.couldnt_verify_the_update"),
+            InstallProblem::Installation => lang.ui("updates.couldnt_install_the_update"),
+            InstallProblem::Expired => lang.ui("updates.update_offer_expired"),
         },
     }
 }
@@ -161,7 +161,7 @@ impl ProjectsView {
         let card = column()
             .id("alcom-update")
             .role(gpui::Role::Dialog)
-            .aria_label(title(flow))
+            .aria_label(title(flow, self.language))
             .debug_selector(|| "update-dialog".into())
             .track_focus(&focus)
             .on_action(|_: &RefreshProjects, _, cx| cx.stop_propagation())
@@ -208,7 +208,7 @@ impl ProjectsView {
             })
             .child(
                 column()
-                    .id(SharedString::from(title(flow)))
+                    .id(SharedString::from(title(flow, self.language)))
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(banner)
@@ -260,42 +260,57 @@ impl Modal {
         let c = self.c;
         let (id, label, icon, tone) = match action {
             Dismiss => ("update-dismiss", "", Some(Icon::X), Tone::Bare),
-            Close => ("update-close", "Close", None, Tone::Outline),
-            Later => ("update-later", "Later", None, Tone::Outline),
-            Done => ("update-done", "Done", None, Tone::Outline),
+            Close => (
+                "update-close",
+                self.c.language.ui("common.close"),
+                None,
+                Tone::Outline,
+            ),
+            Later => (
+                "update-later",
+                self.c.language.ui("updates.later"),
+                None,
+                Tone::Outline,
+            ),
+            Done => (
+                "update-done",
+                self.c.language.ui("common.done"),
+                None,
+                Tone::Outline,
+            ),
             Install => (
                 "update-install",
-                "Install and restart",
+                self.c.language.ui("updates.install_and_restart"),
                 Some(Icon::ArrowDownToLine),
                 Tone::Primary,
             ),
             DownloadPage => (
                 "update-download-page",
-                "Open download page",
+                self.c.language.ui("updates.open_download_page"),
                 Some(Icon::ExternalLink),
                 Tone::Primary,
             ),
             Changelog => (
                 "update-changelog",
-                "Full changelog",
+                self.c.language.ui("updates.full_changelog"),
                 Some(Icon::ExternalLink),
                 Tone::Bare,
             ),
             Retry => (
                 "update-retry",
-                "Try again",
+                self.c.language.ui("common.try_again"),
                 Some(Icon::RefreshCw),
                 Tone::Primary,
             ),
             RetryDownload => (
                 "update-retry",
-                "Retry download",
+                self.c.language.ui("updates.retry_download"),
                 Some(Icon::RefreshCw),
                 Tone::Primary,
             ),
             CheckAgain => (
                 "update-retry",
-                "Check again",
+                self.c.language.ui("common.check_again"),
                 Some(Icon::RefreshCw),
                 Tone::Primary,
             ),
@@ -322,7 +337,9 @@ impl Modal {
         let glyph = icon.filter(|_| !(self.tiny && matches!(tone, Tone::Primary)));
         palette
             .button(id, label, glyph, tone, height)
-            .when(action == Dismiss, |d| d.aria_label("Close update"))
+            .when(action == Dismiss, |d| {
+                d.aria_label(self.c.language.ui("updates.close_update"))
+            })
             .when(self.selected == Some(action), |d| {
                 d.aria_active_descendant()
             })
@@ -383,7 +400,11 @@ impl Modal {
                     .py(px(2.))
                     .bg(rgba(fill))
                     .text_color(rgb(ink))
-                    .child(if beta { "Beta" } else { "Stable" }),
+                    .child(if beta {
+                        self.c.language.ui("updates.beta")
+                    } else {
+                        self.c.language.ui("updates.stable")
+                    }),
             );
         let offer = flow.update();
         let current = offer.map(|u| &u.current_version).unwrap_or(&v.app_version);
@@ -392,7 +413,10 @@ impl Modal {
             .flex_wrap()
             .text_color(rgb(0xd3ddeb))
             .font_weight(FontWeight::MEDIUM)
-            .child(format!("Current {current}"))
+            .child(self.c.language.message(
+                "updates.current_version",
+                crate::i18n::Values::new().var("current", (current).to_string()),
+            ))
             .when_some(offer, |d, u| {
                 d.child(mark(Icon::ArrowRight, 16., rgb(0xd3ddeb))).child(
                     div()
@@ -447,7 +471,7 @@ impl Modal {
                     .text_size(px(if self.small { 24. } else { 28. }))
                     .line_height(px(if self.small { 29. } else { 34. }))
                     .font_weight(FontWeight::BOLD)
-                    .child(title(flow)),
+                    .child(title(flow, self.c.language)),
             )
             .child(versions)
             .when(!flow.locked(), |d| {

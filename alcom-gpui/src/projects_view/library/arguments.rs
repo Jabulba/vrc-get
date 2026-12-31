@@ -150,13 +150,14 @@ impl ProjectsView {
         let narrow = w.viewport_size().width < px(555.);
         let n = if env { fields.len() / 2 } else { fields.len() };
         let description = if project && !custom {
-            "Using the default launch arguments from Settings."
+            c.language
+                .ui("launch.using_default_launch_arguments_from_settings")
         } else if project {
-            "Enter one argument per box. A path with spaces belongs in a single box."
+            c.language.ui("launch.arguments_hint")
         } else if env {
-            "Set names and values for Unity launches. Values are saved in your local configuration."
+            c.language.ui("launch.variables_hint")
         } else {
-            "These apply to all projects unless a project has its own launch options."
+            c.language.ui("launch.defaults_hint")
         };
         let mut body = column()
             .gap(px(12.))
@@ -168,14 +169,17 @@ impl ProjectsView {
                     .justify_between()
                     .text_color(c.text)
                     .child(if custom && n > 0 {
-                        format!("Custom arguments ({n})")
+                        c.language.message(
+                            "launch.custom_count",
+                            crate::i18n::Values::new().var("count", (n).to_string()),
+                        )
                     } else {
-                        "Custom arguments".to_owned()
+                        c.language.ui("launch.custom_arguments").to_owned()
                     })
                     .child(
                         switch(c, custom)
                             .id("custom-arguments")
-                            .control("Custom arguments", c)
+                            .control(c.language.ui("launch.custom_arguments"), c)
                             .role(gpui::Role::Switch)
                             .aria_toggled(custom.into())
                             .debug_selector(|| "custom-arguments".into())
@@ -189,7 +193,11 @@ impl ProjectsView {
         if project && !custom {
             let defaults = &args.unwrap().default_args;
             if defaults.is_empty() {
-                body = body.child(div().text_size(px(13.)).child("No default arguments set."));
+                body = body.child(
+                    div()
+                        .text_size(px(13.))
+                        .child(c.language.ui("launch.no_default_arguments_set")),
+                );
             }
             for arg in defaults {
                 body = body.child(
@@ -209,11 +217,11 @@ impl ProjectsView {
         }
         if n == 0 {
             body = body.child(div().text_size(px(13.)).child(if env {
-                "No environment variables set."
+                c.language.ui("launch.no_environment_variables_set")
             } else if custom {
-                "No arguments added."
+                c.language.ui("launch.no_arguments_added")
             } else {
-                "Unity will use its default arguments."
+                c.language.ui("launch.unity_will_use_its_default_arguments")
             }));
         }
         let input = |index: usize, placeholder: &'static str, value: &str| {
@@ -285,9 +293,17 @@ impl ProjectsView {
             let fields = match &form {
                 Form::Settings(SettingsDialog::EnvironmentVariables(e)) => line()
                     .gap(px(8.))
-                    .child(input(i * 2, "Name", &e.entries[i].0))
-                    .child(input(i * 2 + 1, "Value", &e.entries[i].1)),
-                _ => line().child(input(i, "Argument", &args.unwrap().args[i])),
+                    .child(input(i * 2, c.language.ui("common.name"), &e.entries[i].0))
+                    .child(input(
+                        i * 2 + 1,
+                        c.language.ui("common.value"),
+                        &e.entries[i].1,
+                    )),
+                _ => line().child(input(
+                    i,
+                    c.language.ui("launch.argument"),
+                    &args.unwrap().args[i],
+                )),
             };
             let tools = line().gap(px(3.)).flex_shrink_0().justify_end().children(
                 [
@@ -311,19 +327,18 @@ impl ProjectsView {
                     // Keep the fields consecutive. Row tools form a second pass
                     // in this dialog's tab group, including for reverse traversal.
                     .tab_index(1)
-                    .aria_label(format!(
-                        "{} row {}",
+                    .aria_label(c.language.message(
                         match act {
-                            Edit::Up => "Move up",
-                            Edit::Down => "Move down",
-                            Edit::Insert => "Insert after",
-                            Edit::Remove => "Remove",
+                            Edit::Up => "launch.move_up",
+                            Edit::Down => "launch.move_down",
+                            Edit::Insert => "launch.insert_after",
+                            Edit::Remove => "launch.remove_row",
                             _ => unreachable!(),
                         },
-                        i + 1
+                        Values::new().var("number", (i + 1).to_string()),
                     ))
                     .debug_selector(move || format!("option-{act:?}-{i}"))
-                    .when(disabled, |b| b.opacity(0.35).unavailable())
+                    .when(disabled, |b| b.opacity(0.35).unavailable(c.language))
                     .when(!disabled, |b| {
                         b.on_click(cx.listener(move |v, _, w, cx| {
                             v.edit_options(
@@ -359,7 +374,11 @@ impl ProjectsView {
                 .child(
                     c.button(
                         "add-option",
-                        if env { "Add variable" } else { "Add argument" },
+                        if env {
+                            c.language.ui("launch.add_variable")
+                        } else {
+                            c.language.ui("launch.add_argument")
+                        },
                         Some(Icon::Plus),
                         Tone::Solid,
                         s.control,
@@ -371,22 +390,27 @@ impl ProjectsView {
                 )
                 .when(project, |row| {
                     row.child(
-                        c.button("reset-options", "Reset", None, Tone::Solid, s.control)
-                            .debug_selector(|| "reset-options".into())
-                            .on_click(
-                                cx.listener(|v, _, w, cx| v.edit_options(0, Edit::Reset, w, cx)),
-                            ),
+                        c.button(
+                            "reset-options",
+                            c.language.ui("common.reset"),
+                            None,
+                            Tone::Solid,
+                            s.control,
+                        )
+                        .debug_selector(|| "reset-options".into())
+                        .on_click(cx.listener(|v, _, w, cx| v.edit_options(0, Edit::Reset, w, cx))),
                     )
                 }),
         );
         if let Some(key) = error {
             let label = match key {
                 "settings:hint:duplicated environment variable names" => {
-                    "Variable names must be unique.".into()
+                    c.language.ui("launch.variable_names_must_be_unique").into()
                 }
-                "projects:hint:some arguments are empty" => {
-                    "Enter a valid argument or remove the empty row.".into()
-                }
+                "projects:hint:some arguments are empty" => c
+                    .language
+                    .ui("launch.enter_valid_argument_remove_empty_row")
+                    .into(),
                 _ => self.tr(key),
             };
             body = body.child(div().text_color(c.danger).text_size(px(13.)).child(label));

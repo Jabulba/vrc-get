@@ -184,16 +184,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub fn label(&self) -> &'static str {
-        if self.selected {
-            "selected"
-        } else if self.searched {
-            "matches"
-        } else {
-            "all"
-        }
-    }
-
     pub fn summary(&self) -> Summary {
         let mut summary = Summary::default();
         for row in &self.rows {
@@ -559,6 +549,7 @@ impl ManageScreen {
 /// Warn only about dependents that will still be installed after the resolved
 /// changes. An updated package may no longer require the removed dependency.
 pub(super) fn missing_after_removal(
+    lang: crate::i18n::Language,
     installed: &std::collections::HashMap<String, alcom_core::dto::TauriBasePackageInfo>,
     changes: &alcom_core::operations::project::TauriPendingProjectChanges,
 ) -> Vec<String> {
@@ -590,7 +581,14 @@ pub(super) fn missing_after_removal(
         for dep in &pkg.vpm_dependencies {
             if removed.contains(dep) {
                 let name = pkg.display_name.as_ref().unwrap_or(&pkg.name);
-                warnings.push(format!("{name} still requires {dep}."));
+                warnings.push(
+                    lang.message(
+                        "packages.dependency_remains",
+                        crate::i18n::Values::new()
+                            .var("name", (name).to_string())
+                            .var("dep", (dep).to_string()),
+                    ),
+                );
             }
         }
     }

@@ -172,7 +172,8 @@ impl ProjectsView {
             self.dialog = None;
             self.push_toast(
                 ToastKind::Error,
-                "This project is no longer available for migration.",
+                self.language
+                    .ui("migration.project_no_longer_available_migration"),
                 cx,
             );
             return;
@@ -217,6 +218,7 @@ impl ProjectsView {
             progress: standalone::BackupProgress::initial(),
             operation,
         };
+        let lang = self.language;
         d.task = cx.spawn(async move |view, cx| {
             let result = loop {
                 match rx.recv().await {
@@ -231,7 +233,7 @@ impl ProjectsView {
                         });
                     }
                     Some(TaskEvent::Finished(result)) => break result,
-                    None => break Err(RustError::unrecoverable_str("Migration preparation stopped unexpectedly.")),
+                    None => break Err(RustError::unrecoverable_str(lang.ui("migration.migration_preparation_stopped_unexpectedly"))),
                 }
             };
             let _ = view.update(cx, |v, cx| {

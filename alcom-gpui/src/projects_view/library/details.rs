@@ -21,15 +21,28 @@ pub(super) struct Details {
 }
 
 impl Details {
-    pub fn packages_label(&self) -> String {
+    pub fn packages_label(&self, lang: crate::i18n::Language) -> String {
         let Some(installed) = self.installed else {
-            return "View installed packages and updates".into();
+            return lang
+                .ui("library.view_installed_packages_and_updates")
+                .into();
         };
         match self.updates {
-            None => format!("{installed} installed"),
-            Some(0) => format!("{installed} installed · Up to date"),
-            Some(1) => format!("{installed} installed · 1 update available"),
-            Some(n) => format!("{installed} installed · {n} updates available"),
+            None => lang.message(
+                "library.installed",
+                crate::i18n::Values::new().var("installed", (installed).to_string()),
+            ),
+            Some(0) => lang.message(
+                "library.up_to_date",
+                crate::i18n::Values::new().var("installed", (installed).to_string()),
+            ),
+
+            Some(n) => lang.message(
+                "library.updates",
+                Values::new()
+                    .count(n as i64)
+                    .var("installed", installed.to_string()),
+            ),
         }
     }
 
@@ -41,7 +54,7 @@ impl Details {
                 args.or_else(|| env.config.get().default_unity_arguments.clone())
                     .filter(|args| !args.is_empty())
                     .map(|args| args.join(" "))
-                    .unwrap_or_else(|| "Unity defaults".into())
+                    .unwrap_or_else(|| env.language().ui("common.unity_defaults").into())
             });
         let mut summary = Self {
             path,

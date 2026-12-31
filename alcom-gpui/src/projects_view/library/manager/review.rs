@@ -46,7 +46,7 @@ impl ProjectsView {
             .text_color(c.text)
             .focus_scope(&focus)
             .role(gpui::Role::Dialog)
-            .aria_label("Review package changes")
+            .aria_label(c.language.ui("packages.review_package_changes"))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "tab" {
                     return;
@@ -77,8 +77,8 @@ impl ProjectsView {
         if let Some(missing) = &m.missing_dependencies {
             let (title, description) = if self.language == Language::En {
                 (
-                    "Missing dependencies".into(),
-                    "ALCOM couldn’t find these package versions. Add a repository that provides them, then try again.".into(),
+                    c.language.ui("packages.missing_dependencies").into(),
+                    c.language.ui("packages.missing_versions").into(),
                 )
             } else {
                 (
@@ -164,7 +164,7 @@ impl ProjectsView {
         let cancel = c
             .button(
                 "cancel-package-review",
-                "Cancel",
+                c.language.ui("common.cancel"),
                 None,
                 Tone::Outline,
                 s.control,
@@ -178,9 +178,9 @@ impl ProjectsView {
             && !matches!(op.phase, OpPhase::Confirming)
         {
             let fallback = match op.phase {
-                OpPhase::CreatingChanges(_) => "Resolving package changes…",
-                OpPhase::BackingUp { .. } => "Creating backup…",
-                OpPhase::Applying(_) => "Applying changes… Keep ALCOM open until this finishes.",
+                OpPhase::CreatingChanges(_) => c.language.ui("packages.resolving_package_changes"),
+                OpPhase::BackingUp { .. } => c.language.ui("packages.creating_backup"),
+                OpPhase::Applying(_) => c.language.ui("packages.applying"),
                 OpPhase::Confirming => unreachable!(),
             };
             return Some(
@@ -204,13 +204,14 @@ impl ProjectsView {
         }
         let confirm = m.confirm.as_ref();
         let count = confirm.map_or(0, |p| p.changes.package_changes.len());
-        let mut summary = if count == 1 {
-            "1 package will change".into()
-        } else {
-            format!("{count} packages will change")
-        };
+        let mut summary = c.language.quantity("packages.changes", count);
         if state.selected > 0 {
-            summary = format!("{} selected · {summary}", state.selected);
+            summary = c.language.message(
+                "packages.selection_summary",
+                crate::i18n::Values::new()
+                    .var("selected", (state.selected).to_string())
+                    .var("summary", (summary).to_string()),
+            );
         }
         let mut content = div()
             .id("package-review-content")
@@ -230,11 +231,11 @@ impl ProjectsView {
                             .text_size(px(if width < 410. { 17. } else { 20. }))
                             .line_height(px(26.))
                             .font_weight(FontWeight::BOLD)
-                            .child("Review package changes"),
+                            .child(c.language.ui("packages.review_package_changes")),
                     )
                     .child(
                         c.button("close-package-review", "", Some(Icon::X), Tone::Bare, 28.)
-                            .aria_label("Close review")
+                            .aria_label(c.language.ui("packages.close_review"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(m) = this.manage.as_mut() {
                                     m.dismiss_review(cx)
@@ -277,8 +278,16 @@ impl ProjectsView {
                     .p(px(3.))
                     .mb(px(10.));
                 for (beta, label, icon) in [
-                    (false, "Stable only", Icon::ShieldCheck),
-                    (true, "Include betas", Icon::FlaskConical),
+                    (
+                        false,
+                        c.language.ui("packages.stable_only"),
+                        Icon::ShieldCheck,
+                    ),
+                    (
+                        true,
+                        c.language.ui("packages.include_betas"),
+                        Icon::FlaskConical,
+                    ),
                 ] {
                     choice = choice.child(
                         c.button(
@@ -311,7 +320,7 @@ impl ProjectsView {
                 content = content.child(
                     line()
                         .id("skip-package-major")
-                        .control("Skip major upgrades", c)
+                        .control(c.language.ui("packages.skip_major_upgrades"), c)
                         .role(gpui::Role::CheckBox)
                         .aria_toggled(skip.into())
                         .h(px(25.))
@@ -321,7 +330,7 @@ impl ProjectsView {
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(check(c, skip, false))
-                        .child("Skip major upgrades")
+                        .child(c.language.ui("packages.skip_major_upgrades"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(m) = this.manage.as_mut() {
                                 m.replan(betas, !skip, cx)
@@ -355,7 +364,7 @@ impl ProjectsView {
                 list = list.child(change_row(row, m, c));
             }
             content = content.child(list);
-            let warnings = review_warnings(plan);
+            let warnings = review_warnings(plan, c.language);
             if !warnings.is_empty() {
                 content = content.child(
                     div()
@@ -377,7 +386,7 @@ impl ProjectsView {
                 content = content.child(
                     div()
                         .mt(px(12.))
-                        .child("Legacy files and folders to remove")
+                        .child(c.language.ui("packages.legacy_files_and_folders_to_remove"))
                         .children(
                             files
                                 .iter()
@@ -389,15 +398,15 @@ impl ProjectsView {
             if changes {
                 apply = plan.accepts_clicks();
                 backup = state.backup.unwrap_or(plan.needs_check);
-                let directory = m
-                    .workspace
-                    .backup_path
-                    .clone()
-                    .unwrap_or_else(|| "Configured backup folder".to_string());
+                let directory = m.workspace.backup_path.clone().unwrap_or_else(|| {
+                    c.language
+                        .ui("packages.configured_backup_folder")
+                        .to_string()
+                });
                 content = content.child(
                     line()
                         .id("backup-before-package-changes")
-                        .control("Back up before applying", c)
+                        .control(c.language.ui("packages.back_up_before_applying"), c)
                         .role(gpui::Role::CheckBox)
                         .aria_toggled(backup.into())
                         .mt(px(16.))
@@ -408,7 +417,7 @@ impl ProjectsView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child("Back up before applying")
+                                .child(c.language.ui("packages.back_up_before_applying"))
                                 .child(
                                     div()
                                         .truncate()
@@ -429,32 +438,36 @@ impl ProjectsView {
                     div()
                         .text_color(c.sub)
                         .mt(px(12.))
-                        .child("No package changes needed."),
+                        .child(c.language.ui("packages.no_package_changes_needed")),
                 );
             }
         } else if state.empty {
             let message = if skip {
-                "No upgrades remain after skipping major versions."
+                c.language.ui("packages.no_minor_upgrades")
             } else {
-                "No stable updates available. Try including betas."
+                c.language
+                    .ui("packages.no_stable_updates_available_try_including")
             };
             content = content.child(div().text_color(c.sub).mt(px(8.)).child(message));
         }
         if skip && state.plans.as_ref().is_some_and(|p| p.sdk_breaking(betas)) {
-            content =
-                content.child(div().mt(px(8.)).text_color(c.sub).text_size(px(13.)).child(
-                    "VRChat SDK changes to the second version number count as major upgrades.",
-                ));
+            content = content.child(
+                div()
+                    .mt(px(8.))
+                    .text_color(c.sub)
+                    .text_size(px(13.))
+                    .child(c.language.ui("packages.sdk_version_hint")),
+            );
         }
         let footer = review_footer(c, padding).justify_end().child(cancel).child(
             c.button(
                 "apply-package-changes",
-                "Apply changes",
+                c.language.ui("packages.apply_changes"),
                 None,
                 Tone::Primary,
                 s.control,
             )
-            .when(!apply, |b| b.opacity(0.45).unavailable())
+            .when(!apply, |b| b.opacity(0.45).unavailable(c.language))
             .when(apply, |b| {
                 b.on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(m) = this.manage.as_mut() {
@@ -519,9 +532,9 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> State
             previous_version,
         } => {
             let action = if matches!(row.kind, Downgrade { .. }) {
-                "Downgrade"
+                c.language.ui("common.downgrade")
             } else {
-                "Upgrade"
+                c.language.ui("common.upgrade")
             };
             (
                 action,
@@ -532,8 +545,14 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> State
                 ),
             )
         }
-        Reinstall { version } => ("Reinstall", to_version_string(version)),
-        InstallNew { version } => ("Install", format!("— → {}", to_version_string(version))),
+        Reinstall { version } => (
+            c.language.ui("common.reinstall"),
+            to_version_string(version),
+        ),
+        InstallNew { version } => (
+            c.language.ui("common.install"),
+            format!("— → {}", to_version_string(version)),
+        ),
         UninstallRequested | UninstallLegacy | UninstallUnused => {
             let prev = m
                 .rows
@@ -541,9 +560,9 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> State
                 .find(|r| r.id == row.package_id)
                 .and_then(|r| r.installed.as_ref());
             let label = match row.kind {
-                UninstallLegacy => "Remove legacy package",
-                UninstallUnused => "Remove unused package",
-                _ => "Remove",
+                UninstallLegacy => c.language.ui("packages.remove_legacy_package"),
+                UninstallUnused => c.language.ui("packages.remove_unused_package"),
+                _ => c.language.ui("common.remove"),
             };
             (
                 label,
@@ -577,42 +596,68 @@ fn change_row(row: &PackageChangeDisplay, m: &ManageScreen, c: Palette) -> State
                         .text_color(c.sub)
                         .child(action)
                         .when(matches!(row.kind, UpgradeMajor { .. }), |d| {
-                            d.child(div().text_color(c.warning).child(" · Major version"))
+                            d.child(
+                                div()
+                                    .text_color(c.warning)
+                                    .child(c.language.ui("packages.major_version")),
+                            )
                         }),
                 ),
         )
         .child(version_chip(c, version).max_w(gpui::relative(0.5)))
 }
 
-fn review_warnings(plan: &ConfirmChanges) -> Vec<String> {
+fn review_warnings(plan: &ConfirmChanges, lang: crate::i18n::Language) -> Vec<String> {
     let mut warnings = Vec::new();
     if plan.prerelease {
-        warnings.push("Prerelease versions may be unstable.".into());
+        warnings.push(
+            lang.ui("packages.prerelease_versions_may_be_unstable")
+                .into(),
+        );
     }
     if plan.breaking {
-        warnings.push("Major version changes may affect compatibility.".into());
+        warnings.push(
+            lang.ui("packages.major_version_changes_may_affect_compatibility")
+                .into(),
+        );
     }
     for (id, conflict) in &plan.changes.conflicts {
         if conflict.unity_conflict {
-            warnings.push(format!("{id} is incompatible with this Unity version."));
+            warnings.push(lang.message(
+                "packages.unity_incompatible",
+                crate::i18n::Values::new().var("id", (id).to_string()),
+            ));
         }
         if !conflict.packages.is_empty() {
-            warnings.push(format!(
-                "{id} conflicts with {}.",
-                conflict.packages.join(", ")
-            ));
+            warnings.push(
+                lang.message(
+                    "packages.conflicts",
+                    crate::i18n::Values::new()
+                        .var("id", (id).to_string())
+                        .var("packages", (conflict.packages.join(", ")).to_string()),
+                ),
+            );
         }
         if !conflict.unlocked_names.is_empty() {
-            warnings.push(format!(
-                "Packages in these directories will be removed for {id} — {}",
-                conflict.unlocked_names.join(", ")
-            ));
+            warnings.push(
+                lang.message(
+                    "packages.remove_folders",
+                    crate::i18n::Values::new()
+                        .var("id", (id).to_string())
+                        .var("folders", (conflict.unlocked_names.join(", ")).to_string()),
+                ),
+            );
         }
     }
     for (id, v) in &plan.changes.skipped_missing {
-        warnings.push(format!(
-            "{id} {v} is unavailable and will be left unchanged."
-        ));
+        warnings.push(
+            lang.message(
+                "packages.unavailable_version",
+                crate::i18n::Values::new()
+                    .var("id", (id).to_string())
+                    .var("v", (v).to_string()),
+            ),
+        );
     }
     warnings.extend(plan.missing_after_removal.iter().cloned());
     warnings

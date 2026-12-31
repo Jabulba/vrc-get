@@ -52,8 +52,8 @@ fn source_icon(id: &str, name: &str, c: Palette, size: f32) -> Div {
         .child(mark(icon, size * 0.5, ink))
 }
 
-fn package_count(n: usize) -> String {
-    format!("{n} package{}", if n == 1 { "" } else { "s" })
+fn package_count(n: usize, lang: crate::i18n::Language) -> String {
+    lang.quantity("packages.count", n)
 }
 
 enum PackageLayout {
@@ -108,7 +108,7 @@ fn package_list(
             div()
                 .p(px(13.))
                 .text_color(c.sub)
-                .child("No packages in this repository."),
+                .child(c.language.ui("repositories.no_packages_in_this_repository")),
         );
     }
     // The parent scrolls the entire page or dialog. Reserve the full list height
@@ -253,22 +253,51 @@ impl ProjectsView {
             .scroll_controls(&screen.sources.scroll)
             .pb(px(s.pad));
         if !groups.builtin.is_empty() {
-            scroll = scroll.child(self.repository_group("Built-in", &groups.builtin, c, s, cx));
+            scroll = scroll.child(self.repository_group(
+                c.language.ui("common.built_in"),
+                &groups.builtin,
+                c,
+                s,
+                cx,
+            ));
         }
         if !groups.custom.is_empty() {
-            scroll = scroll.child(self.repository_group("Custom", &groups.custom, c, s, cx));
+            scroll = scroll.child(self.repository_group(
+                c.language.ui("common.custom"),
+                &groups.custom,
+                c,
+                s,
+                cx,
+            ));
         }
         if groups.custom.is_empty()
             && (groups.builtin.is_empty()
                 || (screen.search().is_empty() && screen.sources.filter == SourceFilter::All))
         {
+            #[derive(Clone, Copy)]
+            enum EmptyAction {
+                Retry,
+                Clear,
+                Add,
+            }
             let (message, action) = match screen.repos_load_state() {
-                TabLoad::Failed(err) => (err.clone(), "Retry"),
-                TabLoad::NotLoaded | TabLoad::Loading => ("Loading repositories…".into(), ""),
-                _ if !screen.search().is_empty() || screen.sources.filter != SourceFilter::All => {
-                    ("No matching repositories".into(), "Clear filters")
-                }
-                _ => ("No custom repositories yet".into(), "Add repository"),
+                TabLoad::Failed(err) => (err.clone(), Some(EmptyAction::Retry)),
+                TabLoad::NotLoaded | TabLoad::Loading => (
+                    c.language.ui("repositories.loading_repositories").into(),
+                    None,
+                ),
+                _ if !screen.search().is_empty() || screen.sources.filter != SourceFilter::All => (
+                    c.language
+                        .ui("repositories.no_matching_repositories")
+                        .into(),
+                    Some(EmptyAction::Clear),
+                ),
+                _ => (
+                    c.language
+                        .ui("repositories.no_custom_repositories_yet")
+                        .into(),
+                    Some(EmptyAction::Add),
+                ),
             };
             scroll = scroll.child(
                 column()
@@ -282,18 +311,23 @@ impl ProjectsView {
                     .text_color(c.sub)
                     .child(mark(Icon::Boxes, 24., c.sub))
                     .child(message)
-                    .when(!action.is_empty(), |d| {
+                    .when_some(action, |d, action| {
+                        let label = c.language.ui(match action {
+                            EmptyAction::Retry => "common.retry",
+                            EmptyAction::Clear => "common.clear_filters",
+                            EmptyAction::Add => "common.add_repository",
+                        });
                         d.child(
-                            c.button("empty-repository", action, None, Tone::Solid, s.control)
+                            c.button("empty-repository", label, None, Tone::Solid, s.control)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let screen = this.packages.as_mut().unwrap();
                                     match action {
-                                        "Retry" => screen.load_repositories(),
-                                        "Clear filters" => {
+                                        EmptyAction::Retry => screen.load_repositories(),
+                                        EmptyAction::Clear => {
                                             screen.sources.filter = SourceFilter::All;
                                             screen.set_search(String::new());
                                         }
-                                        _ => screen.open_add_dialog(),
+                                        EmptyAction::Add => screen.open_add_dialog(),
                                     }
                                     cx.notify();
                                 })),
@@ -342,15 +376,15 @@ impl ProjectsView {
             }))
             .line_height(px(if narrow { 30. } else { s.control }))
             .font_weight(FontWeight::BOLD)
-            .child("Repositories");
+            .child(c.language.ui("common.repositories"));
         let actions = line()
             .gap(px(if stacked { 7. } else { 10. }))
             .when(stacked, |d| d.w_full())
             .children(
                 [
-                    (Icon::FileDown, "Import"),
-                    (Icon::FileUp, "Export"),
-                    (Icon::Plus, "Add repository"),
+                    (Icon::FileDown, c.language.ui("common.import")),
+                    (Icon::FileUp, c.language.ui("common.export")),
+                    (Icon::Plus, c.language.ui("common.add_repository")),
                 ]
                 .into_iter()
                 .enumerate()
@@ -365,7 +399,7 @@ impl ProjectsView {
                     )
                     .when(narrow, |b| b.px(px(10.)).gap(px(6.)).text_size(px(13.)))
                     .when(stacked && i == 2, |b| b.ml_auto())
-                    .when(!enabled, |b| b.opacity(0.48).unavailable())
+                    .when(!enabled, |b| b.opacity(0.48).unavailable(c.language))
                     .when(enabled, |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| {
                             this.library.query_selected = false;
@@ -436,7 +470,7 @@ impl ProjectsView {
                         .text_size(px(12.5))
                         .text_color(c.sub)
                         .child(mark(Icon::GripVertical, 13., c.sub))
-                        .child("Drag to reorder"),
+                        .child(c.language.ui("repositories.drag_to_reorder")),
                 )
             });
         let card = column()
@@ -499,12 +533,12 @@ impl ProjectsView {
         let ink = if open { c.accent } else { c.sub };
         let count = row
             .packages
-            .map(|p| package_count(p.len()))
+            .map(|p| package_count(p.len(), c.language))
             .unwrap_or_else(|| {
                 if screen.catalog_loading() {
-                    "Loading…".into()
+                    c.language.ui("common.loading").into()
                 } else {
-                    "Uncached".into()
+                    c.language.ui("repositories.uncached").into()
                 }
             });
         let caption = line()
@@ -576,10 +610,16 @@ impl ProjectsView {
         let id = row.id.to_owned();
         let toggle = line()
             .id(SharedString::from(format!("visibility-{id}")))
-            .control(format!("Show {}", row.name), c)
+            .control(
+                c.language.message(
+                    "repositories.show_named",
+                    crate::i18n::Values::new().var("name", (row.name).to_string()),
+                ),
+                c,
+            )
             .role(gpui::Role::Switch)
             .aria_toggled(visible.into())
-            .when(screen.repository_busy(), |d| d.unavailable())
+            .when(screen.repository_busy(), |d| d.unavailable(c.language))
             .cursor_pointer()
             .gap(px(12.))
             .flex_shrink_0()
@@ -592,7 +632,11 @@ impl ProjectsView {
                         .pl(px(21.))
                         .text_size(px(13.5))
                         .text_color(c.sub)
-                        .child(if visible { "Visible" } else { "Hidden" }),
+                        .child(if visible {
+                            c.language.ui("repositories.visible")
+                        } else {
+                            c.language.ui("repositories.hidden")
+                        }),
                 )
             })
             .child(resources::switch(c, visible))
@@ -663,7 +707,10 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
-                .aria_label(format!("Actions for {}", row.name))
+                .aria_label(c.language.message(
+                    "repositories.actions_for",
+                    crate::i18n::Values::new().var("name", (row.name).to_string()),
+                ))
                 .on_click(cx.listener(
                     move |this, event: &gpui::ClickEvent, window, cx| {
                         this.open_source_menu(&menu_id, event.position(), false, window, cx);
@@ -719,7 +766,7 @@ impl ProjectsView {
                     .gap(px(7.))
                     .text_color(c.sub)
                     .text_size(px(13.))
-                    .child("Repository ID")
+                    .child(c.language.ui("repositories.repository_id"))
                     .child(
                         div()
                             .min_w_0()
@@ -737,9 +784,13 @@ impl ProjectsView {
                             Tone::Bare,
                             25.,
                         )
-                        .aria_label("Copy repository ID")
+                        .aria_label(c.language.ui("repositories.copy_repository_id"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.copy_source(id.clone(), "Repository ID copied", cx)
+                            this.copy_source(
+                                id.clone(),
+                                c.language.ui("repositories.repository_id_copied"),
+                                cx,
+                            )
                         })),
                     )
                     .when(headers > 0, |d| {
@@ -748,10 +799,7 @@ impl ProjectsView {
                                 .ml_auto()
                                 .gap(px(5.))
                                 .child(mark(Icon::KeyRound, 14., c.sub))
-                                .child(format!(
-                                    "{headers} header{}",
-                                    if headers == 1 { "" } else { "s" }
-                                )),
+                                .child(c.language.quantity("repositories.header_count", headers)),
                         )
                     }),
             );
@@ -774,15 +822,15 @@ impl ProjectsView {
                     .text_color(c.sub)
                     .gap(px(10.))
                     .child(if screen.catalog_loading() {
-                        "Reading packages…"
+                        c.language.ui("repositories.reading_packages")
                     } else {
-                        "No cached package list."
+                        c.language.ui("repositories.no_cached_package_list")
                     })
                     .when(!screen.catalog_loading(), |d| {
                         d.child(
                             c.button(
                                 "refresh-source-cache",
-                                "Refresh",
+                                c.language.ui("common.refresh"),
                                 Some(Icon::RefreshCw),
                                 Tone::Solid,
                                 s.control,

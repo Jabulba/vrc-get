@@ -56,6 +56,12 @@ pub struct AppEnv {
     pub unity_hub_update: Arc<UnityHubUpdateState>,
 }
 
+impl AppEnv {
+    pub(crate) fn language(&self) -> crate::i18n::Language {
+        crate::i18n::Language::language_for_code(&self.config.get().language)
+    }
+}
+
 /// For workflows that alternate between GPUI and Tokio (e.g. a picker
 /// followed by filesystem work), scope the thread-local runtime to one
 /// poll. Foreground tasks can resume and complete in any order.

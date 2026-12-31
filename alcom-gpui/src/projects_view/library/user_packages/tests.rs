@@ -85,10 +85,13 @@ async fn review_register_install_and_unlist_a_selected_folder(cx: &mut TestAppCo
             choices.iter().map(|c| c.selected).collect::<Vec<_>>(),
             [true, true, true, false, false, false]
         );
-        assert_eq!(choices[3].package.as_ref().unwrap_err(), &"Already added");
+        assert_eq!(
+            choices[3].package.as_ref().unwrap_err(),
+            &"packages.already_added"
+        );
         assert_eq!(
             choices[4].package.as_ref().unwrap_err(),
-            &"Missing package.json"
+            &"local.missing_package_json"
         );
         choices[2].selected = false;
         assert!(s.user_packages_load_state().data().unwrap().is_empty());

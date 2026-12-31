@@ -137,7 +137,7 @@ impl Page {
                 line()
                     .id(("setup-step", i))
                     .role(gpui::Role::ListItem)
-                    .aria_label(label(page))
+                    .aria_label(label(page, self.c.language))
                     .aria_selected(current)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
@@ -185,10 +185,10 @@ impl Page {
                         } else {
                             FontWeight::MEDIUM
                         })
-                        .child(label(page))
+                        .child(label(page, self.c.language))
                     })
                     .when_some(page.filter(|_| done && !current), |d, page| {
-                        d.control(label(Some(page)), self.c)
+                        d.control(label(Some(page), self.c.language), self.c)
                             .cursor_pointer()
                             .hover(|d| d.text_color(rgb(0xffffff)))
                             .on_click(cx.listener(move |v, _, _, cx| {

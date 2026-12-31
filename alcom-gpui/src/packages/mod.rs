@@ -1369,9 +1369,8 @@ impl PackagesScreen {
                 effects.push(PackagesEffect::Thrown(err));
                 if self.sources.native {
                     self.edit_repository();
-                    self.sources.error = Some(
-                        "Couldn’t add the repository. Review its packages and try again.".into(),
-                    );
+                    self.sources.error =
+                        Some(self.env.language().ui("repositories.add_failed").into());
                 } else {
                     self.dialog = None;
                     self.clear_review();

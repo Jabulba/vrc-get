@@ -162,14 +162,14 @@ async fn inspect_folders(env: AppEnv, paths: Vec<PathBuf>) -> Result<Vec<Choice>
     let mut choices = Vec::with_capacity(paths.len());
     for path in paths {
         let package = if !path.is_absolute() || path.to_str().is_none() {
-            Err("Unsupported path")
+            Err("local.unsupported_path")
         } else if !seen.insert(path.clone()) {
-            Err("Already added")
+            Err("packages.already_added")
         } else {
             match UserPackageCollection::load_manifest(&env.io, &path).await {
                 Ok(Some(manifest)) => Ok(TauriBasePackageInfo::new(&manifest)),
-                Ok(None) => Err("Missing package.json"),
-                Err(_) => Err("Invalid or unreadable package.json"),
+                Ok(None) => Err("local.missing_package_json"),
+                Err(_) => Err("local.invalid_or_unreadable_package_json"),
             }
         };
         choices.push(Choice {

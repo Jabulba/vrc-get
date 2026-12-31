@@ -34,11 +34,14 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
-    pub fn new(entry: Option<&Entry>, duplicate: bool) -> Self {
+    pub fn new(entry: Option<&Entry>, duplicate: bool, lang: crate::i18n::Language) -> Self {
         let def = entry.and_then(|e| e.definition.as_ref());
         let mut name = def.map(|d| d.display_name.clone()).unwrap_or_default();
         if duplicate {
-            name.push_str(" Copy");
+            name = lang.message(
+                "templates.copy_name",
+                crate::i18n::Values::new().var("name", name),
+            );
         }
         Self {
             id: entry.filter(|_| !duplicate).map(|e| e.info.id.clone()),
@@ -89,25 +92,27 @@ impl Draft {
             .iter()
             .any(|e| e.info.id == self.base)
         {
-            return Some("Choose an available base template.");
+            return Some(
+                catalog
+                    .language
+                    .ui("templates.choose_an_available_base_template"),
+            );
         }
         if self.unity.trim().is_empty()
             || self.unity.trim().parse::<VersionRange>().is_err()
             || self.unity.contains('+')
         {
-            return Some("Use a Unity version or range such as 2022.3.x or >=2022.3.6.");
+            return Some(catalog.language.ui("templates.unity_range_hint"));
         }
         if self.versions(catalog).is_empty() {
-            return Some(
-                "No Unity version matches this template. Check the base and installed editors.",
-            );
+            return Some(catalog.language.ui("templates.no_compatible_editor"));
         }
         if self
             .packages
             .values()
             .any(|v| v.trim().is_empty() || v.trim().parse::<VersionRange>().is_err())
         {
-            return Some("Use a package version or range such as 1.2.0, 1.x or ^1.2.0.");
+            return Some(catalog.language.ui("templates.version_range_hint"));
         }
         None
     }
@@ -195,17 +200,27 @@ pub(crate) async fn review_import(
     let installed = installed_templates(&env).await;
     for path in paths {
         let Ok(data) = tokio::fs::read(&path).await else {
-            out.push(Candidate::invalid(&path, "Couldn’t read this file."));
+            out.push(Candidate::invalid(
+                &path,
+                env.language().ui("templates.couldnt_read_this_file"),
+            ));
             continue;
         };
         let Ok(t) = parse_alcom_template(&data) else {
-            out.push(Candidate::invalid(&path, "Invalid .alcomtemplate file."));
+            out.push(Candidate::invalid(
+                &path,
+                env.language().ui("templates.invalid_alcomtemplate_file"),
+            ));
             continue;
         };
         if let Some(id) = &t.id
             && !seen.insert(id.clone())
         {
-            out.push(Candidate::invalid(&path, "Duplicate ID in this selection."));
+            out.push(Candidate::invalid(
+                &path,
+                env.language()
+                    .ui("templates.duplicate_id_in_this_selection"),
+            ));
             continue;
         }
         let old = t.id.as_ref().and_then(|id| installed.get(id));
@@ -218,10 +233,14 @@ pub(crate) async fn review_import(
                     })
                 })
             {
-                issue = Some("Check the base template and Unity versions.".into());
+                issue = Some(
+                    env.language()
+                        .ui("templates.check_base_template_unity_versions")
+                        .into(),
+                );
             }
         } else {
-            issue = Some("Base template missing.".into());
+            issue = Some(env.language().ui("templates.base_template_missing").into());
         }
         if issue.is_none() {
             issue = t
@@ -231,9 +250,9 @@ pub(crate) async fn review_import(
         }
         for file in &t.unity_packages {
             if !tokio::fs::metadata(file).await.is_ok_and(|m| m.is_file()) {
-                issue = Some(format!(
-                    "Replace or remove {} in Edit template.",
-                    file_name(file)
+                issue = Some(env.language().message(
+                    "templates.replace_file",
+                    crate::i18n::Values::new().var("name", (file_name(file)).to_string()),
                 ));
                 break;
             }
@@ -279,7 +298,8 @@ pub(crate) async fn import_selected(
             .map(|(path, _)| path);
         anyhow::ensure!(
             item.existing.as_ref() == existing,
-            "The template list changed. Review the selection again."
+            env.language()
+                .ui("templates.template_list_changed_review_selection_again")
         );
         if let Some(path) = existing {
             env.io.write_sync(path, &data).await?;
@@ -300,12 +320,15 @@ pub(crate) struct Export {
     pub bytes: Arc<[u8]>,
 }
 
-pub(crate) async fn prepare_export(path: PathBuf) -> anyhow::Result<Export> {
+pub(crate) async fn prepare_export(
+    path: PathBuf,
+    lang: crate::i18n::Language,
+) -> anyhow::Result<Export> {
     let bytes = tokio::fs::read(path).await?;
     let template = parse_alcom_template(&bytes)?;
     anyhow::ensure!(
         template.unity_packages.is_empty(),
-        "Remove local Unity files to export."
+        lang.ui("templates.local_files_block_export")
     );
     let raw = bytes.split(|b| *b == 0).next().unwrap_or_default();
     let json = serde_json::to_string_pretty(&serde_json::from_slice::<serde_json::Value>(raw)?)?;

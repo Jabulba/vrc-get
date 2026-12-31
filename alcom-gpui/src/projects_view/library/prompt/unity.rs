@@ -7,26 +7,34 @@ impl Prompt {
         self.button(
             "check-installation",
             if pending {
-                "Checking…"
+                self.c.language.ui("common.checking")
             } else {
-                "Check installation"
+                self.c.language.ui("common.check_installation")
             },
             Tone::Primary,
         )
-        .when(pending, |b| b.opacity(0.6).unavailable())
+        .when(pending, |b| b.opacity(0.6).unavailable(self.c.language))
     }
 
     pub(super) fn missing_editor(self, version: &str, not_found: bool) -> Div {
         self.body()
-            .child(format!("This project needs Unity {version}. Install the matching editor in Unity Hub, then check again."))
-            .when(not_found, |d| d.child(self.warning(format!("Unity {version} still couldn’t be found."))))
+            .child(self.c.language.message(
+                "unity.missing_version",
+                crate::i18n::Values::new().var("version", (version).to_string()),
+            ))
+            .when(not_found, |d| {
+                d.child(self.warning(self.c.language.message(
+                    "unity.still_missing",
+                    crate::i18n::Values::new().var("version", (version).to_string()),
+                )))
+            })
     }
 
     pub(super) fn hub_link(self) -> Stateful<Div> {
         self.c
             .button(
                 "open-unity-hub",
-                "Open Unity Hub",
+                self.c.language.ui("common.open_unity_hub"),
                 Some(Icon::ExternalLink),
                 Tone::Solid,
                 self.s.control,
@@ -55,7 +63,7 @@ impl ProjectsView {
         let c = p.c;
         match dialog {
             ProjectDialog::UnityInstall(d) => {
-                modal.title = "Unity editor missing";
+                modal.title = self.language.ui("migration.unity_editor_missing");
                 modal.body = p.missing_editor(&d.expected_version, d.not_found).when(
                     d.revision.is_some(),
                     |body| {
@@ -72,26 +80,37 @@ impl ProjectsView {
                     }));
             }
             ProjectDialog::UnityAskRevision(d) => {
-                modal.title = "Use another Unity edition?";
-                let edition = if d.china { "Chinese" } else { "international" };
-                let message = format!(
-                    "Unity {} isn’t installed. ALCOM found the {edition} edition of this editor.",
-                    d.expected_version
+                modal.title = self.language.ui("unity.use_another_unity_edition");
+
+                let message = self.language.message(
+                    if d.china {
+                        "unity.chinese_edition"
+                    } else {
+                        "unity.international_edition"
+                    },
+                    Values::new().var("version", d.expected_version.clone()),
                 );
                 modal.body = p
                     .body()
                     .child(message)
                     .child(p.label(format!("Unity {}", d.alternative_version)));
                 modal.buttons.push(
-                    p.button("use-alternative", "Use this editor", Tone::Primary)
-                        .on_click(cx.listener(|v, _, _, cx| v.unity_ask_revision_choose(true, cx))),
+                    p.button(
+                        "use-alternative",
+                        self.language.ui("unity.use_this_editor"),
+                        Tone::Primary,
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| v.unity_ask_revision_choose(true, cx))),
                 );
             }
             ProjectDialog::UnitySelector(d) => {
-                modal.title = "Choose Unity editor";
+                modal.title = self.language.ui("common.choose_unity_editor");
                 modal.body = p
                     .body()
-                    .child("Multiple editors match this project. Choose one to open it.")
+                    .child(
+                        self.language
+                            .ui("unity.multiple_editors_match_project_choose_one"),
+                    )
                     .children(d.installations.iter().enumerate().map(|(i, installation)| {
                         let path = installation.path.clone();
                         p.editor(
@@ -100,7 +119,15 @@ impl ProjectsView {
                             d.selected.as_ref() == Some(&path),
                         )
                         .id(("editor", i))
-                        .control(format!("Unity {} at {path}", installation.version), c)
+                        .control(
+                            self.language.message(
+                                "migration.editor_path",
+                                crate::i18n::Values::new()
+                                    .var("version", (installation.version).to_string())
+                                    .var("path", (path).to_string()),
+                            ),
+                            c,
+                        )
                         .role(gpui::Role::RadioButton)
                         .aria_toggled((d.selected.as_ref() == Some(&path)).into())
                         .debug_selector(move || format!("editor-{i}"))
@@ -114,7 +141,7 @@ impl ProjectsView {
                     .child(
                         line()
                             .id("remember-editor")
-                            .control("Remember for this project", c)
+                            .control(self.language.ui("unity.remember_for_this_project"), c)
                             .role(gpui::Role::CheckBox)
                             .aria_toggled(d.keep_using.into())
                             .debug_selector(|| "remember-editor".into())
@@ -122,7 +149,7 @@ impl ProjectsView {
                             .gap(px(10.))
                             .cursor_pointer()
                             .child(check(c, d.keep_using, false))
-                            .child("Remember for this project")
+                            .child(self.language.ui("unity.remember_for_this_project"))
                             .on_click(cx.listener(|v, _, _, cx| {
                                 if let Some(ProjectDialog::UnitySelector(d)) = &mut v.dialog {
                                     d.keep_using = !d.keep_using;
@@ -131,11 +158,17 @@ impl ProjectsView {
                             })),
                     );
                 modal.buttons.push(
-                    p.button("open-editor", "Open Unity", Tone::Primary)
-                        .when(d.selected.is_none(), |b| b.opacity(0.45).unavailable())
-                        .when(d.selected.is_some(), |b| {
-                            b.on_click(cx.listener(|v, _, _, cx| v.unity_selector_continue(cx)))
-                        }),
+                    p.button(
+                        "open-editor",
+                        self.language.ui("common.open_unity"),
+                        Tone::Primary,
+                    )
+                    .when(d.selected.is_none(), |b| {
+                        b.opacity(0.45).unavailable(self.language)
+                    })
+                    .when(d.selected.is_some(), |b| {
+                        b.on_click(cx.listener(|v, _, _, cx| v.unity_selector_continue(cx)))
+                    }),
                 );
             }
             ProjectDialog::UnityDependency(d) => {
@@ -143,23 +176,29 @@ impl ProjectsView {
                     return p.rosetta_prompt(modal, d, cx);
                 };
                 modal.width = 560.;
-                modal.cancel = "Close";
-                modal.title = "Unity needs libxml2";
+                modal.cancel = self.language.ui("common.close");
+                modal.title = self.language.ui("unity.unity_needs_libxml2");
                 modal.body = self.libxml2_panel(p, solutions, d, cx).child(
                     line()
                         .flex_wrap()
                         .gap(px(6.))
                         .child(
-                            p.button("continue-once", "Continue anyway", Tone::Warning)
-                                .on_click(
-                                    cx.listener(|v, _, _, cx| v.unity_dependency_continue(cx)),
-                                ),
+                            p.button(
+                                "continue-once",
+                                self.language.ui("common.continue_anyway"),
+                                Tone::Warning,
+                            )
+                            .on_click(cx.listener(|v, _, _, cx| v.unity_dependency_continue(cx))),
                         )
                         .child(
-                            p.button("always-continue", "Always continue", Tone::Warning)
-                                .on_click(cx.listener(|v, _, _, cx| {
-                                    v.unity_dependency_always_continue(cx)
-                                })),
+                            p.button(
+                                "always-continue",
+                                self.language.ui("unity.always_continue"),
+                                Tone::Warning,
+                            )
+                            .on_click(
+                                cx.listener(|v, _, _, cx| v.unity_dependency_always_continue(cx)),
+                            ),
                         ),
                 );
                 let pending = d.rechecking.is_some();

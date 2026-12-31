@@ -35,7 +35,7 @@ use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
 };
-use style::{Palette, Size};
+use style::{AccentLabel, Palette, Size};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Filter {
@@ -349,7 +349,7 @@ impl ProjectsView {
             MenuItem::new(self.tr("projects:button:migrate")).icon(Icon::ArrowUp)
         } else {
             MenuItem::new(if self.language == Language::En {
-                "Manage packages".into()
+                self.language.ui("library.manage_packages").into()
             } else {
                 self.tr("projects:button:manage")
             })
@@ -397,9 +397,9 @@ impl ProjectsView {
         let path = p.path().to_owned();
         actions.push(
             MenuItem::new(if has_cover {
-                "Change cover…"
+                self.language.ui("library.change_cover")
             } else {
-                "Choose cover…"
+                self.language.ui("library.choose_cover")
             })
             .icon(Icon::Palette)
             .separator_before()
@@ -410,7 +410,7 @@ impl ProjectsView {
         if has_cover {
             let path = p.path().to_owned();
             actions.push(
-                MenuItem::new("Remove cover")
+                MenuItem::new(self.language.ui("library.remove_cover"))
                     .icon(Icon::CircleMinus)
                     .destructive()
                     .on_select(on_view_action(weak, move |view, cx| {
@@ -436,14 +436,17 @@ impl ProjectsView {
                     this.tr("projects:toast:forgot unity path"),
                     cx,
                 ),
-                Ok(Ok(false)) => {
-                    this.push_toast(ToastKind::Error, "The project could not be found", cx)
-                }
+                Ok(Ok(false)) => this.push_toast(
+                    ToastKind::Error,
+                    this.language.ui("library.the_project_could_not_be_found"),
+                    cx,
+                ),
                 err => {
                     log::error!("Failed to clear the project's Unity path: {err:?}");
                     this.push_toast(
                         ToastKind::Error,
-                        "Could not clear the saved Unity editor",
+                        this.language
+                            .ui("library.could_not_clear_saved_unity_editor"),
                         cx,
                     );
                 }
@@ -473,9 +476,9 @@ impl ProjectsView {
         }
         items.push(
             MenuItem::new(if descending(self.sorting) {
-                "Sort ascending"
+                self.language.ui("library.sort_ascending")
             } else {
-                "Sort descending"
+                self.language.ui("library.sort_descending")
             })
             .on_select(on_view_action(&weak, Self::reverse_sort_order)),
         );

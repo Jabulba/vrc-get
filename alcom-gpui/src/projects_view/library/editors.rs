@@ -183,17 +183,11 @@ impl ProjectsView {
         let narrow = w.viewport_size().width < px(490.);
         let busy = matches!(dialog.check, Check::Checking | Check::Detecting);
         let status = match dialog.check {
-            Check::Detecting => "Looking for Unity Hub…",
-            Check::Ready => {
-                "ALCOM couldn’t find a Unity editor. Install one in Unity Hub, then check again here."
-            }
-            Check::Checking => "Looking for installed Unity editors…",
-            Check::StillMissing => {
-                "No editor found yet. Wait for Unity Hub to finish installing, then check again."
-            }
-            Check::Failed => {
-                "Couldn’t check for editors. Review your Unity settings and try again."
-            }
+            Check::Detecting => c.language.ui("editors.looking_for_unity_hub"),
+            Check::Ready => c.language.ui("editors.no_editor"),
+            Check::Checking => c.language.ui("editors.looking_for_installed_unity_editors"),
+            Check::StillMissing => c.language.ui("editors.installation_pending"),
+            Check::Failed => c.language.ui("editors.check_failed"),
         };
         let mut body = column()
             .gap(px(15.))
@@ -211,7 +205,7 @@ impl ProjectsView {
             let download = c
                 .button(
                     "download-hub",
-                    "Download Hub",
+                    c.language.ui("editors.download_hub"),
                     Some(Icon::ExternalLink),
                     Tone::Solid,
                     s.control,
@@ -227,8 +221,8 @@ impl ProjectsView {
                 c,
                 narrow,
                 Icon::CircleAlert,
-                "Unity Hub not found".into(),
-                "Install Hub first.",
+                c.language.ui("editors.unity_hub_not_found").into(),
+                c.language.ui("editors.install_hub_first"),
                 download,
             ));
         }
@@ -251,7 +245,7 @@ impl ProjectsView {
             narrow,
             Icon::Box,
             format!("Unity {EDITOR}"),
-            "Recommended for VRChat",
+            c.language.ui("editors.recommended_for_vrchat"),
             open,
         ));
 
@@ -260,16 +254,16 @@ impl ProjectsView {
                 .flex_wrap()
                 .gap(px(4.))
                 .text_size(px(13.))
-                .child("Already installed?")
+                .child(c.language.ui("editors.already_installed"))
                 .child(
                     line()
                         .id("editor-settings")
                         .debug_selector(|| "editor-settings".into())
-                        .control("Unity settings", c)
+                        .control(c.language.ui("common.unity_settings"), c)
                         .text_color(c.accent)
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
-                        .child("Add it in Settings")
+                        .child(c.language.ui("editors.add_it_in_settings"))
                         .on_click(cx.listener(|v, _, w, cx| {
                             v.dismiss_editor_dialog(w, cx);
                             v.open_editor_settings(cx);
@@ -281,25 +275,25 @@ impl ProjectsView {
             .button(
                 "check-editors",
                 if busy {
-                    "Checking…"
+                    c.language.ui("common.checking")
                 } else {
-                    "Check installation"
+                    c.language.ui("common.check_installation")
                 },
                 None,
                 Tone::Primary,
                 s.control,
             )
             .debug_selector(|| "check-editors".into())
-            .when(busy, |b| b.opacity(0.55).unavailable())
+            .when(busy, |b| b.opacity(0.55).unavailable(c.language))
             .when(!busy, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| v.check_editors(true, cx)))
             });
         let modal = ResourceDialog {
-            title: "Install Unity",
+            title: c.language.ui("common.install_unity"),
             focus: dialog.focus.clone(),
             width: 514.,
             locked: false,
-            cancel: "Close",
+            cancel: c.language.ui("common.close"),
             body,
             buttons: vec![check],
         };

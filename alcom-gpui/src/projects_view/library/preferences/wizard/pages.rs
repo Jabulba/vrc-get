@@ -86,17 +86,23 @@ impl Page {
         let checking = v.setup.as_ref().unwrap().settings.refreshing();
         let (status, location) = if missing {
             let locate = self
-                .button("locate-hub", "Locate Unity Hub", Some(Icon::FolderOpen))
+                .button(
+                    "locate-hub",
+                    self.c.language.ui("setup.locate_unity_hub"),
+                    Some(Icon::FolderOpen),
+                )
                 .on_click(cx.listener(|v, _, _, cx| v.pick_path(PickKind::UnityHub, cx)));
             (
                 self.status(
                     false,
-                    "Unity Hub not found",
-                    "Download Unity Hub or select an existing installation.",
+                    self.c.language.ui("editors.unity_hub_not_found"),
+                    self.c
+                        .language
+                        .ui("setup.download_unity_hub_select_existing_installation"),
                 ),
                 Row::new(
-                    "Already installed?",
-                    "Select the Unity Hub executable.",
+                    self.c.language.ui("editors.already_installed"),
+                    self.c.language.ui("setup.select_the_unity_hub_executable"),
                     locate,
                 )
                 .stack(420.),
@@ -105,8 +111,10 @@ impl Page {
             (
                 self.status(
                     true,
-                    "Unity Hub detected",
-                    "ALCOM will use this installation to look for editors.",
+                    self.c.language.ui("settings.unity_hub_detected"),
+                    self.c
+                        .language
+                        .ui("setup.alcom_will_use_installation_look_editors"),
                 ),
                 self.path("Unity Hub", &d.unity_hub, Some(PickKind::UnityHub), cx),
             )
@@ -122,7 +130,7 @@ impl Page {
                 d.child(
                     self.button(
                         "download-hub",
-                        "Download Unity Hub",
+                        self.c.language.ui("common.download_unity_hub"),
                         Some(Icon::ExternalLink),
                     )
                     .when(self.s.inner < 360., |b| b.w_full())
@@ -138,7 +146,11 @@ impl Page {
             .child(
                 self.button(
                     "recheck-hub",
-                    if checking { "Checking…" } else { "Recheck" },
+                    if checking {
+                        self.c.language.ui("common.checking")
+                    } else {
+                        self.c.language.ui("common.recheck")
+                    },
                     Some(Icon::RefreshCw),
                 )
                 .when(self.s.inner < 360., |b| b.w_full())
@@ -166,40 +178,52 @@ impl Page {
         let missing_hub = d.unity_hub.is_empty();
         let busy = wizard.settings.updating_unity_paths() || wizard.settings.refreshing();
         let detail = if installed {
-            "The recommended version is installed."
+            self.c
+                .language
+                .ui("setup.the_recommended_version_is_installed")
         } else if missing_hub {
-            "Set up Unity Hub first, or add an editor manually."
+            self.c.language.ui("setup.set_up_unity_hub_first_add")
         } else {
-            "You can install it now or choose another version later."
+            self.c
+                .language
+                .ui("setup.can_install_now_choose_another_version")
         };
         let mut rows = vec![self.status(installed, format!("Unity {EDITOR}"), detail)];
         if !installed {
             let install = if missing_hub {
-                self.button("setup-hub", "Set up Unity Hub", Some(Icon::ArrowLeft))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.setup.as_mut().unwrap().goto(SetupPage::UnityHub);
-                        cx.notify();
-                    }))
+                self.button(
+                    "setup-hub",
+                    self.c.language.ui("setup.set_up_unity_hub"),
+                    Some(Icon::ArrowLeft),
+                )
+                .on_click(cx.listener(|v, _, _, cx| {
+                    v.setup.as_mut().unwrap().goto(SetupPage::UnityHub);
+                    cx.notify();
+                }))
             } else {
-                self.button("open-hub", "Open Unity Hub", Some(Icon::ExternalLink))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        if let Err(e) = v
-                            .setup
-                            .as_mut()
-                            .unwrap()
-                            .open_url(INSTALL.to_owned(), false)
-                        {
-                            v.push_thrown_error(e, cx);
-                        }
-                    }))
+                self.button(
+                    "open-hub",
+                    self.c.language.ui("common.open_unity_hub"),
+                    Some(Icon::ExternalLink),
+                )
+                .on_click(cx.listener(|v, _, _, cx| {
+                    if let Err(e) = v
+                        .setup
+                        .as_mut()
+                        .unwrap()
+                        .open_url(INSTALL.to_owned(), false)
+                    {
+                        v.push_thrown_error(e, cx);
+                    }
+                }))
             };
             let check = self
                 .button(
                     "check-editor",
                     if busy {
-                        "Checking…"
+                        self.c.language.ui("common.checking")
                     } else {
-                        "Check installation"
+                        self.c.language.ui("common.check_installation")
                     },
                     Some(Icon::RefreshCw),
                 )
@@ -243,7 +267,7 @@ impl Page {
                         div()
                             .text_size(px(if s.inner <= 530. { 15. } else { 17. }))
                             .font_weight(FontWeight::BOLD)
-                            .child("Installed editors"),
+                            .child(self.c.language.ui("setup.installed_editors")),
                     )
                     .child(
                         div()
@@ -256,10 +280,16 @@ impl Page {
                     ),
             )
             .child(actions.when(s.inner <= 440., |d| d.w_full().justify_between()));
-        column().child(self.panel(rows))
-            .when(!installed && wizard.not_found_unity && !busy, |d| d.child(self.notice(
-                format!("Unity {EDITOR} was not found. Finish installing it in Unity Hub, then check again."))))
-            .child(title).child(self.panel(editors))
+        column()
+            .child(self.panel(rows))
+            .when(!installed && wizard.not_found_unity && !busy, |d| {
+                d.child(self.notice(self.c.language.message(
+                    "setup.editor_missing",
+                    crate::i18n::Values::new().var("version", (EDITOR).to_string()),
+                )))
+            })
+            .child(title)
+            .child(self.panel(editors))
     }
 
     fn locations(
@@ -275,7 +305,7 @@ impl Page {
         let (path, label, kind, icon, sample, warnings) = if backup {
             (
                 &d.project_backup_path,
-                "Backup location",
+                self.c.language.ui("settings.backup_location"),
                 PickKind::ProjectBackupPath,
                 Icon::Archive,
                 "MyWorld.zip",
@@ -284,7 +314,7 @@ impl Page {
         } else {
             (
                 &d.default_project_path,
-                "Project folder",
+                self.c.language.ui("common.project_folder"),
                 PickKind::ProjectDefaultPath,
                 Icon::Folder,
                 "MyWorld",
@@ -316,9 +346,9 @@ impl Page {
                             .gap(px(3.))
                             .text_size(px(13.))
                             .child(div().text_color(c.sub).child(if backup {
-                                "Example backup"
+                                self.c.language.ui("setup.example_backup")
                             } else {
-                                "Example project"
+                                self.c.language.ui("setup.example_project")
                             }))
                             .child(div().font_family("monospace").child(example)),
                     ),
@@ -346,14 +376,20 @@ impl Page {
         let route = line()
             .gap(px(if small { 6. } else { 12. }))
             .flex_wrap()
-            .child(badge(Icon::Globe, "Browser"))
+            .child(badge(Icon::Globe, self.c.language.ui("setup.browser")))
             .child(mark(Icon::ArrowRight, 16., c.sub))
             .child(if enabled {
                 badge(Icon::Boxes, "ALCOM")
             } else {
-                badge(Icon::ExternalLink, "System default")
+                badge(
+                    Icon::ExternalLink,
+                    self.c.language.ui("common.system_default"),
+                )
             });
-        let warning = "This computer name contains non-ASCII characters. Unity 2022 may have trouble with it.";
+        let warning = self
+            .c
+            .language
+            .ui("setup.computer_name_contains_non_ascii_characters");
         column()
             .child(self.panel(vec![toggle, Row::new("", "", route)]))
             .when(wizard.bad_hostname, |d| d.child(self.notice(warning)))
@@ -373,20 +409,24 @@ impl Page {
                     SetupPage::Appearance => (
                         Icon::Palette,
                         format!(
-                            "{:?} · {:?} · {}",
-                            v.theme_mode(),
-                            v.library.prefs.accent,
+                            "{} · {} · {}",
+                            match v.theme_mode() {
+                                ThemeMode::Dark => c.language.ui("common.dark"),
+                                ThemeMode::Light => c.language.ui("common.light"),
+                                ThemeMode::System => c.language.ui("common.system"),
+                            },
+                            v.library.prefs.accent.label(c.language),
                             if self.s.compact {
-                                "Compact"
+                                self.c.language.ui("common.compact")
                             } else {
-                                "Comfortable"
+                                self.c.language.ui("common.comfortable")
                             }
                         ),
                     ),
                     SetupPage::UnityHub => (
                         Icon::Box,
                         if d.unity_hub.is_empty() {
-                            "Set up later".into()
+                            self.c.language.ui("setup.set_up_later").into()
                         } else {
                             d.unity_hub.clone()
                         },
@@ -396,9 +436,10 @@ impl Page {
                         if wizard.recommended_installed() {
                             EDITOR.to_string()
                         } else {
-                            format!(
-                                "{} installed · Recommended version pending",
-                                d.unity_paths.len()
+                            self.c.language.message(
+                                "setup.editor_count",
+                                crate::i18n::Values::new()
+                                    .var("installed", (d.unity_paths.len()).to_string()),
                             )
                         },
                     ),
@@ -408,9 +449,9 @@ impl Page {
                         format!(
                             "{} · {}{}",
                             d.project_backup_path,
-                            Choice::backup(d).label(),
+                            Choice::backup(d).label(c.language),
                             if d.exclude_vpm_packages_from_backup {
-                                " · VPM packages excluded"
+                                self.c.language.ui("setup.vpm_packages_excluded")
                             } else {
                                 ""
                             }
@@ -419,16 +460,16 @@ impl Page {
                     SetupPage::SystemSetting => (
                         Icon::Link,
                         if d.use_alcom_for_vcc_protocol {
-                            "Open with ALCOM"
+                            self.c.language.ui("setup.open_with_alcom")
                         } else {
-                            "Use system default"
+                            self.c.language.ui("setup.use_system_default")
                         }
                         .into(),
                     ),
                 };
                 line()
                     .id(page.id())
-                    .control(label(Some(page)), c)
+                    .control(label(Some(page), self.c.language), c)
                     .flex_shrink_0()
                     .py(px(if self.s.compact { 9. } else { 14. }))
                     .when(index > 0, |d| d.border_t_1().border_color(c.border))
@@ -446,7 +487,7 @@ impl Page {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(label(Some(page))),
+                                    .child(label(Some(page), self.c.language)),
                             )
                             .child(
                                 div()

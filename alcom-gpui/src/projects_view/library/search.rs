@@ -175,19 +175,19 @@ impl ProjectsView {
         };
         let focused = search.is_focused(window);
         let placeholder: SharedString = if self.settings.is_some() {
-            "Search settings".into()
+            c.language.ui("library.search_settings").into()
         } else if self.logs.is_some() {
-            "Search logs".into()
+            c.language.ui("library.search_logs").into()
         } else if self.native_templates_open() {
-            "Search templates".into()
+            c.language.ui("library.search_templates").into()
         } else if self.native_users_open() {
-            "Search user packages".into()
+            c.language.ui("library.search_user_packages").into()
         } else if self.native_repositories_open() {
-            "Search repositories".into()
+            c.language.ui("library.search_repositories").into()
         } else if self.manage.is_some() {
-            "Search packages".into()
+            c.language.ui("library.search_packages").into()
         } else if self.language == Language::En {
-            "Search projects".into()
+            c.language.ui("library.search_projects").into()
         } else {
             self.tr("search:placeholder")
         };
@@ -255,7 +255,7 @@ impl ProjectsView {
                 )
                 .child(
                     c.button(clear, "", Some(Icon::X), Tone::Bare, 24.)
-                        .aria_label("Clear search")
+                        .aria_label(c.language.ui("settings.clear_search"))
                         .on_click(cx.listener(|this, _, w, cx| this.edit_search("", w, cx))),
                 );
         }

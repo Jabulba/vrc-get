@@ -35,7 +35,7 @@ impl Groups<'_> {
         if searching {
             // Keep options with their context, including conditional path
             // controls. The row hints never include environment values.
-            let mut text = format!("{} {title} {keywords}", tab.label());
+            let mut text = format!("{} {title} {keywords}", tab.label(c.language));
             if let Content::Panel(rows) = &content {
                 for row in rows {
                     text.push(' ');
@@ -56,12 +56,12 @@ impl Groups<'_> {
                 d.child(
                     line()
                         .id(title)
-                        .control(format!("{} · {title}", tab.label()), c)
+                        .control(format!("{} · {title}", tab.label(c.language)), c)
                         .text_size(px(15.))
                         .cursor_pointer()
                         .text_color(c.sub)
                         .gap(px(6.))
-                        .child(tab.label())
+                        .child(tab.label(c.language))
                         .child(mark(Icon::ChevronRight, 14., c.sub))
                         .hover(move |d| d.text_color(c.accent))
                         .on_click(cx.listener(move |v, _, _, cx| v.settings_tab(tab, cx))),
@@ -148,24 +148,28 @@ impl Page {
                 .text_size(px(if s.inner <= 380. { 12. } else { 13. }))
                 .text_color(c.sub)
                 .font_weight(FontWeight::MEDIUM)
-                .child("Project covers")
+                .child(self.c.language.ui("library.project_covers"))
                 .child(self.covers_toggle(&v.library.prefs, cx));
             groups.group(
                 Tab::Appearance,
-                "Project view",
-                "cards artwork library gallery list split project covers",
+                self.c.language.ui("settings.project_view"),
+                self.c.language.ui("settings.project_view_keywords"),
                 covers,
                 Content::Previews,
                 cx,
             );
-            let reset = div().child(self.link("Reset appearance", Icon::RotateCcw).on_click(
-                cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Reset, w, cx)),
-            ));
+            let reset = div().child(
+                self.link(
+                    self.c.language.ui("common.reset_appearance"),
+                    Icon::RotateCcw,
+                )
+                .on_click(cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Reset, w, cx))),
+            );
             let rows = self.interface(v, d, cx);
             groups.group(
                 Tab::Appearance,
-                "Interface",
-                "mint blue lilac display layout motion reset appearance light system dark comfortable compact",
+                self.c.language.ui("settings.interface"),
+                self.c.language.ui("settings.appearance_keywords"),
                 reset,
                 Content::Panel(rows),
                 cx,
@@ -219,7 +223,10 @@ impl Page {
                         Tone::Bare,
                         34.,
                     )
-                    .aria_label(format!("Open {title}"))
+                    .aria_label(self.c.language.message(
+                        "settings.open_path",
+                        crate::i18n::Values::new().var("title", (title).to_string()),
+                    ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.settings_form_mut()
                             .unwrap()
@@ -229,8 +236,11 @@ impl Page {
                 )
             })
             .child(
-                self.button(title, "Change", None)
-                    .aria_label(format!("Change {title}"))
+                self.button(title, self.c.language.ui("common.change"), None)
+                    .aria_label(self.c.language.message(
+                        "settings.change_path",
+                        crate::i18n::Values::new().var("title", (title).to_string()),
+                    ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(kind) = kind {
                             v.pick_path(kind, cx);
@@ -242,7 +252,7 @@ impl Page {
         Row::new(
             title,
             if path.is_empty() {
-                "Not detected"
+                self.c.language.ui("settings.not_detected")
             } else {
                 path
             },
@@ -276,9 +286,9 @@ impl Page {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c.accent)
                 .child(icon)
-                .child("Reloading…")
+                .child(self.c.language.ui("settings.reloading"))
         } else {
-            self.link("Reload Hub", Icon::RefreshCw)
+            self.link(self.c.language.ui("settings.reload_hub"), Icon::RefreshCw)
                 .on_click(cx.listener(|v, _, _, cx| {
                     v.settings_form_mut().unwrap().reload_unity_from_hub();
                     cx.notify();
@@ -288,13 +298,17 @@ impl Page {
             .gap(px(if s.inner <= 530. { 2. } else { 9. }))
             .child(reload)
             .child(
-                self.button("add-editor", "Add editor", Some(Icon::Plus))
-                    .h(px(31.))
-                    .px(px(10.))
-                    .when(busy, |d| d.opacity(0.5).unavailable())
-                    .when(!busy, |d| {
-                        d.on_click(cx.listener(|v, _, _, cx| v.pick_path(PickKind::Unity, cx)))
-                    }),
+                self.button(
+                    "add-editor",
+                    self.c.language.ui("common.add_editor"),
+                    Some(Icon::Plus),
+                )
+                .h(px(31.))
+                .px(px(10.))
+                .when(busy, |d| d.opacity(0.5).unavailable(self.c.language))
+                .when(!busy, |d| {
+                    d.on_click(cx.listener(|v, _, _, cx| v.pick_path(PickKind::Unity, cx)))
+                }),
             );
         let mut editors = vec![];
         for (index, (path, version, hub)) in d.unity_paths.iter().enumerate() {
@@ -312,7 +326,11 @@ impl Page {
                     .text_color(color)
                     .px(px(9.))
                     .py(px(3.))
-                    .child(if *hub { "Unity Hub" } else { "Manual" }),
+                    .child(if *hub {
+                        "Unity Hub"
+                    } else {
+                        self.c.language.ui("settings.manual")
+                    }),
             );
             if !hub {
                 let remove = Confirmation::Remove(path.clone(), version.clone());
@@ -324,9 +342,12 @@ impl Page {
                         Tone::BareDanger,
                         32.,
                     )
-                    .aria_label(format!("Remove Unity {version}"))
+                    .aria_label(self.c.language.message(
+                        "settings.remove_unity",
+                        crate::i18n::Values::new().var("version", (version).to_string()),
+                    ))
                     .debug_selector(move || format!("remove-editor-{index}"))
-                    .when(busy, |d| d.unavailable())
+                    .when(busy, |d| d.unavailable(self.c.language))
                     .when(!busy, |d| {
                         d.on_click(
                             cx.listener(move |v, _, w, cx| {
@@ -351,13 +372,15 @@ impl Page {
                 .text_color(c.sub)
                 .text_size(px(13.5))
                 .child(mark(Icon::Box, 18., c.sub))
-                .child("Looking for Unity editors…");
+                .child(self.c.language.ui("settings.looking_for_unity_editors"));
             editors.push(Row::new("", "", status));
         } else if editors.is_empty() {
             editors.push(
                 Row::new(
-                    "No editors found",
-                    "Reload Unity Hub or add an editor manually.",
+                    self.c.language.ui("settings.no_editors_found"),
+                    self.c
+                        .language
+                        .ui("settings.reload_unity_hub_add_editor_manually"),
                     div(),
                 )
                 .icon(Icon::Box),
@@ -375,7 +398,7 @@ impl Page {
         let mut hub = vec![
             location,
             self.select(
-                "Find Unity editors",
+                self.c.language.ui("settings.find_unity_editors"),
                 Choice::Hub(d.unity_hub_access_method),
                 crate::settings::HUB_ACCESS_METHODS.map(Choice::Hub),
                 cx,
@@ -391,10 +414,16 @@ impl Page {
             if v.env.config.get().unity_cli_path.is_some() {
                 hub.push(
                     Row::new(
-                        "CLI discovery",
-                        "Search the system path and default installation locations.",
-                        self.button("auto-cli", "Use automatic", None)
-                            .on_click(cx.listener(|v, _, _, cx| v.save_cli(None, cx))),
+                        self.c.language.ui("settings.cli_discovery"),
+                        self.c
+                            .language
+                            .ui("settings.search_system_path_default_installation_locations"),
+                        self.button(
+                            "auto-cli",
+                            self.c.language.ui("settings.use_automatic"),
+                            None,
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.save_cli(None, cx))),
                     )
                     .stack(380.),
                 );
@@ -409,8 +438,8 @@ impl Page {
         let (actions, editors) = self.editors(v, d, cx);
         groups.group(
             Tab::Unity,
-            "Editor installations",
-            "remove manual versions add editor reload hub",
+            self.c.language.ui("settings.editor_installations"),
+            self.c.language.ui("settings.editors_keywords"),
             actions,
             Content::Panel(editors),
             cx,
@@ -418,18 +447,18 @@ impl Page {
         let location = self.path("Unity Hub", &d.unity_hub, Some(PickKind::UnityHub), cx);
         let mut hub = self.hub_options(v, d, location, cx);
         hub.push(Row::new(
-            "Hub installation",
+            self.c.language.ui("settings.hub_installation"),
             if d.unity_hub.is_empty() {
-                "Unity Hub not found"
+                self.c.language.ui("editors.unity_hub_not_found")
             } else {
-                "Unity Hub detected"
+                self.c.language.ui("settings.unity_hub_detected")
             },
             self.button(
                 "recheck-hub",
                 if v.library.preferences.rechecking_hub {
-                    "Checking…"
+                    self.c.language.ui("common.checking")
                 } else {
-                    "Recheck"
+                    self.c.language.ui("common.recheck")
                 },
                 Some(Icon::RefreshCw),
             )
@@ -444,14 +473,18 @@ impl Page {
         groups.group(
             Tab::Unity,
             "Unity Hub",
-            "discovery method path executable cli recheck background configuration",
+            self.c.language.ui("settings.discovery_keywords"),
             div(),
             Content::Panel(hub),
             cx,
         );
         let args = match &d.default_unity_arguments {
-            None => "Use Unity defaults".into(),
-            Some(args) if args.is_empty() => "No additional arguments".into(),
+            None => self.c.language.ui("common.use_unity_defaults").into(),
+            Some(args) if args.is_empty() => self
+                .c
+                .language
+                .ui("settings.no_additional_arguments")
+                .into(),
             Some(args) => args
                 .iter()
                 .map(|arg| {
@@ -465,7 +498,7 @@ impl Page {
                 .join(" "),
         };
         let names = if d.unity_environment_variables.is_empty() {
-            "No overrides".into()
+            self.c.language.ui("settings.no_overrides").into()
         } else {
             d.unity_environment_variables
                 .keys()
@@ -475,24 +508,32 @@ impl Page {
         };
         let mut launch = vec![
             Row::new(
-                "Default launch arguments",
+                self.c.language.ui("settings.default_launch_arguments"),
                 args,
-                self.button("edit-arguments", "Edit", Some(Icon::Pencil))
-                    .aria_label("Edit launch arguments")
-                    .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(false, w, cx))),
+                self.button(
+                    "edit-arguments",
+                    self.c.language.ui("common.edit"),
+                    Some(Icon::Pencil),
+                )
+                .aria_label(self.c.language.ui("settings.edit_launch_arguments"))
+                .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(false, w, cx))),
             ),
             Row::new(
-                "Environment variables",
+                self.c.language.ui("common.environment_variables"),
                 names,
-                self.button("edit-variables", "Edit", Some(Icon::Pencil))
-                    .aria_label("Edit environment variables")
-                    .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(true, w, cx))),
+                self.button(
+                    "edit-variables",
+                    self.c.language.ui("common.edit"),
+                    Some(Icon::Pencil),
+                )
+                .aria_label(self.c.language.ui("settings.edit_environment_variables"))
+                .on_click(cx.listener(|v, _, w, cx| v.edit_launch_settings(true, w, cx))),
             ),
         ];
         if screen.is_linux() {
             launch.push(
                 self.select(
-                    "If libxml2 is missing",
+                    self.c.language.ui("settings.if_libxml2_is_missing"),
                     Choice::Xml(d.libxml2_missing_action),
                     crate::settings::libxml2_action_options(
                         d.libxml2_missing_action,
@@ -506,8 +547,8 @@ impl Page {
         }
         groups.group(
             Tab::Unity,
-            "Launching Unity",
-            "command line flags env edit",
+            self.c.language.ui("settings.launching_unity"),
+            self.c.language.ui("settings.launch_keywords"),
             div(),
             Content::Panel(launch),
             cx,
@@ -525,7 +566,7 @@ impl Page {
             }
         };
         let mut folder = self.path(
-            "Default project folder",
+            self.c.language.ui("common.default_project_folder"),
             &d.default_project_path,
             Some(PickKind::ProjectDefaultPath),
             cx,
@@ -535,7 +576,7 @@ impl Page {
             project_path_warning_keys(&d.default_project_path, windows, &global.app_data),
         );
         let sync = self.select(
-            "VCC project list sync",
+            self.c.language.ui("settings.vcc_project_list_sync"),
             Choice::Sync(d.project_list_sync_mode),
             [
                 SyncMode::AskForUser,
@@ -547,14 +588,14 @@ impl Page {
         );
         groups.group(
             Tab::Projects,
-            "Project folders",
-            "location directory path preserve removed ask trust",
+            self.c.language.ui("settings.project_folders"),
+            self.c.language.ui("settings.folders_keywords"),
             div(),
             Content::Panel(vec![folder, sync]),
             cx,
         );
         let mut backup = self.path(
-            "Backup location",
+            self.c.language.ui("settings.backup_location"),
             &d.project_backup_path,
             Some(PickKind::ProjectBackupPath),
             cx,
@@ -566,8 +607,8 @@ impl Page {
         let [format, exclude] = self.backup_options(d, cx);
         groups.group(
             Tab::Projects,
-            "Backups",
-            "folder path zip compression uncompressed",
+            self.c.language.ui("common.backups"),
+            self.c.language.ui("settings.backup_keywords"),
             div(),
             Content::Panel(vec![backup, format, exclude]),
             cx,
@@ -581,17 +622,17 @@ impl Page {
     ) -> [Row; 2] {
         let formats = crate::settings_surface::BACKUP_FORMATS;
         let format = self.select(
-            "Archive format",
+            self.c.language.ui("settings.archive_format"),
             Choice::backup(d),
             formats.map(Choice::Backup),
             cx,
         );
         let exclude = Row::new(
-            "Exclude VPM packages",
-            "Smaller backups rely on the same package versions still being available when you restore.",
+            self.c.language.ui("settings.exclude_vpm_packages"),
+            self.c.language.ui("settings.exclude_packages_hint"),
             self.toggle(
                 "exclude-packages",
-                "Exclude VPM packages",
+                self.c.language.ui("settings.exclude_vpm_packages"),
                 d.exclude_vpm_packages_from_backup,
                 cx,
                 |v, on, _| {
@@ -607,11 +648,11 @@ impl Page {
         use crate::packages::repositories::{CURATED_REPO_URL, OFFICIAL_REPO_URL};
         let c = self.c;
         let prerelease = Row::new(
-            "Show prereleases",
-            "When enabled, bulk upgrades include available betas by default.",
+            self.c.language.ui("common.show_prereleases"),
+            self.c.language.ui("packages.include_betas_hint"),
             self.toggle(
                 "show-prerelease",
-                "Show prereleases",
+                self.c.language.ui("common.show_prereleases"),
                 d.show_prerelease_packages,
                 cx,
                 |v, on, _| {
@@ -621,25 +662,33 @@ impl Page {
             ),
         );
         let cache = Row::new(
-            "Download cache",
-            "Remove downloaded archives. Installed packages stay in your projects.",
-            self.button("clear-cache", "Clear cache", Some(Icon::Trash2))
-                .on_click(cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Cache, w, cx))),
+            self.c.language.ui("settings.download_cache"),
+            self.c
+                .language
+                .ui("settings.remove_downloaded_archives_installed_packages_stay"),
+            self.button(
+                "clear-cache",
+                self.c.language.ui("common.clear_cache"),
+                Some(Icon::Trash2),
+            )
+            .on_click(cx.listener(|v, _, w, cx| v.confirm_setting(Confirmation::Cache, w, cx))),
         )
         .stack(380.);
         groups.group(
             Tab::Packages,
-            "Package updates",
-            "beta previews clear cache",
+            self.c.language.ui("settings.package_updates"),
+            self.c.language.ui("settings.cache_keywords"),
             div(),
             Content::Panel(vec![prerelease, cache]),
             cx,
         );
-        let action =
-            div().child(self.link("Repositories", Icon::ArrowRight).on_click(
-                cx.listener(|v, _, _, cx| v.open_resource(PackagesTab::Repositories, cx)),
-            ));
-        let notice = "These controls are experimental. Turning off a source removes it from Repositories and stops package updates from it.";
+        let action = div().child(
+            self.link(self.c.language.ui("common.repositories"), Icon::ArrowRight)
+                .on_click(
+                    cx.listener(|v, _, _, cx| v.open_resource(PackagesTab::Repositories, cx)),
+                ),
+        );
+        let notice = self.c.language.ui("settings.built_in_hint");
         let hint = Row::new(
             "",
             "",
@@ -652,11 +701,11 @@ impl Page {
                 .child(div().min_w_0().child(notice)),
         );
         let official = Row::new(
-            "VRChat Official",
+            self.c.language.ui("packages.vrchat_official"),
             OFFICIAL_REPO_URL,
             self.toggle(
                 "official-repo",
-                "VRChat Official",
+                self.c.language.ui("packages.vrchat_official"),
                 d.use_official_repository,
                 cx,
                 |v, on, _| {
@@ -667,11 +716,11 @@ impl Page {
         )
         .icon(Icon::BadgeCheck);
         let curated = Row::new(
-            "VRChat Curated",
+            self.c.language.ui("packages.vrchat_curated"),
             CURATED_REPO_URL,
             self.toggle(
                 "curated-repo",
-                "VRChat Curated",
+                self.c.language.ui("packages.vrchat_curated"),
                 d.use_curated_repository,
                 cx,
                 |v, on, _| {
@@ -683,8 +732,8 @@ impl Page {
         .icon(Icon::Gem);
         groups.group(
             Tab::Packages,
-            "Built-in repositories",
-            "experimental disable sources repository",
+            self.c.language.ui("settings.built_in_repositories"),
+            self.c.language.ui("settings.repository_keywords"),
             action,
             Content::Panel(vec![hint, official, curated]),
             cx,
@@ -698,16 +747,21 @@ impl Page {
         cx: &mut Context<ProjectsView>,
     ) -> Row {
         let schemes = if both {
-            "vcc:// and alcom://"
+            self.c.language.ui("setup.link_schemes")
         } else {
             "vcc://"
         };
         Row::new(
-            "Open repository links with ALCOM",
-            format!("Register {schemes} links when ALCOM starts."),
+            self.c
+                .language
+                .ui("settings.open_repository_links_with_alcom"),
+            self.c.language.message(
+                "settings.register_schemes",
+                crate::i18n::Values::new().var("schemes", (schemes).to_string()),
+            ),
             self.toggle(
                 "register-links",
-                "Register deep links",
+                self.c.language.ui("settings.register_deep_links"),
                 enabled,
                 cx,
                 |v, on, _| {
@@ -725,21 +779,25 @@ impl Page {
             let enabled = d.use_alcom_for_vcc_protocol;
             let register = self.repository_links(global.registers_alcom_scheme, enabled, cx);
             let install = Row::new(
-                "URL handlers",
+                self.c.language.ui("settings.url_handlers"),
                 "",
-                self.button("register-now", "Register now", Some(Icon::Link))
-                    .when(!enabled, |d| d.opacity(0.45).unavailable())
-                    .when(enabled, |d| {
-                        d.on_click(cx.listener(|v, _, _, cx| {
-                            v.settings.as_mut().unwrap().register_vcc_scheme_now();
-                            cx.notify();
-                        }))
-                    }),
+                self.button(
+                    "register-now",
+                    self.c.language.ui("settings.register_now"),
+                    Some(Icon::Link),
+                )
+                .when(!enabled, |d| d.opacity(0.45).unavailable(self.c.language))
+                .when(enabled, |d| {
+                    d.on_click(cx.listener(|v, _, _, cx| {
+                        v.settings.as_mut().unwrap().register_vcc_scheme_now();
+                        cx.notify();
+                    }))
+                }),
             );
             groups.group(
                 Tab::System,
-                "Repository links",
-                "integration protocol scheme deep links register now",
+                self.c.language.ui("settings.repository_links"),
+                self.c.language.ui("settings.links_keywords"),
                 div(),
                 Content::Panel(vec![register, install]),
                 cx,
@@ -753,8 +811,18 @@ impl Page {
                 Icon::ScrollText,
                 false,
             ),
-            ("Log folder", "vrc-get/gui-logs", Icon::FolderOpen, false),
-            ("VCC templates", "Templates", Icon::FolderOpen, true),
+            (
+                self.c.language.ui("logs.log_folder"),
+                "vrc-get/gui-logs",
+                Icon::FolderOpen,
+                false,
+            ),
+            (
+                self.c.language.ui("settings.vcc_templates"),
+                self.c.language.ui("common.templates"),
+                Icon::FolderOpen,
+                true,
+            ),
         ]
         .into_iter()
         .map(|(name, sub, icon, create)| {
@@ -780,8 +848,8 @@ impl Page {
         .collect();
         groups.group(
             Tab::System,
-            "Files and folders",
-            "directory configuration paths",
+            self.c.language.ui("settings.files_and_folders"),
+            self.c.language.ui("settings.path_keywords"),
             div(),
             Content::Panel(files),
             cx,
@@ -793,8 +861,12 @@ impl Page {
         let mut updates = vec![];
         let action = if global.check_for_updates {
             div().child(
-                self.button("check-alcom", "Check for updates", Some(Icon::RefreshCw))
-                    .on_click(cx.listener(|v, _, _, cx| v.check_for_update(cx))),
+                self.button(
+                    "check-alcom",
+                    self.c.language.ui("common.check_for_updates"),
+                    Some(Icon::RefreshCw),
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.check_for_update(cx))),
             )
         } else {
             line()
@@ -803,12 +875,19 @@ impl Page {
                 .text_size(px(13.))
                 .text_color(self.c.sub)
                 .child(mark(Icon::Info, 15., self.c.sub))
-                .child("App updates disabled in this build")
+                .child(
+                    self.c
+                        .language
+                        .ui("settings.app_updates_disabled_in_this_build"),
+                )
         };
         updates.push(
             Row::new(
                 "ALCOM",
-                format!("Version {} · GPUI", global.version),
+                self.c.language.message(
+                    "settings.version",
+                    crate::i18n::Values::new().var("version", (global.version).to_string()),
+                ),
                 action,
             )
             .icon(Icon::Box)
@@ -816,11 +895,11 @@ impl Page {
         );
         if global.check_for_updates {
             updates.push(Row::new(
-                "Receive beta updates",
-                "Get early ALCOM releases. Package prereleases have their own setting.",
+                self.c.language.ui("settings.receive_beta_updates"),
+                self.c.language.ui("settings.beta_hint"),
                 self.toggle(
                     "beta-updates",
-                    "Receive beta updates",
+                    self.c.language.ui("settings.receive_beta_updates"),
                     d.release_channel == "beta",
                     cx,
                     |v, on, _| {
@@ -832,28 +911,41 @@ impl Page {
         }
         groups.group(
             Tab::About,
-            "ALCOM updates",
-            "application release channel stable",
+            self.c.language.ui("settings.alcom_updates"),
+            self.c.language.ui("settings.updates_keywords"),
             div(),
             Content::Panel(updates),
             cx,
         );
         let info = [
-            ("Operating system", global.os_info.as_str()),
-            ("Architecture", global.arch.as_str()),
-            ("WebView", "Not used in GPUI"),
+            (
+                self.c.language.ui("settings.operating_system"),
+                global.os_info.as_str(),
+            ),
+            (
+                self.c.language.ui("settings.architecture"),
+                global.arch.as_str(),
+            ),
+            ("WebView", self.c.language.ui("settings.not_used_in_gpui")),
             ("ALCOM", global.version.as_str()),
-            ("Commit", global.commit_hash.as_deref().unwrap_or("Unknown")),
+            (
+                self.c.language.ui("settings.commit"),
+                global
+                    .commit_hash
+                    .as_deref()
+                    .unwrap_or(self.c.language.ui("common.unknown")),
+            ),
         ];
         let details = info
             .map(|(key, value)| format!("{key}  {value}"))
             .join("\n");
         let report = details.clone();
-        let copy = div().child(self.link("Copy details", Icon::Copy).on_click(cx.listener(
-            move |v, _, _, cx| {
-                v.copy_system_info(details.clone(), cx);
-            },
-        )));
+        let copy = div().child(
+            self.link(self.c.language.ui("settings.copy_details"), Icon::Copy)
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.copy_system_info(details.clone(), cx);
+                })),
+        );
         let rows = info
             .into_iter()
             .map(|(key, value)| {
@@ -872,35 +964,45 @@ impl Page {
             .collect();
         groups.group(
             Tab::About,
-            "System information",
-            "os version copy details",
+            self.c.language.ui("settings.system_information"),
+            self.c.language.ui("settings.system_keywords"),
             copy,
             Content::Panel(rows),
             cx,
         );
         let issue = Row::new(
-            "Issue tracker",
-            "Preview the details you can include with a bug report.",
-            self.button("issue", "Report an issue", Some(Icon::ScrollText))
-                .on_click(cx.listener(move |v, _, w, cx| {
-                    v.confirm_setting(Confirmation::Report(report.clone()), w, cx)
-                })),
+            self.c.language.ui("settings.issue_tracker"),
+            self.c
+                .language
+                .ui("settings.preview_details_can_include_bug_report"),
+            self.button(
+                "issue",
+                self.c.language.ui("common.report_an_issue"),
+                Some(Icon::ScrollText),
+            )
+            .on_click(cx.listener(move |v, _, w, cx| {
+                v.confirm_setting(Confirmation::Report(report.clone()), w, cx)
+            })),
         )
         .stack(380.);
         let licenses = Row::new(
-            "Open source licenses",
+            self.c.language.ui("settings.open_source_licenses"),
             "",
-            self.button("licenses", "Licenses", Some(Icon::BookOpen))
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.settings.as_mut().unwrap().licenses_open = true;
-                    v.library.preferences.license = None;
-                    cx.notify();
-                })),
+            self.button(
+                "licenses",
+                self.c.language.ui("settings.licenses"),
+                Some(Icon::BookOpen),
+            )
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.settings.as_mut().unwrap().licenses_open = true;
+                v.library.preferences.license = None;
+                cx.notify();
+            })),
         );
         groups.group(
             Tab::About,
-            "Help and licenses",
-            "notices support report issue",
+            self.c.language.ui("settings.help_and_licenses"),
+            self.c.language.ui("settings.help_keywords"),
             div(),
             Content::Panel(vec![issue, licenses]),
             cx,
@@ -1012,7 +1114,7 @@ impl Page {
             .gap(px(16.))
             .child(
                 line().child(
-                    self.link("Settings", Icon::ArrowLeft)
+                    self.link(self.c.language.ui("common.settings"), Icon::ArrowLeft)
                         .on_click(cx.listener(|v, _, _, cx| v.settings_tab(Tab::About, cx))),
                 ),
             )
@@ -1021,12 +1123,14 @@ impl Page {
                     .text_size(px(28.))
                     .line_height(px(36.))
                     .font_weight(FontWeight::BOLD)
-                    .child("Licenses"),
+                    .child(self.c.language.ui("settings.licenses")),
             )
             .child(
-                div()
-                    .text_color(c.sub)
-                    .child("Open a license to see its terms and the packages it covers."),
+                div().text_color(c.sub).child(
+                    self.c
+                        .language
+                        .ui("settings.open_license_see_terms_packages_covers"),
+                ),
             )
             .child(body)
     }

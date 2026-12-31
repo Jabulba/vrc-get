@@ -9,47 +9,53 @@ mod progress;
 use super::*;
 use crate::setup::SetupNav;
 
-fn label(page: Option<SetupPage>) -> &'static str {
+fn label(page: Option<SetupPage>, lang: crate::i18n::Language) -> &'static str {
     match page {
-        Some(SetupPage::Appearance) => "Appearance",
+        Some(SetupPage::Appearance) => lang.ui("common.appearance"),
         Some(SetupPage::UnityHub) => "Unity Hub",
-        Some(SetupPage::Unity) => "Unity editor",
-        Some(SetupPage::ProjectPath) => "Project folder",
-        Some(SetupPage::Backups) => "Backups",
-        Some(SetupPage::SystemSetting) => "Repository links",
-        None => "Review",
+        Some(SetupPage::Unity) => lang.ui("common.unity_editor"),
+        Some(SetupPage::ProjectPath) => lang.ui("common.project_folder"),
+        Some(SetupPage::Backups) => lang.ui("common.backups"),
+        Some(SetupPage::SystemSetting) => lang.ui("settings.repository_links"),
+        None => lang.ui("common.review"),
     }
 }
 
-fn heading(page: Option<SetupPage>) -> (&'static str, String) {
+fn heading(page: Option<SetupPage>, lang: crate::i18n::Language) -> (&'static str, String) {
     match page {
         Some(SetupPage::Appearance) => (
-            "Welcome to ALCOM",
-            "Set up your workspace for VRChat and Unity projects. You can change these preferences later in Settings.".into(),
+            lang.ui("setup.welcome_to_alcom"),
+            lang.ui("setup.welcome_hint").into(),
         ),
         Some(SetupPage::UnityHub) => (
-            "Connect Unity Hub",
-            "ALCOM uses Unity Hub to find your editors and install versions your projects need.".into(),
+            lang.ui("setup.connect_unity_hub"),
+            lang.ui("setup.hub_hint").into(),
         ),
         Some(SetupPage::Unity) => (
-            "Check your Unity editor",
-            format!("VRChat recommends Unity {}. Keep your other editors for projects that need them.", vrc_get_vpm::VRCHAT_RECOMMENDED_6000_0_UNITY),
+            lang.ui("setup.check_your_unity_editor"),
+            lang.message(
+                "setup.editor_recommendation",
+                crate::i18n::Values::new().var(
+                    "version",
+                    (vrc_get_vpm::VRCHAT_RECOMMENDED_6000_0_UNITY).to_string(),
+                ),
+            ),
         ),
         Some(SetupPage::ProjectPath) => (
-            "Choose a project folder",
-            "Choose the default location for new projects. You can pick a different folder when creating a project.".into(),
+            lang.ui("setup.choose_a_project_folder"),
+            lang.ui("setup.path_hint").into(),
         ),
         Some(SetupPage::Backups) => (
-            "Project backups",
-            "Choose where ALCOM saves your project archives and how much to compress them.".into(),
+            lang.ui("setup.project_backups"),
+            lang.ui("setup.backup_hint").into(),
         ),
         Some(SetupPage::SystemSetting) => (
-            "Open repository links",
-            "Send package repository links from your browser to ALCOM for review.".into(),
+            lang.ui("setup.open_repository_links"),
+            lang.ui("setup.links_hint").into(),
         ),
         None => (
-            "Your workspace is ready",
-            "Select a setting to make a change, or open your project library.".into(),
+            lang.ui("setup.your_workspace_is_ready"),
+            lang.ui("setup.ready_hint").into(),
         ),
     }
 }
@@ -110,7 +116,13 @@ impl ProjectsView {
             c
         };
         let exit = exit_palette
-            .button("exit-setup", "Exit setup", Some(Icon::X), Tone::Bare, 33.)
+            .button(
+                "exit-setup",
+                self.language.ui("setup.exit_setup"),
+                Some(Icon::X),
+                Tone::Bare,
+                33.,
+            )
             .debug_selector(|| "exit-setup".into())
             .text_size(px(if s.mobile { 12. } else { 13. }))
             .px(px(10.))
@@ -118,7 +130,7 @@ impl ProjectsView {
             .when(!busy, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| v.leave_setup(cx)))
             })
-            .when(busy, |b| b.unavailable().opacity(0.55));
+            .when(busy, |b| b.unavailable(self.language).opacity(0.55));
         let header = line()
             .justify_end()
             .flex_shrink_0()
@@ -133,7 +145,7 @@ impl ProjectsView {
             })
             .when(s.mobile, |d| d.absolute().top(px(15.)).right(px(s.pad)))
             .child(exit);
-        let (title, detail) = heading(nav.page);
+        let (title, detail) = heading(nav.page, c.language);
         let font = if width <= 370. {
             24.
         } else if s.mobile || short {
@@ -153,11 +165,14 @@ impl ProjectsView {
                     .font_weight(FontWeight::BOLD)
                     .text_color(c.accent)
                     .line_height(px(16.))
-                    .child(format!(
-                        "S T E P   {}   O F   {}",
-                        index + 1,
-                        nav.pages.len() + 1
-                    )),
+                    .child(
+                        c.language.message(
+                            "setup.step",
+                            Values::new()
+                                .var("step", (index + 1).to_string())
+                                .var("total", nav.pages.len().saturating_add(1).to_string()),
+                        ),
+                    ),
             )
             .child(
                 div()
@@ -187,13 +202,19 @@ impl ProjectsView {
                     .items_start()
                     .child(error.clone())
                     .child(
-                        page.button("retry-setup", "Retry", Some(Icon::RefreshCw))
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.setup.as_mut().unwrap().settings.load();
-                                cx.notify();
-                            })),
+                        page.button(
+                            "retry-setup",
+                            self.language.ui("common.retry"),
+                            Some(Icon::RefreshCw),
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.setup.as_mut().unwrap().settings.load();
+                            cx.notify();
+                        })),
                     ),
-                _ => div().text_color(c.sub).child("Loading settings…"),
+                _ => div()
+                    .text_color(c.sub)
+                    .child(self.language.ui("setup.loading_settings")),
             });
         let body = column()
             .id(("setup-body", index))
@@ -254,11 +275,11 @@ impl Page {
         let Self { c, s } = self;
         let height = if s.mobile { 38. } else { 42. };
         let label = match nav.page {
-            None => "Open projects",
+            None => self.c.language.ui("setup.open_projects"),
             Some(page) if page.is_finished(nav.flags) && nav.next_page().is_none() => {
-                "Return to review"
+                self.c.language.ui("setup.return_to_review")
             }
-            Some(_) => "Continue",
+            Some(_) => self.c.language.ui("common.continue"),
         };
         let next = c
             .button("setup-next", label, None, Tone::Primary, height)
@@ -266,7 +287,7 @@ impl Page {
             .px(px(if s.inner <= 370. { 11. } else { 20. }))
             .gap(px(10.))
             .child(mark(Icon::ArrowRight, 16., c.on_accent))
-            .when(disabled, |b| b.opacity(0.55).unavailable())
+            .when(disabled, |b| b.opacity(0.55).unavailable(self.c.language))
             .when(!disabled, |b| {
                 b.on_click(cx.listener(|v, _, _, cx| {
                     v.setup.as_mut().unwrap().next();
@@ -286,7 +307,7 @@ impl Page {
                 d.child(
                     c.button(
                         "setup-back",
-                        "Back",
+                        self.c.language.ui("common.back"),
                         Some(Icon::ArrowLeft),
                         Tone::Bare,
                         height,

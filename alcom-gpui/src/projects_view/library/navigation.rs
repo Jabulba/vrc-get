@@ -14,7 +14,7 @@ struct RevealFocus(Cell<Option<gpui::Bounds<Pixels>>>);
 
 pub(super) trait Control {
     fn control(self, label: impl Into<SharedString>, c: Palette) -> Self;
-    fn unavailable(self) -> Self;
+    fn unavailable(self, lang: Language) -> Self;
     fn keyboard_outline(self, color: gpui::Rgba) -> Self;
     fn reveal_on_tab(self) -> Self;
     fn scroll_controls(self, handle: &ScrollHandle) -> Self;
@@ -85,9 +85,9 @@ impl Control for Stateful<Div> {
             })
     }
 
-    fn unavailable(self) -> Self {
+    fn unavailable(self, lang: Language) -> Self {
         self.tab_stop(false)
-            .aria_description("Unavailable")
+            .aria_description(lang.ui("common.unavailable"))
             .cursor_default()
     }
 

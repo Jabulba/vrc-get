@@ -150,7 +150,8 @@ impl ProjectsView {
                     Ok(c) => ws.catalog = Some(Arc::new(c)),
                     Err(_) if refresh => v.push_toast(
                         ToastKind::Error,
-                        "Couldn’t refresh package sources. Showing cached packages.",
+                        v.language
+                            .ui("templates.couldnt_refresh_package_sources_showing_cached"),
                         cx,
                     ),
                     Err(e) => ws.error = Some(e.to_string()),
@@ -190,21 +191,26 @@ impl ProjectsView {
                     b.px(px(if s.inner < 322. { 5. } else { 10. }))
                         .text_size(px(12.5))
                 })
-                .when(!ready, |b| b.opacity(0.55).unavailable())
+                .when(!ready, |b| b.opacity(0.55).unavailable(c.language))
         };
         let actions = line()
             .gap(px(10.))
             .when(small, |d| d.w_full().justify_between())
             .child(
-                action("import-templates", "Import", Icon::FileDown, Tone::Solid)
-                    .when(ready, |b| {
-                        b.on_click(cx.listener(|v, _, _, cx| v.pick_template_files(false, cx)))
-                    }),
+                action(
+                    "import-templates",
+                    c.language.ui("common.import"),
+                    Icon::FileDown,
+                    Tone::Solid,
+                )
+                .when(ready, |b| {
+                    b.on_click(cx.listener(|v, _, _, cx| v.pick_template_files(false, cx)))
+                }),
             )
             .child(
                 action(
                     "create-template",
-                    "Create template",
+                    c.language.ui("templates.create_template"),
                     Icon::Plus,
                     Tone::Primary,
                 )
@@ -237,7 +243,7 @@ impl ProjectsView {
                     } else {
                         30.
                     }))
-                    .child("Templates"),
+                    .child(c.language.ui("common.templates")),
             )
             .child(actions);
         let page = column()
@@ -257,12 +263,15 @@ impl ProjectsView {
                     .gap(px(12.))
                     .mt(px(55.))
                     .text_color(c.sub)
-                    .child(err.cloned().unwrap_or_else(|| "Loading templates…".into()))
+                    .child(
+                        err.cloned()
+                            .unwrap_or_else(|| c.language.ui("projects.loading_templates").into()),
+                    )
                     .when(err.is_some(), |d| {
                         d.child(
                             c.button(
                                 "retry-templates",
-                                "Retry",
+                                c.language.ui("common.retry"),
                                 Some(Icon::RefreshCw),
                                 Tone::Solid,
                                 s.control,
@@ -290,8 +299,8 @@ impl ProjectsView {
             .scroll_controls(&ws.scroll)
             .pb(px(s.pad));
         for (category, label) in [
-            (Category::Builtin, "Built-in"),
-            (Category::Alcom, "Custom"),
+            (Category::Builtin, c.language.ui("common.built_in")),
+            (Category::Alcom, c.language.ui("common.custom")),
             (Category::Vcc, "VCC"),
         ] {
             let entries = rows
@@ -383,13 +392,13 @@ impl ProjectsView {
                             .font_weight(FontWeight::BOLD)
                             .text_color(c.text)
                             .text_size(px(19.))
-                            .child("No matching templates"),
+                            .child(c.language.ui("templates.no_matching_templates")),
                     )
-                    .child("Search by name, ID, Unity version or package.")
+                    .child(c.language.ui("templates.search_by_name_id_unity_version"))
                     .child(
                         c.button(
                             "clear-template-filters",
-                            "Clear filters",
+                            c.language.ui("common.clear_filters"),
                             Some(Icon::X),
                             Tone::Solid,
                             s.control,
@@ -458,11 +467,20 @@ fn mono(text: String, c: Palette) -> Div {
         .text_color(c.sub)
         .child(text)
 }
-fn date(value: Option<&str>) -> String {
+fn date(value: Option<&str>, lang: crate::i18n::Language) -> String {
     value
         .and_then(|s| s.parse::<jiff::Timestamp>().ok())
-        .map(|t| t.strftime("%b %-d, %Y").to_string())
-        .unwrap_or_else(|| "Unknown date".into())
+        .map(|t| {
+            t.strftime(match lang {
+                Language::En => "%b %-d, %Y",
+                Language::Ja | Language::ZhHans | Language::ZhHant => "%Y/%m/%d",
+                Language::Ko => "%Y. %m. %d.",
+                Language::Ru | Language::De => "%d.%m.%Y",
+                Language::Fr | Language::Es => "%d/%m/%Y",
+            })
+            .to_string()
+        })
+        .unwrap_or_else(|| lang.ui("templates.unknown_date").into())
 }
 fn note(text: impl Into<SharedString>, c: Palette) -> Div {
     div()

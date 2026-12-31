@@ -200,6 +200,7 @@ impl ToastData {
 /// One toast, rendered from theme tokens only.
 pub struct Toast<'a> {
     data: &'a ToastData,
+    language: crate::i18n::Language,
     on_close: Option<Rc<IndexAction>>,
     close_handle: Option<FocusHandle>,
 }
@@ -208,6 +209,7 @@ impl<'a> Toast<'a> {
     pub fn new(data: &'a ToastData) -> Self {
         Self {
             data,
+            language: crate::i18n::Language::En,
             on_close: None,
             close_handle: None,
         }
@@ -338,7 +340,7 @@ impl<'a> Toast<'a> {
         let close = div()
             .id(ElementId::named_usize("toast-close", id))
             .role(Role::Button)
-            .aria_label("Dismiss notification")
+            .aria_label(self.language.ui("errors.dismiss_notification"))
             .focus_visible(|d| d.opacity(1.0))
             .absolute()
             .top(spacing.toast_close_inset)
@@ -429,6 +431,7 @@ impl<'a> Toast<'a> {
 /// The toast container: bottom-right stack, oldest on top.
 pub struct ToastStack<'a> {
     toasts: &'a [ToastData],
+    language: crate::i18n::Language,
     on_close: Option<Rc<IndexAction>>,
     close_handles: Vec<FocusHandle>,
 }
@@ -437,6 +440,7 @@ impl<'a> ToastStack<'a> {
     pub fn new(toasts: &'a [ToastData]) -> Self {
         Self {
             toasts,
+            language: crate::i18n::Language::En,
             on_close: None,
             close_handles: Vec::new(),
         }
@@ -450,6 +454,10 @@ impl<'a> ToastStack<'a> {
     /// Focus handles for each toast's close button, in stack order
     /// (oldest first) — the library's close buttons are `<button>`s, so
     /// keyboard users tab to them.
+    pub(crate) fn language(mut self, language: crate::i18n::Language) -> Self {
+        self.language = language;
+        self
+    }
     pub fn close_handles(mut self, handles: &[FocusHandle]) -> Self {
         self.close_handles = handles.to_vec();
         self
@@ -476,6 +484,7 @@ impl<'a> ToastStack<'a> {
             let close_handles = &self.close_handles;
             stack = stack.children(self.toasts.iter().enumerate().map(|(index, data)| {
                 let mut toast = Toast::new(data);
+                toast.language = self.language;
                 if let Some(on_close) = on_close.clone() {
                     toast = toast.on_close(move |id, window, cx| on_close(id, window, cx));
                 }

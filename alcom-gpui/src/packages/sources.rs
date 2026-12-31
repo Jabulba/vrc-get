@@ -38,7 +38,7 @@ struct RepositoryFiles {
 }
 
 impl RepositoryFiles {
-    async fn read(paths: Vec<PathBuf>) -> Self {
+    async fn read(paths: Vec<PathBuf>, lang: crate::i18n::Language) -> Self {
         let mut list = String::new();
         let mut failed = 0;
         let mut loaded = 0;
@@ -55,19 +55,27 @@ impl RepositoryFiles {
             }
         }
         let origin = match paths.as_slice() {
-            [path] => format!(
-                "Opened from {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
+            [path] => lang.message(
+                "repositories.opened_from",
+                crate::i18n::Values::new().var(
+                    "name",
+                    (path.file_name().unwrap_or_default().to_string_lossy()).to_string(),
+                ),
             ),
-            _ => format!("Read {loaded} of {} repository lists.", paths.len()),
+            _ => lang.message(
+                "repositories.read_files",
+                crate::i18n::Values::new()
+                    .var("loaded", (loaded).to_string())
+                    .var("total", (paths.len()).to_string()),
+            ),
         };
         let error = match failed {
-            0 if list.trim().is_empty() => Some("The repository list is empty.".into()),
+            0 if list.trim().is_empty() => {
+                Some(lang.ui("repositories.the_repository_list_is_empty").into())
+            }
             0 => None,
-            1 => Some("One file could not be read. Choose a UTF-8 repository list.".into()),
-            n => Some(format!(
-                "{n} files could not be read. Choose UTF-8 repository lists."
-            )),
+
+            n => Some(lang.quantity("repositories.unreadable", n)),
         };
         Self {
             list,
@@ -451,18 +459,19 @@ fn redact(url: &str, names: &[String]) -> String {
     link.to_string()
 }
 pub(crate) fn descriptor(
+    lang: crate::i18n::Language,
     input: &str,
     extra: &[HeaderRow],
 ) -> Result<TauriRepositoryDescriptor, &'static str> {
-    const BAD_URL: &str = "Enter an HTTP or HTTPS URL, VCC link or ALCOM link.";
+    let bad_url = lang.ui("repositories.enter_http_https_url_vcc_link");
     if input.trim().lines().count() != 1 {
-        return Err(BAD_URL);
+        return Err(bad_url);
     }
-    let link = Url::parse(input.trim()).map_err(|_| BAD_URL)?;
+    let link = Url::parse(input.trim()).map_err(|_| bad_url)?;
     let (mut url, mut rows) = if matches!(link.scheme(), "http" | "https") {
         (link, Vec::new())
     } else {
-        let info = alcom_core::deep_link::parse_add_repository_link(&link).ok_or(BAD_URL)?;
+        let info = alcom_core::deep_link::parse_add_repository_link(&link).ok_or(bad_url)?;
         // The shared parser collects into a map. Reject repeated fields
         // before a duplicated header can silently overwrite its first value.
         if link
@@ -471,7 +480,7 @@ pub(crate) fn descriptor(
             .count()
             != info.headers().len()
         {
-            return Err("Header names must be unique.");
+            return Err(lang.ui("repositories.header_names_must_be_unique"));
         }
         let rows = info
             .headers()
@@ -484,13 +493,13 @@ pub(crate) fn descriptor(
         (info.url().clone(), rows)
     };
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(BAD_URL);
+        return Err(bad_url);
     }
     url.set_fragment(None);
     rows.extend_from_slice(extra);
     let validation = repositories::validate_headers(&rows);
     if validation.invalid_names {
-        return Err("Use a valid header name without spaces.");
+        return Err(lang.ui("repositories.use_valid_header_name_without_spaces"));
     }
     if validation.invalid_values
         || rows.iter().any(|r| {
@@ -499,13 +508,13 @@ pub(crate) fn descriptor(
                 .any(|ch| ch.is_ascii_control() && ch != '\t')
         })
     {
-        return Err("Header values cannot contain control characters.");
+        return Err(lang.ui("repositories.header_values_cannot_contain_control_characters"));
     }
     let mut names = HashSet::new();
     for row in &rows {
         let name = row.name.trim();
         if !name.is_empty() && !names.insert(name.to_ascii_lowercase()) {
-            return Err("Header names must be unique.");
+            return Err(lang.ui("repositories.header_names_must_be_unique"));
         }
     }
     Ok(TauriRepositoryDescriptor {
@@ -515,7 +524,7 @@ pub(crate) fn descriptor(
 }
 
 /// Never paint pasted link credentials, including partially typed links.
-pub(crate) fn masked_input(text: &str) -> String {
+pub(crate) fn masked_input(lang: crate::i18n::Language, text: &str) -> String {
     text.lines()
         .map(|line| {
             if line
@@ -525,15 +534,18 @@ pub(crate) fn masked_input(text: &str) -> String {
                     scheme.eq_ignore_ascii_case("vcc") || scheme.eq_ignore_ascii_case("alcom")
                 })
             {
-                descriptor(line, &[])
+                descriptor(lang, line, &[])
                     .map(|d| {
                         if d.headers.is_empty() {
                             d.url.to_string()
                         } else {
-                            format!("{}  ·  Headers included", d.url)
+                            lang.message(
+                                "repositories.hidden_headers",
+                                crate::i18n::Values::new().var("url", (d.url).to_string()),
+                            )
                         }
                     })
-                    .unwrap_or_else(|_| "Invalid repository link".into())
+                    .unwrap_or_else(|_| lang.ui("repositories.invalid_repository_link").into())
             } else {
                 line.to_owned()
             }
@@ -552,9 +564,13 @@ impl PackagesScreen {
         self.enter_source(repo.url.into(), repo.headers);
         self.sources.origin = Some(
             if scheme == "vcc" {
-                "Opened from a VCC link."
+                self.env
+                    .language()
+                    .ui("repositories.opened_from_a_vcc_link")
             } else {
-                "Opened from an ALCOM link."
+                self.env
+                    .language()
+                    .ui("repositories.opened_from_an_alcom_link")
             }
             .into(),
         );
@@ -567,7 +583,7 @@ impl PackagesScreen {
         else {
             return;
         };
-        let Ok(repo) = descriptor(url, rows) else {
+        let Ok(repo) = descriptor(self.env.language(), url, rows) else {
             return;
         };
         self.enter_source(repo.url.to_string(), repo.headers);
@@ -617,8 +633,9 @@ impl PackagesScreen {
     pub(crate) fn read_repository_files(&mut self, paths: Vec<PathBuf>) {
         self.clear_review();
         self.enter_list(String::new());
+        let lang = self.env.language();
         self.sources.reading =
-            Some(self.spawn_op(async move { Ok(RepositoryFiles::read(paths).await) }));
+            Some(self.spawn_op(async move { Ok(RepositoryFiles::read(paths, lang).await) }));
     }
 
     pub(crate) fn reading_list(&self) -> bool {
@@ -636,8 +653,7 @@ impl PackagesScreen {
     pub(super) fn retry_import(&mut self) {
         if self.sources.native {
             // The text and its indices are unchanged, so keep unchecked rows.
-            self.sources.error =
-                Some("Couldn’t finish the import. Review the list and try again.".into());
+            self.sources.error = Some(self.env.language().ui("repositories.import_failed").into());
             self.show_import_list();
         } else {
             self.dialog = None;
@@ -672,7 +688,7 @@ impl PackagesScreen {
             if line.is_empty() {
                 continue;
             }
-            match descriptor(line, &[]) {
+            match descriptor(self.env.language(), line, &[]) {
                 Ok(repo) => {
                     parsed.repositories.push(repo);
                     self.sources.lines.push(idx + 1);
@@ -682,7 +698,12 @@ impl PackagesScreen {
         }
         if parsed.repositories.is_empty() {
             if self.sources.invalid.is_empty() {
-                self.sources.error = Some("Enter at least one repository URL.".into());
+                self.sources.error = Some(
+                    self.env
+                        .language()
+                        .ui("repositories.enter_at_least_one_repository_url")
+                        .into(),
+                );
             } else {
                 self.dialog = Some(PackagesDialog::Import(ImportDialog::ConfirmingPackages {
                     pairs: vec![],

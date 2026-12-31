@@ -86,11 +86,11 @@ impl ProjectsView {
         {
             let label: SharedString = if self.language == Language::En {
                 match key {
-                    SortingKey::Name => "Name",
-                    SortingKey::Type => "Type",
+                    SortingKey::Name => c.language.ui("common.name"),
+                    SortingKey::Type => c.language.ui("common.type"),
                     SortingKey::Unity => "Unity",
-                    SortingKey::CreatedAt => "Added",
-                    SortingKey::LastModified => "Last modified",
+                    SortingKey::CreatedAt => c.language.ui("common.added"),
+                    SortingKey::LastModified => c.language.ui("common.last_modified"),
                 }
                 .into()
             } else {
@@ -103,7 +103,13 @@ impl ProjectsView {
             heading = heading.child(
                 div()
                     .id(("sort-by", key as usize))
-                    .control(format!("Sort by {label}"), c)
+                    .control(
+                        c.language.message(
+                            "library.sort_by",
+                            crate::i18n::Values::new().var("label", (label).to_string()),
+                        ),
+                        c,
+                    )
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -218,7 +224,7 @@ impl ProjectsView {
                     let (icon, label) = self.kind(p);
                     metadata(icon, c.sub, label)
                 }
-                SortingKey::Unity => match unavailable(p) {
+                SortingKey::Unity => match unavailable(p, c.language) {
                     None => div().child(p.unity().to_owned()),
                     Some(label) => div().text_color(c.warning).child(label),
                 },

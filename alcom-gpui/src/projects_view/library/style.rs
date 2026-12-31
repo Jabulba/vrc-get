@@ -5,6 +5,7 @@ use gpui::{Rgba, rgb, rgba};
 
 #[derive(Clone, Copy)]
 pub(in crate::projects_view) struct Palette {
+    pub language: Language,
     pub motion: bool,
     pub base: Rgba,
     pub nav: Rgba,
@@ -93,6 +94,19 @@ impl Size {
     }
 }
 
+pub(super) trait AccentLabel {
+    fn label(self, lang: Language) -> &'static str;
+}
+impl AccentLabel for LibraryAccent {
+    fn label(self, lang: Language) -> &'static str {
+        lang.ui(match self {
+            Self::Mint => "library.mint",
+            Self::Blue => "library.blue",
+            Self::Lilac => "library.lilac",
+        })
+    }
+}
+
 impl Palette {
     pub fn new(dark: bool, accent: LibraryAccent) -> Self {
         let color = |d, l| rgb(if dark { d } else { l });
@@ -102,6 +116,7 @@ impl Palette {
             LibraryAccent::Lilac => (color(0xc7aeff, 0x7344bc), color(0x27114b, 0xffffff)),
         };
         Self {
+            language: Language::En,
             motion: true,
             base: color(0x0f1116, 0xf6f8fa),
             nav: color(0x15181f, 0xffffff),

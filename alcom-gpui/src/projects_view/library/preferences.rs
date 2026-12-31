@@ -40,14 +40,14 @@ impl Tab {
         Self::About,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self, lang: crate::i18n::Language) -> &'static str {
         match self {
-            Self::Appearance => "Appearance",
+            Self::Appearance => lang.ui("common.appearance"),
             Self::Unity => "Unity",
-            Self::Projects => "Projects",
-            Self::Packages => "Packages",
-            Self::System => "System",
-            Self::About => "About",
+            Self::Projects => lang.ui("common.projects"),
+            Self::Packages => lang.ui("common.packages"),
+            Self::System => lang.ui("common.system"),
+            Self::About => lang.ui("common.about"),
         }
     }
 
@@ -186,17 +186,18 @@ impl ProjectsView {
                                 div()
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(18.))
-                                    .child("No matching settings"),
+                                    .child(c.language.ui("settings.no_matching_settings")),
                             )
                             .child(
-                                div()
-                                    .text_color(c.sub)
-                                    .child("Try a different setting or category."),
+                                div().text_color(c.sub).child(
+                                    c.language
+                                        .ui("settings.try_a_different_setting_or_category"),
+                                ),
                             )
                             .child(
                                 c.button(
                                     "clear-settings",
-                                    "Clear search",
+                                    c.language.ui("settings.clear_search"),
                                     Some(Icon::X),
                                     Tone::Solid,
                                     s.control,
@@ -222,7 +223,7 @@ impl ProjectsView {
                     .child(
                         c.button(
                             "retry-settings",
-                            "Retry",
+                            c.language.ui("common.retry"),
                             Some(Icon::RefreshCw),
                             Tone::Solid,
                             s.control,
@@ -237,24 +238,17 @@ impl ProjectsView {
                 div()
                     .mt(px(28.))
                     .text_color(c.sub)
-                    .child("Loading settings…"),
+                    .child(c.language.ui("setup.loading_settings")),
             ),
         };
         root.child(body)
     }
 
     fn path_warning(&self, key: &'static str) -> String {
-        match (self.language, key) {
-            (Language::En, "settings:warning:whitespace") => {
-                "Spaces in a project path can cause problems with Unity and other tools.".into()
-            }
-            (Language::En, "settings:warning:non-ascii") => {
-                "Unity may have trouble with non-ASCII characters in a Windows path.".into()
-            }
-            (Language::En, "settings:warning:in-app-data") => {
-                "Windows can delete AppData when you reset the PC. Choose a folder outside AppData."
-                    .into()
-            }
+        match key {
+            "settings:warning:whitespace" => self.language.ui("settings.spaces_warning").into(),
+            "settings:warning:non-ascii" => self.language.ui("settings.non_ascii_warning").into(),
+            "settings:warning:in-app-data" => self.language.ui("settings.appdata_warning").into(),
             _ => self
                 .env
                 .locales
@@ -270,9 +264,17 @@ impl ProjectsView {
             self.library.preferences.rechecking_hub = false;
             if let Some(found) = found {
                 if !found {
-                    self.push_toast(ToastKind::Warning, "Unity Hub not found", cx);
+                    self.push_toast(
+                        ToastKind::Warning,
+                        self.language.ui("editors.unity_hub_not_found"),
+                        cx,
+                    );
                 } else {
-                    self.push_toast(ToastKind::Success, "Unity Hub detected", cx);
+                    self.push_toast(
+                        ToastKind::Success,
+                        self.language.ui("settings.unity_hub_detected"),
+                        cx,
+                    );
                 }
             }
         }
@@ -319,7 +321,7 @@ impl Page {
                 30.
             }))
             .line_height(px(if s.compact || s.pad <= 15. { 31. } else { 36. }))
-            .child("Settings");
+            .child(self.c.language.ui("common.settings"));
         let area = v.workspace_search(search, c, s, w, cx);
         let config = v.env.config.get();
         let links = v
@@ -333,7 +335,11 @@ impl Page {
         let run = c
             .button(
                 "run-setup",
-                if resume { "Resume setup" } else { "Run setup" },
+                if resume {
+                    self.c.language.ui("settings.resume_setup")
+                } else {
+                    self.c.language.ui("settings.run_setup")
+                },
                 Some(Icon::Sparkles),
                 Tone::Solid,
                 s.control,
@@ -367,12 +373,12 @@ impl Page {
             let ink = if active { c.accent } else { c.sub };
             line()
                 .id(("settings-tab", tab as usize))
-                .control(tab.label(), c)
+                .control(tab.label(c.language), c)
                 .role(gpui::Role::Tab)
                 .aria_selected(active)
                 .gap(px(7.))
                 .justify_center()
-                .debug_selector(move || format!("settings-{}", tab.label()))
+                .debug_selector(move || format!("settings-{}", tab.label(Language::En)))
                 .text_color(ink)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(if grid {
@@ -401,7 +407,7 @@ impl Page {
                 })
                 .when(!active, |d| d.hover(move |d| d.text_color(c.text)))
                 .when(s.inner > 650., |d| d.child(mark(tab.icon(), 16., ink)))
-                .child(tab.label())
+                .child(tab.label(c.language))
                 .cursor_pointer()
                 .on_click(cx.listener(move |v, _, _, cx| v.settings_tab(tab, cx)))
         };

@@ -51,8 +51,8 @@ impl Dialog {
         self.action = Some((submit, label.into(), enabled));
         self
     }
-    fn progress(label: String, locked: bool) -> Self {
-        let mut dialog = Self::new("Repositories", div().child(label));
+    fn progress(lang: Language, label: String, locked: bool) -> Self {
+        let mut dialog = Self::new(lang.ui("common.repositories"), div().child(label));
         dialog.locked = locked;
         dialog
     }
@@ -118,7 +118,11 @@ impl ProjectsView {
             Submit::Copy => {
                 let value = screen.export_preview();
                 self.dismiss_resource_dialog(window, cx);
-                self.copy_source(value, "Repository list copied", cx);
+                self.copy_source(
+                    value,
+                    self.language.ui("repositories.repository_list_copied"),
+                    cx,
+                );
             }
         }
         cx.notify();
@@ -187,14 +191,14 @@ impl ProjectsView {
                         .find(&remove.id)
                         .and_then(|r| r.url)
                         .unwrap_or(&remove.id);
-                    let message = "Installed packages stay in your projects. To get updates from this source again, add the repository back.";
+                    let message = c.language.ui("repositories.remove_hint");
                     let body = column()
                         .gap(px(16.))
                         .child(identity(&remove.display_name, &remove.id, url, c))
                         .child(div().text_color(c.sub).child(message));
-                    Dialog::new("Remove repository?", body).action(
+                    Dialog::new(c.language.ui("repositories.remove_repository"), body).action(
                         Submit::Remove,
-                        "Remove repository",
+                        c.language.ui("common.remove_repository"),
                         true,
                     )
                 }
@@ -206,7 +210,7 @@ impl ProjectsView {
             buttons.push(
                 c.button(
                     "save-repositories",
-                    "Save file",
+                    c.language.ui("repositories.save_file"),
                     None,
                     Tone::Solid,
                     s.control,
@@ -233,7 +237,7 @@ impl ProjectsView {
                     s.control,
                 )
                 .debug_selector(|| "submit-source".into())
-                .when(!enabled, |d| d.opacity(0.45).unavailable())
+                .when(!enabled, |d| d.opacity(0.45).unavailable(c.language))
                 .when(enabled, |d| {
                     d.on_click(cx.listener(move |this, _, window, cx| {
                         this.submit_source(action, window, cx)
@@ -248,7 +252,11 @@ impl ProjectsView {
                 focus,
                 width: if dialog.wide { 550. } else { 465. },
                 locked: dialog.locked,
-                cancel: if export { "Close" } else { "Cancel" },
+                cancel: if export {
+                    c.language.ui("common.close")
+                } else {
+                    c.language.ui("common.cancel")
+                },
                 buttons,
             },
             c,
@@ -272,11 +280,11 @@ impl ProjectsView {
                 rows,
             } => {
                 let screen = self.packages.as_ref().unwrap();
-                let validation = descriptor(url, rows);
+                let validation = descriptor(c.language, url, rows);
                 let input = self.source_field(
                     screen.url_fh.as_ref().unwrap(),
                     "https://",
-                    masked_input(url),
+                    masked_input(c.language, url),
                     c,
                     window,
                     cx,
@@ -289,14 +297,16 @@ impl ProjectsView {
                             .child(
                                 line()
                                     .justify_between()
-                                    .child(caption("Repository URL"))
+                                    .child(caption(c.language.ui("repositories.repository_url")))
                                     .child(self.paste_button(false, c, cx)),
                             )
                             .child(input)
                             .child(note(
                                 c,
                                 screen.sources.origin.clone().unwrap_or_else(|| {
-                                    "Paste a repository URL, VCC link or ALCOM link.".into()
+                                    c.language
+                                        .ui("repositories.paste_repository_url_vcc_link_alcom")
+                                        .into()
                                 }),
                             )),
                     )
@@ -312,36 +322,45 @@ impl ProjectsView {
                     .as_ref()
                     .is_ok_and(|repo| !repo.headers.is_empty())
                 {
-                    body = body.child(note(
-                        c,
-                        "Reviewing this source sends the request headers to it.",
-                    ));
+                    body = body.child(note(c, c.language.ui("repositories.header_warning")));
                 } else if screen.sources.error.is_none() {
-                    body = body.child(note(
-                        c,
-                        "You’ll review the package list before adding this source.",
-                    ));
+                    body = body.child(note(c, c.language.ui("repositories.review_hint")));
                 }
-                Dialog::new("Add repository", body).action(
+                Dialog::new(c.language.ui("common.add_repository"), body).action(
                     Submit::Review,
-                    "Review packages",
+                    c.language.ui("common.review_packages"),
                     validation.is_ok(),
                 )
             }
-            AddRepositoryDialog::Downloading => {
-                Dialog::progress("Downloading package list…".into(), false)
-            }
-            AddRepositoryDialog::Adding => Dialog::progress("Adding repository…".into(), true),
+            AddRepositoryDialog::Downloading => Dialog::progress(
+                c.language,
+                c.language
+                    .ui("repositories.downloading_package_list")
+                    .into(),
+                false,
+            ),
+            AddRepositoryDialog::Adding => Dialog::progress(
+                c.language,
+                c.language.ui("repositories.adding_repository").into(),
+                true,
+            ),
             AddRepositoryDialog::Duplicated {
                 duplicated_name, ..
             } => Dialog::new(
-                "Already added",
-                div().child(format!(
-                    "{} is already in the list.",
-                    duplicate_name(duplicated_name)
+                c.language.ui("packages.already_added"),
+                div().child(c.language.message(
+                    "repositories.duplicate",
+                    crate::i18n::Values::new().var(
+                        "name",
+                        (duplicate_name(duplicated_name, c.language)).to_string(),
+                    ),
                 )),
             )
-            .action(Submit::Edit, "Edit repository", true),
+            .action(
+                Submit::Edit,
+                c.language.ui("repositories.edit_repository"),
+                true,
+            ),
             AddRepositoryDialog::Confirming { info, url, headers } => {
                 let body = column()
                     .gap(px(15.))
@@ -350,24 +369,23 @@ impl ProjectsView {
                             .child(identity(&info.display_name, &info.id, url, c))
                             .child(
                                 c.button("edit-source", "", Some(Icon::Pencil), Tone::Bare, 35.)
-                                    .aria_label("Edit repository")
+                                    .aria_label(c.language.ui("repositories.edit_repository"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_source(Submit::Edit, window, cx)
                                     })),
                             ),
                     )
-                    .child(note(
-                        c,
-                        format!(
-                            "Repository ID · {}{}",
-                            info.id,
-                            if headers.is_empty() {
-                                ""
-                            } else {
-                                " · With headers"
-                            }
-                        ),
-                    ))
+                    .child(note(c, {
+                        let mut id = c.language.message(
+                            "repositories.repository_id_value",
+                            Values::new().var("id", info.id.clone()),
+                        );
+                        if !headers.is_empty() {
+                            id.push_str(" · ");
+                            id.push_str(c.language.ui("repositories.with_headers"));
+                        }
+                        id
+                    }))
                     .child(
                         column()
                             .gap(px(8.))
@@ -376,7 +394,7 @@ impl ProjectsView {
                                     .gap(px(7.))
                                     .text_size(px(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Packages")
+                                    .child(c.language.ui("common.packages"))
                                     .child(
                                         caption(info.packages.len().to_string())
                                             .bg(c.soft)
@@ -392,23 +410,21 @@ impl ProjectsView {
                                 cx,
                             )),
                     );
-                Dialog::new("Review repository", body).wide().action(
-                    Submit::Add,
-                    "Add repository",
-                    true,
-                )
+                Dialog::new(c.language.ui("repositories.review_repository"), body)
+                    .wide()
+                    .action(Submit::Add, c.language.ui("common.add_repository"), true)
             }
         }
     }
     fn paste_button(&self, list: bool, c: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         line()
             .id("paste-source")
-            .control("Paste", c)
+            .control(c.language.ui("common.paste"), c)
             .text_size(px(13.))
             .text_color(c.accent)
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
-            .child("Paste")
+            .child(c.language.ui("common.paste"))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     if list {
@@ -449,7 +465,7 @@ impl ProjectsView {
             .child(
                 line()
                     .id("toggle-source-headers")
-                    .control("Request headers", c)
+                    .control(c.language.ui("repositories.request_headers"), c)
                     .aria_expanded(open)
                     .debug_selector(|| "headers-toggle".into())
                     .cursor_pointer()
@@ -463,13 +479,13 @@ impl ProjectsView {
                         14.,
                         c.text,
                     ))
-                    .child(caption("Request headers"))
+                    .child(caption(c.language.ui("repositories.request_headers")))
                     .child(note(
                         c,
                         if rows.iter().any(|r| !r.name.is_empty()) {
-                            "Included"
+                            c.language.ui("repositories.included")
                         } else {
-                            "Optional"
+                            c.language.ui("common.optional")
                         },
                     ))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -490,7 +506,7 @@ impl ProjectsView {
         for (i, row) in rows.iter().enumerate() {
             let name = self.source_field(
                 &fields[header_fh_index(i, false)],
-                "Header name",
+                c.language.ui("repositories.header_name"),
                 row.name.clone(),
                 c,
                 window,
@@ -498,7 +514,7 @@ impl ProjectsView {
             );
             let value = self.source_field(
                 &fields[header_fh_index(i, true)],
-                "Value",
+                c.language.ui("common.value"),
                 "•".repeat(row.value.chars().count().min(32)),
                 c,
                 window,
@@ -506,7 +522,10 @@ impl ProjectsView {
             );
             let remove =
                 c.button(("remove-header", i), "", Some(Icon::X), Tone::Bare, 31.)
-                    .aria_label(format!("Remove header {}", i + 1))
+                    .aria_label(c.language.message(
+                        "repositories.remove_header",
+                        crate::i18n::Values::new().var("number", (i + 1).to_string()),
+                    ))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let screen = this.packages.as_mut().unwrap();
                         if let Some(PackagesDialog::AddRepository(
@@ -537,7 +556,7 @@ impl ProjectsView {
             line().child(
                 c.button(
                     "add-header",
-                    "Add header",
+                    c.language.ui("repositories.add_header"),
                     Some(Icon::Plus),
                     Tone::Bare,
                     25.,
@@ -596,11 +615,11 @@ impl ProjectsView {
                 gpui::Role::TextInput
             })
             .aria_label(if list {
-                "Repository list"
+                c.language.ui("repositories.repository_list")
             } else if header {
                 placeholder
             } else {
-                "Repository URL"
+                c.language.ui("repositories.repository_url")
             })
             // The visible value has already masked request header credentials.
             .aria_value(value.clone())
@@ -714,10 +733,11 @@ impl ProjectsView {
         let n = value.lines().count();
         let mut body = column()
             .gap(px(16.))
-            .child(div().text_color(c.sub).child(format!(
-                "{n} custom {} in display order. Built-in sources are excluded.",
-                if n == 1 { "repository" } else { "repositories" }
-            )))
+            .child(
+                div()
+                    .text_color(c.sub)
+                    .child(c.language.quantity("repositories.export_summary", n)),
+            )
             .child(
                 column()
                     .gap(px(7.))
@@ -745,34 +765,34 @@ impl ProjectsView {
             let yes = screen.sources.include_headers;
             let controls = line()
                 .id("save-source-headers")
-                .control("Include request header values in saved file", c)
+                .control(
+                    c.language
+                        .ui("repositories.include_request_header_values_saved_file"),
+                    c,
+                )
                 .role(gpui::Role::CheckBox)
                 .aria_toggled(yes.into())
                 .cursor_pointer()
                 .gap(px(9.))
                 .child(check(c, yes, false))
-                .child(caption("Include request header values in saved file"))
+                .child(caption(
+                    c.language
+                        .ui("repositories.include_request_header_values_saved_file"),
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.packages.as_mut().unwrap().sources.include_headers = !yes;
                     cx.notify();
                 }));
             let hint = if yes {
-                note(
-                    c,
-                    "The file may contain credentials. Keep it private. Copies stay redacted.",
-                )
-                .text_color(c.warning)
+                note(c, c.language.ui("repositories.credentials_warning")).text_color(c.warning)
             } else {
-                note(
-                    c,
-                    "Header values are replaced with REDACTED. Enter them again after importing.",
-                )
+                note(c, c.language.ui("repositories.redaction_hint"))
             };
             body = body.child(column().gap(px(7.)).child(controls).child(hint));
         }
-        Dialog::new("Export repositories", body).action(
+        Dialog::new(c.language.ui("repositories.export_repositories"), body).action(
             Submit::Copy,
-            "Copy list",
+            c.language.ui("repositories.copy_list"),
             !screen.repository_busy(),
         )
     }
@@ -789,13 +809,20 @@ impl ProjectsView {
             ImportDialog::ConfirmingList { .. }
                 if self.packages.as_ref().unwrap().reading_list() =>
             {
-                Dialog::progress("Reading repository lists…".into(), false)
+                Dialog::progress(
+                    c.language,
+                    c.language
+                        .ui("repositories.reading_repository_lists")
+                        .into(),
+                    false,
+                )
             }
             ImportDialog::ConfirmingList { .. } => {
                 let field = self.source_field(
                     state.import_focus.as_ref().unwrap(),
-                    "One URL or repository link per line",
-                    masked_input(&state.list),
+                    c.language
+                        .ui("repositories.one_url_repository_link_per_line"),
+                    masked_input(c.language, &state.list),
                     c,
                     window,
                     cx,
@@ -803,12 +830,11 @@ impl ProjectsView {
                 let body = column()
                     .gap(px(14.))
                     .child(
-                        div()
-                            .text_color(c.sub)
-                            .child(state.origin.clone().unwrap_or_else(|| {
-                                "Open a .alcomrepositories file or paste one URL or link per line."
-                                    .into()
-                            })),
+                        div().text_color(c.sub).child(
+                            state.origin.clone().unwrap_or_else(|| {
+                                c.language.ui("repositories.import_hint").into()
+                            }),
+                        ),
                     )
                     .child(
                         column()
@@ -816,7 +842,7 @@ impl ProjectsView {
                             .child(
                                 line()
                                     .justify_between()
-                                    .child(caption("Repository list"))
+                                    .child(caption(c.language.ui("repositories.repository_list")))
                                     .child(self.paste_button(true, c, cx)),
                             )
                             .child(field),
@@ -828,7 +854,7 @@ impl ProjectsView {
                         line().child(
                             c.button(
                                 "pick-source-list",
-                                "Open file",
+                                c.language.ui("common.open_file"),
                                 Some(Icon::FolderOpen),
                                 Tone::Solid,
                                 34.,
@@ -839,17 +865,27 @@ impl ProjectsView {
                             })),
                         ),
                     );
-                Dialog::new("Import repositories", body).action(
+                Dialog::new(c.language.ui("repositories.import_repositories"), body).action(
                     Submit::ReviewList,
-                    "Review list",
+                    c.language.ui("repositories.review_list"),
                     !state.list.trim().is_empty(),
                 )
             }
             ImportDialog::Downloading { downloaded, total } => Dialog::progress(
-                format!("Checking repositories… {downloaded} of {total}"),
+                c.language,
+                c.language.message(
+                    "repositories.checking",
+                    crate::i18n::Values::new()
+                        .var("downloaded", (downloaded).to_string())
+                        .var("total", (total).to_string()),
+                ),
                 false,
             ),
-            ImportDialog::Adding => Dialog::progress("Adding repositories…".into(), true),
+            ImportDialog::Adding => Dialog::progress(
+                c.language,
+                c.language.ui("repositories.adding_repositories").into(),
+                true,
+            ),
             ImportDialog::ConfirmingPackages { pairs, open } => {
                 self.import_review(pairs, *open, c, cx)
             }
@@ -869,7 +905,10 @@ impl ProjectsView {
             .map(|&line| {
                 (
                     line,
-                    format!("Line {line} · Invalid repository URL or headers."),
+                    c.language.message(
+                        "repositories.invalid_line",
+                        crate::i18n::Values::new().var("line", (line).to_string()),
+                    ),
                 )
             })
             .collect::<Vec<_>>();
@@ -885,14 +924,31 @@ impl ProjectsView {
                     let reason = match result {
                         Download::Duplicated {
                             duplicated_name, ..
-                        } => format!(
-                            "{} is already in the list.",
-                            duplicate_name(duplicated_name)
+                        } => c.language.message(
+                            "repositories.duplicate",
+                            crate::i18n::Values::new().var(
+                                "name",
+                                (duplicate_name(duplicated_name, c.language)).to_string(),
+                            ),
                         ),
-                        Download::BadUrl => "Invalid repository URL.".into(),
-                        _ => "Could not download this repository.".into(),
+                        Download::BadUrl => {
+                            c.language.ui("repositories.invalid_repository_url").into()
+                        }
+                        _ => c
+                            .language
+                            .ui("repositories.could_not_download_this_repository")
+                            .into(),
                     };
-                    skipped.push((line, format!("Line {line} · {host} — {reason}")));
+                    skipped.push((
+                        line,
+                        c.language.message(
+                            "repositories.line_error",
+                            crate::i18n::Values::new()
+                                .var("line", (line).to_string())
+                                .var("host", (host).to_string())
+                                .var("reason", (reason).to_string()),
+                        ),
+                    ));
                     continue;
                 }
             };
@@ -902,7 +958,13 @@ impl ProjectsView {
             ready += 1;
             let checkbox = line()
                 .id(("source-import-check", i))
-                .control(format!("Import {}", info.display_name), c)
+                .control(
+                    c.language.message(
+                        "repositories.import_named",
+                        crate::i18n::Values::new().var("name", (info.display_name).to_string()),
+                    ),
+                    c,
+                )
                 .role(gpui::Role::CheckBox)
                 .aria_toggled(yes.into())
                 .debug_selector(move || format!("source-import-check-{i}"))
@@ -938,7 +1000,10 @@ impl ProjectsView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(info.display_name.clone()),
                 )
-                .child(note(c, format!("· {}", package_count(info.packages.len()))))
+                .child(note(
+                    c,
+                    format!("· {}", package_count(info.packages.len(), c.language)),
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(PackagesDialog::Import(ImportDialog::ConfirmingPackages {
                         open,
@@ -949,15 +1014,15 @@ impl ProjectsView {
                         cx.notify();
                     }
                 }));
-            let meta = format!(
-                "{}{}",
-                source.url,
-                if source.headers.is_empty() {
-                    ""
-                } else {
-                    " · With headers"
-                }
-            );
+            let meta = if source.headers.is_empty() {
+                source.url.to_string()
+            } else {
+                format!(
+                    "{} · {}",
+                    source.url,
+                    c.language.ui("repositories.with_headers")
+                )
+            };
             sources = sources.child(
                 column()
                     .border_t_1()
@@ -978,14 +1043,18 @@ impl ProjectsView {
         skipped.sort_by_key(|(line, _)| *line);
         let summary = line()
             .justify_between()
-            .child(caption(format!(
-                "{ready} ready · {} skipped",
-                skipped.len()
-            )))
+            .child(caption(
+                c.language.message(
+                    "repositories.review_totals",
+                    crate::i18n::Values::new()
+                        .var("ready", (ready).to_string())
+                        .var("skipped", (skipped.len()).to_string()),
+                ),
+            ))
             .child(
                 c.button(
                     "edit-source-list",
-                    "Edit list",
+                    c.language.ui("repositories.edit_list"),
                     Some(Icon::Pencil),
                     Tone::Bare,
                     35.,
@@ -1009,11 +1078,13 @@ impl ProjectsView {
                             .gap(px(4.))
                             .rounded(px(9.))
                             .bg(rgb(0xefbd79).opacity(0.08))
-                            .child(caption("Skipped").text_color(if c.card.r < 0.5 {
-                                rgb(0xefbd79)
-                            } else {
-                                rgb(0x875111)
-                            }))
+                            .child(caption(c.language.ui("repositories.skipped")).text_color(
+                                if c.card.r < 0.5 {
+                                    rgb(0xefbd79)
+                                } else {
+                                    rgb(0x875111)
+                                },
+                            ))
                             .children(
                                 skipped
                                     .into_iter()
@@ -1021,26 +1092,21 @@ impl ProjectsView {
                             ),
                     )
                 });
-        Dialog::new("Review import", body).wide().action(
-            Submit::Import,
-            format!(
-                "Add {selected} {}",
-                if selected == 1 {
-                    "repository"
-                } else {
-                    "repositories"
-                }
-            ),
-            selected > 0,
-        )
+        Dialog::new(c.language.ui("repositories.review_import"), body)
+            .wide()
+            .action(
+                Submit::Import,
+                c.language.quantity("repositories.add_count", selected),
+                selected > 0,
+            )
     }
 }
 
-fn duplicate_name(name: &str) -> &str {
+fn duplicate_name(name: &str, lang: crate::i18n::Language) -> &str {
     match name {
-        OFFICIAL_REPO_ID => "VRChat Official",
-        CURATED_REPO_ID => "VRChat Curated",
-        "" => "This repository",
+        OFFICIAL_REPO_ID => lang.ui("packages.vrchat_official"),
+        CURATED_REPO_ID => lang.ui("packages.vrchat_curated"),
+        "" => lang.ui("repositories.this_repository"),
         _ => name,
     }
 }

@@ -296,7 +296,7 @@ async fn manual_offers_and_locked_stages_have_only_applicable_controls(cx: &mut 
         "Installing update",
         "Relaunching ALCOM",
     ] {
-        assert_eq!(title(&flow), stage);
+        assert_eq!(title(&flow, Language::En), stage);
         seed(cx, flow.clone());
         assert!(cx.debug_bounds("update-dismiss").is_none());
         cx.simulate_keystrokes("escape");
@@ -395,7 +395,7 @@ fn transfers_report_real_bytes_without_inventing_a_percentage() {
         .apply_progress(bytes, None)
         .apply_progress(2_000_000, Some(0));
     assert_eq!(
-        content::transfer(unknown),
+        content::transfer(unknown, Language::En),
         (
             format!("{:.1} MB received", (bytes + 2_000_000) as f64 / 1e6),
             None
@@ -403,7 +403,7 @@ fn transfers_report_real_bytes_without_inventing_a_percentage() {
     );
     let known = initial.apply_progress(29_000_000, Some(100_000_000));
     assert_eq!(
-        content::transfer(known),
+        content::transfer(known, Language::En),
         ("29.0 of 100.0 MB · 29%".into(), Some(0.29))
     );
 }

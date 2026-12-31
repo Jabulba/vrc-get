@@ -65,7 +65,11 @@ impl ProjectsView {
                 let (details, command) = match solution {
                     Libxml2Solution::Bundled => {
                         let button = p
-                            .button("use-bundled", "Use bundled libxml2", Tone::Solid)
+                            .button(
+                                "use-bundled",
+                                self.language.ui("migration.use_bundled_libxml2"),
+                                Tone::Solid,
+                            )
                             .on_click(
                                 cx.listener(|v, _, _, cx| v.unity_dependency_use_bundled(cx)),
                             );
@@ -94,10 +98,14 @@ impl ProjectsView {
                             let button = p
                                 .button(
                                     "save-package",
-                                    if saving { "Saving…" } else { "Save package" },
+                                    if saving {
+                                        self.language.ui("migration.saving")
+                                    } else {
+                                        self.language.ui("migration.save_package")
+                                    },
                                     Tone::Solid,
                                 )
-                                .when(saving, |b| b.opacity(0.55).unavailable())
+                                .when(saving, |b| b.opacity(0.55).unavailable(self.language))
                                 .when(!saving, |b| {
                                     b.on_click(cx.listener(move |v, _, _, cx| {
                                         v.unity_dependency_save_package(i, cx)
@@ -118,7 +126,7 @@ impl ProjectsView {
                 };
                 card = card.child(details.when_some(command, |d, command| {
                     let copy = p
-                        .button("copy-command", "Copy", Tone::Solid)
+                        .button("copy-command", self.language.ui("common.copy"), Tone::Solid)
                         .on_click(cx.listener({
                             let command = command.clone();
                             move |v, _, _, cx| {

@@ -112,7 +112,7 @@ impl ProjectsView {
                         } else {
                             30.
                         }))
-                        .child("User packages"),
+                        .child(c.language.ui("common.user_packages")),
                 )
                 .when(!empty, |d| d.child(self.add_packages_button(c, s, cx))),
         );
@@ -134,11 +134,12 @@ impl ProjectsView {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(18.))
-                            .child("No user packages"),
+                            .child(c.language.ui("local.no_user_packages")),
                     )
                     .child(
                         div().text_color(c.sub).text_size(px(14.)).child(
-                            "Add a local package folder to make it available to your projects.",
+                            c.language
+                                .ui("local.add_local_package_folder_make_available"),
                         ),
                     )
                     .child(self.add_packages_button(c, s, cx).mt(px(10.))),
@@ -161,21 +162,23 @@ impl ProjectsView {
                 div()
                     .text_size(px(if mobile || s.compact { 17. } else { 19. }))
                     .font_weight(FontWeight::BOLD)
-                    .child("Local folders"),
+                    .child(c.language.ui("local.local_folders")),
             )
             .child(
                 line()
                     .id("show-local-packages")
-                    .control("Show in Manage", c)
+                    .control(c.language.ui("local.show_in_manage"), c)
                     .role(gpui::Role::Switch)
                     .aria_toggled(shown.into())
-                    .when(screen.local.saving_visibility(), |d| d.unavailable())
+                    .when(screen.local.saving_visibility(), |d| {
+                        d.unavailable(c.language)
+                    })
                     .text_size(px(if mobile { 12. } else { 13. }))
                     .text_color(c.sub)
                     .font_weight(FontWeight::MEDIUM)
                     .gap(px(10.))
                     .cursor_pointer()
-                    .child("Show in Manage")
+                    .child(c.language.ui("local.show_in_manage"))
                     .child(resources::switch(c, shown))
                     .when(screen.local.saving_visibility(), |d| d.opacity(0.6))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -207,19 +210,12 @@ impl ProjectsView {
                 .child(message)
         };
         if !shown {
-            scroll = scroll.child(notice(
-                "Only installed copies appear in Manage while user packages are hidden.".into(),
-            ));
+            scroll = scroll.child(notice(c.language.ui("local.visibility_hint").into()));
         }
         if matches!(self.state, ProjectListState::Failed(_)) {
-            scroll = scroll.child(notice(
-                "Project usage is unavailable. Refresh the project library to try again.".into(),
-            ));
+            scroll = scroll.child(notice(c.language.ui("local.usage_error").into()));
         } else if skipped > 0 {
-            scroll = scroll.child(notice(format!(
-                "Couldn’t check {skipped} {}. Usage counts include only readable projects.",
-                if skipped == 1 { "project" } else { "projects" }
-            )));
+            scroll = scroll.child(notice(c.language.quantity("local.skipped", skipped)));
         }
         let mut card = column()
             .border_1()
@@ -229,14 +225,21 @@ impl ProjectsView {
             .flex_shrink_0()
             .overflow_hidden();
         if rows.rows.is_empty() {
+            let retry = matches!(loaded, TabLoad::Failed(_));
             let (title, description, action) = match loaded {
-                TabLoad::Failed(err) => ("Couldn’t load user packages", err.as_str(), "Retry"),
-                TabLoad::NotLoaded | TabLoad::Loading => ("Loading user packages…", "", ""),
-                _ if pending => ("Checking projects…", "", ""),
+                TabLoad::Failed(err) => (
+                    c.language.ui("local.couldnt_load_user_packages"),
+                    err.as_str(),
+                    c.language.ui("common.retry"),
+                ),
+                TabLoad::NotLoaded | TabLoad::Loading => {
+                    (c.language.ui("local.loading_user_packages"), "", "")
+                }
+                _ if pending => (c.language.ui("local.checking_projects"), "", ""),
                 _ => (
-                    "No matching packages",
-                    "Try a different name, folder, package ID or project.",
-                    "Clear filters",
+                    c.language.ui("local.no_matching_packages"),
+                    c.language.ui("local.try_different_name_folder_package_id"),
+                    c.language.ui("common.clear_filters"),
                 ),
             };
             card = card.child(
@@ -255,18 +258,14 @@ impl ProjectsView {
                             c.button(
                                 "reset-local",
                                 action,
-                                Some(if action == "Retry" {
-                                    Icon::RefreshCw
-                                } else {
-                                    Icon::X
-                                }),
+                                Some(if retry { Icon::RefreshCw } else { Icon::X }),
                                 Tone::Solid,
                                 s.control,
                             )
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     let screen = this.packages.as_mut().unwrap();
-                                    if action == "Retry" {
+                                    if retry {
                                         screen.load_user_packages();
                                     } else {
                                         screen.set_search(String::new());
@@ -309,14 +308,14 @@ impl ProjectsView {
         let busy = self.packages.as_ref().unwrap().local_busy();
         c.button(
             "add-local-folders",
-            "Add packages",
+            c.language.ui("local.add_packages"),
             Some(Icon::FolderPlus),
             Tone::Primary,
             s.control,
         )
         .when(s.inner < 700., |b| b.px(px(10.)).text_size(px(13.)))
         .when(s.inner < 365., |b| b.px(px(7.)).text_size(px(12.)))
-        .when(busy, |b| b.opacity(0.5).unavailable())
+        .when(busy, |b| b.opacity(0.5).unavailable(c.language))
         .when(!busy, |b| {
             b.on_click(cx.listener(|this, _, _, cx| {
                 this.packages.as_mut().unwrap().start_add_user_packages();
@@ -365,13 +364,13 @@ impl ProjectsView {
         let ink = if open { c.accent } else { c.sub };
         let count = row.installed.len();
         let usage = if pending {
-            "Checking…".into()
+            c.language.ui("common.checking").into()
         } else {
             match count {
-                0 if !state.usage_known() => "Unknown".to_owned(),
-                0 => "Unused".to_owned(),
-                1 => "1 project".into(),
-                n => format!("{n} projects"),
+                0 if !state.usage_known() => c.language.ui("common.unknown").to_owned(),
+                0 => c.language.ui("library.unused").to_owned(),
+
+                n => c.language.quantity("local.projects", n),
             }
         };
         let usage = line()
@@ -502,7 +501,7 @@ impl ProjectsView {
                         Tone::Bare,
                         s.control,
                     )
-                    .aria_label("Open package folder")
+                    .aria_label(c.language.ui("local.open_package_folder"))
                     .on_click(
                         cx.listener(move |this, _, _, _| this.menu_open_directory(folder.clone())),
                     ),
@@ -516,7 +515,7 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
-                .aria_label("Package actions")
+                .aria_label(c.language.ui("packages.package_actions"))
                 .on_click(cx.listener(move |this, e: &gpui::ClickEvent, w, cx| {
                     this.open_local_menu(&menu, e.position(), false, w, cx)
                 })),
@@ -560,13 +559,17 @@ impl ProjectsView {
                     .gap(px(7.))
                     .text_size(px(12.5))
                     .text_color(c.sub)
-                    .child("Package ID")
+                    .child(c.language.ui("common.package_id"))
                     .child(code(id.clone(), c).text_color(c.text))
                     .child(
                         c.button("local-copy-id", "", Some(Icon::Copy), Tone::Bare, 25.)
-                            .aria_label("Copy package ID")
+                            .aria_label(c.language.ui("local.copy_package_id"))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy_local(id.clone(), "Package ID copied", cx)
+                                this.copy_local(
+                                    id.clone(),
+                                    c.language.ui("common.package_id_copied"),
+                                    cx,
+                                )
                             })),
                     ),
             )
@@ -589,7 +592,7 @@ impl ProjectsView {
                 line().flex_shrink_0().child(
                     c.button(
                         "choose-local-project",
-                        "Add to project",
+                        c.language.ui("local.add_to_project"),
                         Some(Icon::Plus),
                         Tone::Active,
                         32.,
@@ -612,7 +615,7 @@ impl ProjectsView {
             .child(intro);
         if !row.installed.is_empty() {
             if row.ambiguous {
-                let note = "Several folders provide this ID and version. Installed copies match all of them.";
+                let note = c.language.ui("local.multiple_paths");
                 details = details.child(
                     div()
                         .mt(px(10.))
@@ -674,7 +677,14 @@ impl ProjectsView {
                 list = list.child(
                     line()
                         .id(("local-project", i))
-                        .control(format!("Manage {}", collection::title(p)), c)
+                        .control(
+                            c.language.message(
+                                "local.manage_named",
+                                crate::i18n::Values::new()
+                                    .var("name", (collection::title(p)).to_string()),
+                            ),
+                            c,
+                        )
                         .flex_shrink_0()
                         .cursor_pointer()
                         .gap(px(if s.inner <= 790. { 10. } else { 13. }))
@@ -708,7 +718,7 @@ impl ProjectsView {
                                 .when(!mobile, |d| {
                                     d.w(px(if s.inner <= 670. { 74. } else { 82. }))
                                 })
-                                .when(s.inner > 365., |d| d.child("Manage"))
+                                .when(s.inner > 365., |d| d.child(c.language.ui("common.manage")))
                                 .child(mark(Icon::ArrowRight, 15., c.sub)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {

@@ -64,13 +64,17 @@ pub(crate) fn project_action(
     key: &'static str,
 ) -> MenuItem {
     let (label, icon) = match key {
-        "projects:menuitem:open directory" => ("Open directory", Icon::FolderOpen),
+        "projects:menuitem:open directory" => {
+            (language.ui("library.open_directory"), Icon::FolderOpen)
+        }
         "projects:menuitem:copy project" => ("Copy project", Icon::Copy),
         "projects:set project display name" => ("Set display name", Icon::Pencil),
         "projects:remove project" => ("Remove project", Icon::Trash2),
-        "projects:menuitem:backup" => ("Make backup", Icon::Archive),
+        "projects:menuitem:backup" => (language.ui("library.make_backup"), Icon::Archive),
         "projects:menuitem:change launch options" => ("Launch options", Icon::SlidersHorizontal),
-        "projects:menuitem:forget unity path" => ("Forget Unity path", Icon::RotateCcw),
+        "projects:menuitem:forget unity path" => {
+            (language.ui("library.forget_unity_path"), Icon::RotateCcw)
+        }
         _ => return MenuItem::new(locales.t(language, key, &Values::new()).into_owned()),
     };
     let item = if language == Language::En {

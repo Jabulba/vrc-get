@@ -24,47 +24,72 @@ impl Modal {
             .px(px(self.pad))
             .py(px(self.body_padding()));
         let message = |text: String| div().min_w_0().text_color(c.sub).child(text);
-        let channel = if v.updates.beta { "beta" } else { "stable" };
+
         match flow {
             UpdateFlow::Idle => body,
             UpdateFlow::Checking => body
-                .child(message(format!("Checking the {channel} channel…")))
+                .child(message(
+                    self.c
+                        .language
+                        .ui(if v.updates.beta {
+                            "updates.check_beta"
+                        } else {
+                            "updates.check_stable"
+                        })
+                        .to_string(),
+                ))
                 .child(self.progress(None)),
             UpdateFlow::Confirming(update) => body
                 .child(self.release_notes(notes, cx))
                 .when(!shows_download_button(update.status), |body| {
                     body.child(self.guidance(v, update))
                 }),
-            UpdateFlow::UpToDate => body.child(message(format!(
-                "There are no newer releases on the {channel} channel."
-            ))),
-            UpdateFlow::CheckFailed => body.child(self.error(format!(
-                "Couldn’t get release information. Check your connection and try again. \
-                 You’re still running ALCOM {}.",
-                v.app_version
+            UpdateFlow::UpToDate => body.child(message(
+                self.c
+                    .language
+                    .ui(if v.updates.beta {
+                        "updates.latest_beta"
+                    } else {
+                        "updates.latest_stable"
+                    })
+                    .to_string(),
+            )),
+            UpdateFlow::CheckFailed => body.child(self.error(self.c.language.message(
+                "updates.check_error",
+                crate::i18n::Values::new().var("version", (v.app_version).to_string()),
             ))),
             UpdateFlow::InstallFailed { update, problem } => {
                 let detail = match problem {
-                    InstallProblem::Interrupted => {
-                        "The download stopped before it finished. Check your connection and try again."
-                    }
-                    InstallProblem::Verification => {
-                        "The downloaded file failed verification. ALCOM did not install it."
-                    }
-                    InstallProblem::Installation => {
-                        "The installer could not finish. Check the logs for details before trying again."
-                    }
-                    InstallProblem::Expired => {
-                        "Check again to review the latest release before installing."
-                    }
+                    InstallProblem::Interrupted => self
+                        .c
+                        .language
+                        .ui("updates.download_stopped_before_finished_check_connection"),
+                    InstallProblem::Verification => self
+                        .c
+                        .language
+                        .ui("updates.downloaded_file_failed_verification_alcom_did"),
+                    InstallProblem::Installation => self
+                        .c
+                        .language
+                        .ui("updates.installer_could_not_finish_check_logs"),
+                    InstallProblem::Expired => self
+                        .c
+                        .language
+                        .ui("updates.check_again_review_latest_release_before"),
                 };
-                body.child(self.error(format!(
-                    "{detail} You’re still running ALCOM {}.",
-                    update.current_version
-                )))
+                body.child(
+                    self.error(
+                        self.c.language.message(
+                            "updates.install_error",
+                            crate::i18n::Values::new()
+                                .var("detail", (detail).to_string())
+                                .var("version", (update.current_version).to_string()),
+                        ),
+                    ),
+                )
             }
             UpdateFlow::Downloading { update, progress } => {
-                let (amount, fraction) = transfer(*progress);
+                let (amount, fraction) = transfer(*progress, c.language);
                 let version = div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("ALCOM {}", update.latest_version));
@@ -78,25 +103,29 @@ impl Modal {
                 )
                 .child(self.progress(fraction))
                 .child(message(
-                    "Keep ALCOM open. It will restart when the update is installed.".into(),
+                    self.c
+                        .language
+                        .ui("updates.keep_alcom_open_will_restart_update")
+                        .into(),
                 ))
             }
             UpdateFlow::Installing { update } => body
-                .child(message(format!(
-                    "Installing ALCOM {}. Keep the app open until it restarts.",
-                    update.latest_version
+                .child(message(self.c.language.message(
+                    "updates.installing",
+                    crate::i18n::Values::new().var("version", (update.latest_version).to_string()),
                 )))
                 .child(self.progress(None)),
-            UpdateFlow::Relaunching { update } => {
-                body.child(message(format!("Opening ALCOM {}…", update.latest_version)))
-            }
+            UpdateFlow::Relaunching { update } => body.child(message(self.c.language.message(
+                "updates.opening",
+                crate::i18n::Values::new().var("version", (update.latest_version).to_string()),
+            ))),
             UpdateFlow::Complete => body.child(
                 line()
                     .gap(px(10.))
                     .child(mark(Icon::CircleCheck, 20., c.accent))
-                    .child(message(format!(
-                        "You’re now running ALCOM {}.",
-                        v.app_version
+                    .child(message(self.c.language.message(
+                        "updates.running",
+                        crate::i18n::Values::new().var("version", (v.app_version).to_string()),
                     ))),
             ),
         }
@@ -131,7 +160,7 @@ impl Modal {
                 div()
                     .text_size(px(if self.small { 16. } else { 17. }))
                     .font_weight(FontWeight::BOLD)
-                    .child("What’s new"),
+                    .child(self.c.language.ui("updates.whats_new")),
             )
             .when(notes.is_some(), |d| {
                 d.child(self.button(Action::Changelog, cx))
@@ -141,7 +170,7 @@ impl Modal {
             return body.child(
                 div()
                     .text_color(c.sub)
-                    .child("No release notes were provided."),
+                    .child(self.c.language.ui("updates.no_release_notes_were_provided")),
             );
         };
         body.child(
@@ -240,20 +269,27 @@ impl Modal {
 
     fn guidance(self, v: &ProjectsView, update: &AvailableUpdate) -> Div {
         let text = match update.status {
-            UpdaterStatus::Updatable => {
-                "ALCOM will restart automatically after the download.".into()
-            }
-            UpdaterStatus::NotUpdatable => {
-                "This installation requires a manual update. The download page offers upstream ALCOM.".into()
-            }
-            UpdaterStatus::NoPlatform => {
-                "This release has no build for your platform. Check the download page for another compatible build.".into()
-            }
+            UpdaterStatus::Updatable => self
+                .c
+                .language
+                .ui("updates.alcom_will_restart_automatically_after_download")
+                .into(),
+            UpdaterStatus::NotUpdatable => self.c.language.ui("updates.manual_update").into(),
+            UpdaterStatus::NoPlatform => self
+                .c
+                .language
+                .ui("updates.release_no_build_platform_check_download")
+                .into(),
             UpdaterStatus::UpdaterDisabled => {
                 localize_disabled_message(&update.updater_disabled_messages, v.language)
                     .map(|s| crate::i18n::parse_rich_text(&s).to_plain_text())
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "Use your package manager to update ALCOM.".into())
+                    .unwrap_or_else(|| {
+                        self.c
+                            .language
+                            .ui("updates.use_package_manager_update_alcom")
+                            .into()
+                    })
             }
         };
         let c = self.c;
@@ -308,12 +344,22 @@ impl Modal {
     }
 }
 
-pub(super) fn transfer(progress: DownloadProgressState) -> (String, Option<f32>) {
+pub(super) fn transfer(
+    progress: DownloadProgressState,
+    lang: crate::i18n::Language,
+) -> (String, Option<f32>) {
     if progress.received_without_length.is_some() || progress.total == 0 {
         let bytes = progress
             .received_without_length
             .unwrap_or(progress.downloaded);
-        return (format!("{:.1} MB received", bytes as f64 / 1e6), None);
+        return (
+            lang.message(
+                "updates.received",
+                crate::i18n::Values::new()
+                    .var("mb", (format!("{:.1}", bytes as f64 / 1e6)).to_string()),
+            ),
+            None,
+        );
     }
     let downloaded = (progress.downloaded as u64).min(progress.total);
     let fraction = downloaded as f32 / progress.total as f32;
@@ -321,7 +367,13 @@ pub(super) fn transfer(progress: DownloadProgressState) -> (String, Option<f32>)
     let mb = progress.downloaded as f64 / 1e6;
     let total = progress.total as f64 / 1e6;
     (
-        format!("{mb:.1} of {total:.1} MB · {percent}%"),
+        lang.message(
+            "updates.transfer",
+            crate::i18n::Values::new()
+                .var("mb", (format!("{mb:.1}")).to_string())
+                .var("total", (format!("{total:.1}")).to_string())
+                .var("percent", (percent).to_string()),
+        ),
         Some(fraction),
     )
 }

@@ -576,6 +576,7 @@ impl ProjectsView {
             .resize_with(self.toasts.len(), || cx.focus_handle());
         let weak_toasts = cx.entity().downgrade();
         let toast_stack = ToastStack::new(&self.toasts)
+            .language(self.language)
             .on_close(move |index, _window, app| {
                 if let Some(view) = weak_toasts.upgrade() {
                     view.update(app, |view, cx| {
@@ -2148,13 +2149,19 @@ impl ProjectsView {
                 d.saving = None;
                 match result {
                     Ok(Ok(true)) => v.dialog = None,
-                    Ok(Ok(false)) => d.save_error = Some("This project is no longer in the library. Add it again to save launch options."),
-                    Ok(Err(_)) => d.save_error = Some("Couldn’t save launch options. Check the logs and try again."),
-                    Err(_) => d.save_error = Some("Saving was interrupted. Try again."),
+                    Ok(Ok(false)) => {
+                        d.save_error =
+                            Some(v.language.ui("errors.project_no_longer_library_add_again"))
+                    }
+                    Ok(Err(_)) => {
+                        d.save_error = Some(v.language.ui("errors.arguments_save_failed"))
+                    }
+                    Err(_) => d.save_error = Some(v.language.ui("errors.save_interrupted")),
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     /// The launch-options dialog's Cancel — the old `dialog.close(false)`:
@@ -2308,12 +2315,13 @@ impl ProjectsView {
                     Ok(Err(err)) => view.push_thrown_error(err, cx),
                     Ok(Ok(false)) => view.push_toast(
                         ToastKind::Error,
-                        "The project is no longer in the project list",
+                        view.language.ui("errors.project_no_longer_project_list"),
                         cx,
                     ),
                     Err(_) => view.push_toast(
                         ToastKind::Error,
-                        "Could not save the project display name",
+                        view.language
+                            .ui("errors.could_not_save_project_display_name"),
                         cx,
                     ),
                 }
@@ -3531,7 +3539,11 @@ impl ProjectsView {
             if !matches!(result, Ok(Ok(()))) {
                 log::error!("Failed to save preferences: {result:?}");
                 let _ = view.update(cx, |view, cx| {
-                    view.push_toast(ToastKind::Error, "Could not save preferences", cx)
+                    view.push_toast(
+                        ToastKind::Error,
+                        view.language.ui("errors.could_not_save_preferences"),
+                        cx,
+                    )
                 });
             }
         })
@@ -4095,6 +4107,7 @@ impl Render for ProjectsView {
             .resize_with(self.toasts.len(), || cx.focus_handle());
         let weak_toasts = cx.entity().downgrade();
         let toast_stack = ToastStack::new(&self.toasts)
+            .language(self.language)
             .on_close(move |index, _window, app| {
                 if let Some(view) = weak_toasts.upgrade() {
                     view.update(app, |view, cx| {

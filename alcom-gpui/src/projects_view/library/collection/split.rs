@@ -57,9 +57,9 @@ impl ProjectsView {
             .when_some(self.library.list_focus.as_ref(), |d, focus| {
                 d.track_focus(&focus.clone().tab_stop(true))
                     .role(gpui::Role::ListBox)
-                    .aria_label("Projects")
+                    .aria_label(c.language.ui("common.projects"))
                     .aria_value(title(current).to_owned())
-                    .aria_description("Use the arrow keys, Home or End to select a project.")
+                    .aria_description(c.language.ui("library.use_arrow_keys_home_end_select"))
                     .keyboard_outline(c.accent)
             })
             .on_key_down(cx.listener({
@@ -166,7 +166,7 @@ impl ProjectsView {
         } else {
             (52., 48.)
         };
-        let subtitle = if let Some(problem) = unavailable(p) {
+        let subtitle = if let Some(problem) = unavailable(p, c.language) {
             problem.to_owned()
         } else {
             format!("{} · {}", self.kind(p).1, self.modified(p))
@@ -303,11 +303,19 @@ impl ProjectsView {
             .border_color(c.border)
             .children(
                 [
-                    (Icon::Box, "Unity editor", p.unity().to_owned()),
-                    (Icon::Clock3, "Modified", self.modified(p)),
+                    (
+                        Icon::Box,
+                        c.language.ui("common.unity_editor"),
+                        p.unity().to_owned(),
+                    ),
+                    (
+                        Icon::Clock3,
+                        c.language.ui("library.modified"),
+                        self.modified(p),
+                    ),
                     (
                         Icon::CalendarDays,
-                        "Added",
+                        c.language.ui("common.added"),
                         listing::day_string(p.created_at()),
                     ),
                 ]
@@ -333,7 +341,7 @@ impl ProjectsView {
                         )
                 }),
             );
-        let disabled = unavailable(p).is_some() || self.loading();
+        let disabled = unavailable(p, c.language).is_some() || self.loading();
         let path = p.path().to_owned();
         let folder = c
             .button(
@@ -343,8 +351,8 @@ impl ProjectsView {
                 Tone::Bare,
                 s.control,
             )
-            .aria_label("Open project folder")
-            .when(!p.is_exists(), |d| d.unavailable().opacity(0.5))
+            .aria_label(c.language.ui("library.open_project_folder"))
+            .when(!p.is_exists(), |d| d.unavailable(c.language).opacity(0.5))
             .when(p.is_exists(), |d| {
                 d.on_click(cx.listener(move |this, _, _, _| this.menu_open_directory(path.clone())))
             });
@@ -357,19 +365,19 @@ impl ProjectsView {
                 Tone::Bare,
                 s.control,
             )
-            .aria_label("Launch options")
-            .when(disabled, |d| d.unavailable().opacity(0.5))
+            .aria_label(c.language.ui("common.launch_options"))
+            .when(disabled, |d| d.unavailable(c.language).opacity(0.5))
             .when(!disabled, |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.open_launch_options_dialog(path.clone(), cx)
                 }))
             });
-        let warning = unavailable(p).or_else(|| match PackageAction::for_project(p) {
+        let warning = unavailable(p, c.language).or_else(|| match PackageAction::for_project(p) {
             PackageAction::Manage => None,
-            PackageAction::Migrate => Some("Migrate the legacy SDK to VPM to manage packages."),
-            PackageAction::Sdk2 => Some("Upgrade SDK2 to SDK3 manually before migrating."),
-            PackageAction::Upm => Some("Package management is unavailable for UPM projects."),
-            PackageAction::UnityTooOld => Some("Package management requires Unity 2018 or newer."),
+            PackageAction::Migrate => Some(c.language.ui("library.legacy_sdk")),
+            PackageAction::Sdk2 => Some(c.language.ui("library.upgrade_sdk2")),
+            PackageAction::Upm => Some(c.language.ui("library.unsupported_upm")),
+            PackageAction::UnityTooOld => Some(c.language.ui("library.old_unity")),
         });
         let setting = |icon, label: &'static str, value: String, button: Stateful<Div>| {
             div()
@@ -378,7 +386,7 @@ impl ProjectsView {
                 .items_center()
                 .gap(px(14.))
                 .h(px(if s.compact { 60. } else { 74. }))
-                .when(label != "Launch options", |d| {
+                .when(!matches!(icon, Icon::Settings2), |d| {
                     d.border_b_1().border_color(c.border)
                 })
                 .child(
@@ -426,14 +434,14 @@ impl ProjectsView {
                     .when(warning.is_none(), |d| {
                         d.child(setting(
                             Icon::Package,
-                            "Packages",
-                            self.library.details.packages_label(),
+                            c.language.ui("common.packages"),
+                            self.library.details.packages_label(c.language),
                             c.button(
                                 "review-packages",
                                 if self.library.details.updates.is_some_and(|n| n > 0) {
-                                    "Review updates"
+                                    c.language.ui("library.review_updates")
                                 } else {
-                                    "Review packages"
+                                    c.language.ui("common.review_packages")
                                 },
                                 Some(Icon::ArrowUp),
                                 Tone::Active,
@@ -455,18 +463,18 @@ impl ProjectsView {
                     })
                     .child(setting(
                         Icon::Folder,
-                        "Project folder",
+                        c.language.ui("common.project_folder"),
                         p.path().to_owned(),
                         folder,
                     ))
                     .child(setting(
                         Icon::Settings2,
-                        "Launch options",
+                        c.language.ui("common.launch_options"),
                         self.library
                             .details
                             .arguments
                             .clone()
-                            .unwrap_or_else(|| "Unity arguments".into()),
+                            .unwrap_or_else(|| c.language.ui("library.unity_arguments").into()),
                         launch,
                     )),
             )

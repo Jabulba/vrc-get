@@ -369,7 +369,11 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
         assert_eq!(export.bytes.as_ref(), replacement.as_bytes());
         assert!(export.json.contains("Golden hour"));
     });
-    assert!(runtime.block_on(data::prepare_export(files)).is_err());
+    assert!(
+        runtime
+            .block_on(data::prepare_export(files, Language::En))
+            .is_err()
+    );
     cx.simulate_keystrokes("escape");
     assert!(!view.read_with(cx, |v, _| v.template_modal_open()));
 }
@@ -479,7 +483,7 @@ fn templates_with_missing_or_cyclic_bases_are_repairable() {
         for id in ["cycle.a", "cycle.b", "orphan"] {
             let entry = &catalog.entries[id];
             assert!(!entry.usable());
-            let mut draft = Draft::new(Some(entry), false);
+            let mut draft = Draft::new(Some(entry), false, Language::En);
             assert!(draft.error(&catalog).is_some());
             draft.base = WORLDS_TEMPLATE_ID.into();
             assert!(draft.error(&catalog).is_none());

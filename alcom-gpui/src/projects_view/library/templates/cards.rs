@@ -123,12 +123,15 @@ impl ProjectsView {
         let overlay = entry.category() == Category::Builtin;
         let id = entry.info.id.clone();
         let button = if overlay {
-            cover_button("template-star").control("Favorite", c)
+            cover_button("template-star").control(c.language.ui("templates.favorite"), c)
         } else {
             c.button("template-star", "", None, Tone::Bare, 28.)
         };
         button
-            .aria_label(format!("Favorite {}", entry.info.display_name))
+            .aria_label(c.language.message(
+                "library.favorite",
+                crate::i18n::Values::new().var("name", (entry.info.display_name).to_string()),
+            ))
             .aria_toggled(star.into())
             .child(collection::favorite_icon(
                 star,
@@ -155,12 +158,12 @@ impl ProjectsView {
         let id = entry.info.id.clone();
         let button = if overlay {
             cover_button("start-template")
-                .control("New project", c)
+                .control(c.language.ui("common.new_project"), c)
                 .child(mark(Icon::Plus, 17., rgb(0xffffff)))
         } else {
             c.button(
                 "start-template",
-                "New project",
+                c.language.ui("common.new_project"),
                 Some(Icon::Plus),
                 Tone::Active,
                 if s.compact { 29. } else { 33. },
@@ -168,9 +171,12 @@ impl ProjectsView {
             .px(px(11.))
             .text_size(px(13.))
         };
-        let button = button.aria_label(format!("New project from {}", entry.info.display_name));
+        let button = button.aria_label(c.language.message(
+            "templates.new_from",
+            crate::i18n::Values::new().var("name", (entry.info.display_name).to_string()),
+        ));
         if !entry.usable() {
-            return button.opacity(0.45).unavailable();
+            return button.opacity(0.45).unavailable(c.language);
         }
         button.on_click(cx.listener(move |v, _, _, cx| {
             let screen = v.packages.as_ref().unwrap();
@@ -215,9 +221,9 @@ impl ProjectsView {
         let id = e.info.id.clone();
         let n = e.info.unity_versions.len();
         let subtitle = if n == 0 {
-            "Add a Unity editor".into()
+            c.language.ui("templates.add_a_unity_editor").into()
         } else {
-            format!("{n} Unity version{}", if n == 1 { "" } else { "s" })
+            c.language.quantity("templates.version_count", n)
         };
         let shade = |angle, a, b, end| {
             div()
@@ -352,7 +358,7 @@ impl ProjectsView {
                 .and_then(|t| t.unity_version.as_ref())
                 .map(ToString::to_string)
                 .filter(|v| v != "*")
-                .unwrap_or_else(|| "any supported version".into()),
+                .unwrap_or_else(|| c.language.ui("templates.any_supported_version").into()),
         };
         let ink = if e.error.is_some() {
             c.warning
@@ -371,9 +377,9 @@ impl ProjectsView {
                 d.child(mark(Icon::CircleAlert, 15., ink))
             })
             .child(if e.error.is_some() {
-                "Check setup".into()
+                c.language.ui("templates.check_setup").into()
             } else {
-                e.contents.count()
+                e.contents.count(c.language)
             })
             .child(mark(
                 if open {
@@ -462,7 +468,7 @@ impl ProjectsView {
                     Tone::Bare,
                     s.control,
                 )
-                .aria_label("Template actions")
+                .aria_label(c.language.ui("templates.template_actions"))
                 .on_click(cx.listener(
                     move |v, event: &gpui::ClickEvent, w, cx| {
                         v.row_menu(&menu, event.position(), w, cx)
@@ -518,28 +524,36 @@ impl ProjectsView {
             .text_size(px(12.5))
             .py(px(if s.compact { 5. } else { 10. }));
         let meta = if template_display_id(&id).is_some() {
-            meta.child("Template ID")
+            meta.child(c.language.ui("templates.template_id"))
                 .child(mono(id.clone(), c).text_color(c.text))
                 .child(
                     c.button("copy-template-id", "", Some(Icon::Copy), Tone::Bare, 26.)
-                        .aria_label("Copy template ID")
+                        .aria_label(c.language.ui("templates.copy_template_id"))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
-                            v.push_toast(ToastKind::Success, "Template ID copied", cx);
+                            v.push_toast(
+                                ToastKind::Success,
+                                c.language.ui("templates.template_id_copied"),
+                                cx,
+                            );
                         })),
                 )
         } else if e.category() == Category::Vcc {
             meta.child(mark(Icon::FolderOpen, 16., c.sub))
                 .child(e.info.source_path.clone().unwrap_or_default())
         } else {
-            meta.child("No public template ID")
+            meta.child(c.language.ui("templates.no_public_template_id"))
         };
         let meta = meta.when(custom, |d| {
             d.child(div().when(s.inner > 680., |d| d.ml_auto()).child(
                 if let Some(updated) = e.info.update_date.as_deref() {
-                    format!("Updated {}", date(Some(updated)))
+                    c.language.message(
+                        "templates.updated",
+                        crate::i18n::Values::new()
+                            .var("date", (date(Some(updated), c.language)).to_string()),
+                    )
                 } else {
-                    "Unknown date".into()
+                    c.language.ui("templates.unknown_date").into()
                 },
             ))
         });
@@ -559,7 +573,7 @@ impl ProjectsView {
                         .gap(px(6.))
                         .text_color(c.warning)
                         .child(mark(Icon::Info, 14., c.warning))
-                        .child("Remove local Unity files to export."),
+                        .child(c.language.ui("templates.local_files_block_export")),
                 )
             })
             .when(s.inner > 680., |d| d.child(div().flex_1()))
@@ -567,7 +581,7 @@ impl ProjectsView {
                 d.child(
                     c.button(
                         "edit-template",
-                        "Edit template",
+                        c.language.ui("templates.edit_template"),
                         Some(Icon::Pencil),
                         Tone::Bare,
                         29.,
@@ -602,7 +616,11 @@ impl ProjectsView {
 
 pub(super) fn contents(data: &Contents, c: Palette, compact: bool, narrow: bool) -> Div {
     if data.empty() {
-        return note("Starts with an empty Unity project.", c);
+        return note(
+            c.language
+                .ui("templates.starts_with_an_empty_unity_project"),
+            c,
+        );
     }
     let mut list = panel(c).rounded(px(9.)).bg(c.field);
     let row = |glyph: Div,
@@ -676,8 +694,13 @@ pub(super) fn contents(data: &Contents, c: Palette, compact: bool, narrow: bool)
                 .bg(c.warning.opacity(0.12))
                 .child(mark(Icon::Archive, 16., c.warning)),
             file_name(path),
-            "Unity package".into(),
-            if missing { "Missing" } else { "Local file" }.into(),
+            c.language.ui("templates.unity_package").into(),
+            if missing {
+                c.language.ui("templates.missing")
+            } else {
+                c.language.ui("templates.local_file")
+            }
+            .into(),
             true,
             missing,
             i + data.packages.len(),

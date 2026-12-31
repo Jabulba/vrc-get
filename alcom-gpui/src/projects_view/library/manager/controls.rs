@@ -27,7 +27,7 @@ impl ProjectsView {
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(if tight { 18. } else { 21. }))
                     .line_height(px(26.))
-                    .child("Packages"),
+                    .child(c.language.ui("common.packages")),
             )
             .child(
                 c.button(
@@ -41,7 +41,7 @@ impl ProjectsView {
                     Tone::Bare,
                     30.,
                 )
-                .aria_label("Refresh packages")
+                .aria_label(c.language.ui("packages.refresh_packages"))
                 .when(m.is_loading(), |d| d.opacity(0.45))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(m) = this.manage.as_mut() {
@@ -51,9 +51,15 @@ impl ProjectsView {
             );
         if scope.selected {
             let hidden = results.selected - results.marked;
-            let mut label = format!("{} selected", results.selected);
+            let mut label = c.language.message(
+                "packages.selected",
+                crate::i18n::Values::new().var("count", (results.selected).to_string()),
+            );
             if hidden > 0 {
-                label.push_str(&format!(" · {hidden} hidden"));
+                label.push_str(&c.language.message(
+                    "packages.hidden",
+                    crate::i18n::Values::new().var("hidden", (hidden).to_string()),
+                ));
             }
             heading = heading.child(
                 line()
@@ -69,7 +75,7 @@ impl ProjectsView {
                             Tone::Bare,
                             24.,
                         )
-                        .aria_label("Clear package selection")
+                        .aria_label(c.language.ui("packages.clear_package_selection"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(m) = this.manage.as_mut() {
                                 m.selected.clear();
@@ -83,16 +89,22 @@ impl ProjectsView {
         let mut actions = line().gap(px(5.)).flex_shrink_0();
         let has_targets = summary.upgrades || summary.installs;
         if has_targets || !scope.selected {
-            let verb = match (summary.upgrades, summary.installs) {
-                (true, true) => "Install & upgrade",
-                (false, _) => "Install",
-                _ => "Upgrade",
-            };
-            let label = if summary.upgrades && summary.installs {
-                verb.to_string()
-            } else {
-                format!("{verb} {}", scope.label())
-            };
+            let label = c.language.ui(
+                match (
+                    summary.upgrades,
+                    summary.installs,
+                    scope.selected,
+                    scope.searched,
+                ) {
+                    (true, true, ..) => "packages.install_upgrade",
+                    (false, _, true, _) => "packages.install_selected",
+                    (false, _, false, true) => "packages.install_matches",
+                    (false, _, false, false) => "packages.install_all",
+                    (true, _, true, _) => "packages.upgrade_selected",
+                    (true, _, false, true) => "packages.upgrade_matches",
+                    (true, _, false, false) => "packages.upgrade_all",
+                },
+            );
             actions = actions.child(
                 c.button(
                     "review-packages-scope",
@@ -110,15 +122,15 @@ impl ProjectsView {
                     badge(
                         c.accent,
                         if beta {
-                            "Includes betas"
+                            c.language.ui("packages.includes_betas")
                         } else {
-                            "Stable only"
+                            c.language.ui("packages.stable_only")
                         },
                     )
                     .bg(c.tint),
                 )
                 .when(m.is_loading() || !has_targets, |d| {
-                    d.opacity(0.5).unavailable()
+                    d.opacity(0.5).unavailable(c.language)
                 })
                 .when(has_targets, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
@@ -168,9 +180,9 @@ impl ProjectsView {
             .gap(px(2.))
             .flex_shrink_0();
         for (index, (label, tab)) in [
-            ("All", Tab::All),
-            ("Installed", Tab::Installed),
-            ("Updates", Tab::Updates),
+            (c.language.ui("common.all"), Tab::All),
+            (c.language.ui("common.installed"), Tab::Installed),
+            (c.language.ui("common.updates"), Tab::Updates),
         ]
         .into_iter()
         .enumerate()
@@ -257,7 +269,11 @@ impl ProjectsView {
         let button = c
             .button(
                 "package-bulk-menu",
-                if only_actions { "Actions" } else { "" },
+                if only_actions {
+                    c.language.ui("common.actions")
+                } else {
+                    ""
+                },
                 Some(Icon::Ellipsis),
                 if only_actions {
                     Tone::Active
@@ -266,7 +282,7 @@ impl ProjectsView {
                 },
                 s.control,
             )
-            .aria_label("Package actions")
+            .aria_label(c.language.ui("packages.package_actions"))
             .when(open, |d| d.bg(c.hover))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
@@ -285,16 +301,19 @@ impl ProjectsView {
             return trigger;
         };
         let title = if scope.selected {
-            format!("{selected} SELECTED")
+            c.language.message(
+                "packages.selected",
+                crate::i18n::Values::new().var("count", (selected).to_string()),
+            )
         } else if scope.searched {
-            "MATCHING PACKAGES".into()
+            c.language.ui("packages.matching_packages").into()
         } else {
-            "INSTALLED PACKAGES".into()
+            c.language.ui("packages.installed_packages").into()
         };
         let mut panel = div()
             .id("bulk-action-panel")
             .role(gpui::Role::Dialog)
-            .aria_label("Upgrade options")
+            .aria_label(c.language.ui("packages.upgrade_options"))
             .w(px(234.))
             .p(px(6.))
             .bg(c.card)
@@ -329,7 +348,7 @@ impl ProjectsView {
             panel = panel.child(
                 c.button(
                     "review-beta",
-                    "Review beta updates",
+                    c.language.ui("packages.review_beta_updates"),
                     Some(Icon::FlaskConical),
                     Tone::Bare,
                     34.,
@@ -348,7 +367,13 @@ impl ProjectsView {
         panel = panel.child(
             c.button(
                 "reinstall-packages",
-                format!("Reinstall {}", scope.label()),
+                c.language.ui(if scope.selected {
+                    "packages.reinstall_selected"
+                } else if scope.searched {
+                    "packages.reinstall_matches"
+                } else {
+                    "packages.reinstall_all"
+                }),
                 Some(Icon::RefreshCw),
                 Tone::Bare,
                 34.,
@@ -356,7 +381,9 @@ impl ProjectsView {
             .justify_start()
             .text_color(c.text)
             .w_full()
-            .when(reinstall.is_empty(), |d| d.opacity(0.5).unavailable())
+            .when(reinstall.is_empty(), |d| {
+                d.opacity(0.5).unavailable(c.language)
+            })
             .when(!reinstall.is_empty(), |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.close_package_actions(cx);
@@ -377,7 +404,7 @@ impl ProjectsView {
             panel = panel.child(
                 c.button(
                     "remove-packages",
-                    "Remove selected",
+                    c.language.ui("packages.remove_selected"),
                     Some(Icon::Trash2),
                     Tone::BareDanger,
                     34.,
@@ -434,9 +461,12 @@ impl ProjectsView {
         let label = if s.inner < 445. {
             String::new()
         } else if count == 0 {
-            "Filters".into()
+            c.language.ui("common.filters").into()
         } else {
-            format!("Filters  {count}")
+            c.language.message(
+                "packages.filter_count",
+                crate::i18n::Values::new().var("count", (count).to_string()),
+            )
         };
         let button = c
             .button(
@@ -507,10 +537,16 @@ impl ProjectsView {
         };
         let mut sources = Vec::new();
         if repos.use_official_repository {
-            sources.push(("com.vrchat.repos.official", "VRChat Official"));
+            sources.push((
+                "com.vrchat.repos.official",
+                c.language.ui("packages.vrchat_official"),
+            ));
         }
         if repos.use_curated_repository {
-            sources.push(("com.vrchat.repos.curated", "VRChat Curated"));
+            sources.push((
+                "com.vrchat.repos.curated",
+                c.language.ui("packages.vrchat_curated"),
+            ));
         }
         sources.extend(
             repos
@@ -521,7 +557,7 @@ impl ProjectsView {
         let mut panel = div()
             .id("package-filter-panel")
             .role(gpui::Role::Dialog)
-            .aria_label("Package filters")
+            .aria_label(c.language.ui("packages.package_filters"))
             .flex()
             .flex_col()
             .w(px(246.))
@@ -538,15 +574,15 @@ impl ProjectsView {
                     .mb(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(16.))
-                    .child("Filters")
+                    .child(c.language.ui("common.filters"))
                     .child(
                         c.button("close-package-filters", "", Some(Icon::X), Tone::Bare, 24.)
-                            .aria_label("Close filters")
+                            .aria_label(c.language.ui("packages.close_filters"))
                             .on_click(cx.listener(|this, _, _, cx| this.close_package_filters(cx))),
                     ),
             )
             .child(
-                hint("Package sources")
+                hint(c.language.ui("packages.package_sources"))
                     .font_weight(FontWeight::SEMIBOLD)
                     .mb(px(5.)),
             );
@@ -562,26 +598,24 @@ impl ProjectsView {
         let panel = panel
             .child(toggle(
                 "source-local".into(),
-                "User packages".into(),
+                c.language.ui("common.user_packages").into(),
                 !repos.hide_local_user_packages,
                 FilterChange::Local(repos.hide_local_user_packages),
             ))
-            .child(hint("Installed packages stay visible when their source is off.").my(px(5.)))
+            .child(hint(c.language.ui("packages.installed_visible")).my(px(5.)))
             .child(divider())
             .child(toggle(
                 "package-prereleases".into(),
-                "Show prereleases".into(),
+                c.language.ui("common.show_prereleases").into(),
                 repos.show_prerelease_packages,
                 FilterChange::Prerelease(!repos.show_prerelease_packages),
             ))
-            .child(
-                hint("When enabled, bulk upgrades include available betas by default.").my(px(5.)),
-            )
+            .child(hint(c.language.ui("packages.include_betas_hint")).my(px(5.)))
             .child(divider())
             .child(
                 c.button(
                     "reset-package-filters",
-                    "Reset filters",
+                    c.language.ui("logs.reset_filters"),
                     Some(Icon::RefreshCw),
                     Tone::Bare,
                     30.,

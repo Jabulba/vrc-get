@@ -21,28 +21,34 @@ fn validate_links_and_never_paint_pasted_header_values() {
     let link =
         "vcc://vpm/addRepo?url=https%3A%2F%2Fsource.test%2Fvpm.json&headers%5B%5D=X-Key%3Aprivate";
     let alcom = link.replacen("vcc:", "alcom:", 1);
-    let parsed = descriptor(link, &[]).unwrap();
-    assert_eq!(descriptor(&alcom, &[]).unwrap().headers, parsed.headers);
-    assert!(!masked_input(&format!("{alcom}\n{alcom}&headers[]=invalid")).contains("private"));
-    assert!(descriptor(&format!("{alcom}&headers[]=X-Key:again"), &[]).is_err());
+    let parsed = descriptor(Language::En, link, &[]).unwrap();
+    assert_eq!(
+        descriptor(Language::En, &alcom, &[]).unwrap().headers,
+        parsed.headers
+    );
+    assert!(
+        !masked_input(Language::En, &format!("{alcom}\n{alcom}&headers[]=invalid"))
+            .contains("private")
+    );
+    assert!(descriptor(Language::En, &format!("{alcom}&headers[]=X-Key:again"), &[]).is_err());
     assert_eq!(parsed.url.as_str(), "https://source.test/vpm.json");
     assert_eq!(parsed.headers.get("X-Key").unwrap().as_ref(), "private");
-    assert!(!masked_input(&format!("\n{link}\n{link} broken")).contains("private"));
-    assert!(descriptor(&format!("{link}&headers[]=X-Key:again"), &[]).is_err());
+    assert!(!masked_input(Language::En, &format!("\n{link}\n{link} broken")).contains("private"));
+    assert!(descriptor(Language::En, &format!("{link}&headers[]=X-Key:again"), &[]).is_err());
     let header = |key: &str, value: &str| HeaderRow {
         name: key.to_owned(),
         value: value.to_owned(),
     };
-    assert!(descriptor(link, &[header("x-key", "second")]).is_err());
-    assert!(descriptor(link, &[header("x", "a\r\nb")]).is_err());
-    assert!(descriptor(link, &[header("bad name", "value")]).is_err());
+    assert!(descriptor(Language::En, link, &[header("x-key", "second")]).is_err());
+    assert!(descriptor(Language::En, link, &[header("x", "a\r\nb")]).is_err());
+    assert!(descriptor(Language::En, link, &[header("bad name", "value")]).is_err());
     for invalid in [
         "file:///etc/config",
         "https://secret@source.test/",
         "http://a.test\nhttp://b.test",
         "vcc://vpm/addRepo?url=file:///local",
     ] {
-        assert!(descriptor(invalid, &[]).is_err());
+        assert!(descriptor(Language::En, invalid, &[]).is_err());
     }
 }
 
@@ -189,7 +195,7 @@ fn native_changes_round_trip_through_vpm_and_the_picker() {
         screen.picked(kind, vec![path.clone()]);
         settle(&mut screen);
         let saved = std::fs::read_to_string(&path).unwrap();
-        let parsed = descriptor(saved.lines().nth(1).unwrap(), &[]).unwrap();
+        let parsed = descriptor(Language::En, saved.lines().nth(1).unwrap(), &[]).unwrap();
         assert_eq!(
             parsed.headers.get("X-Test").unwrap().as_ref(),
             if include { "secret-value" } else { "REDACTED" }
@@ -388,7 +394,7 @@ async fn drag_and_keyboard_reorder_the_vpm_sources(cx: &mut TestAppContext) {
             &path,
             MockResponse::Body(serde_json::to_vec(&data).unwrap()),
         );
-        descriptor(&http.url(&path), &[]).unwrap()
+        descriptor(Language::En, &http.url(&path), &[]).unwrap()
     });
     runtime.block_on(async {
         let mut settings = env.settings.load_mut(&env.io).await.unwrap();
@@ -548,7 +554,7 @@ async fn repository_reviews_scroll_large_package_lists_above_fixed_actions(
             *screen.dialog_mut().unwrap() = if import {
                 PackagesDialog::Import(ImportDialog::ConfirmingPackages {
                     pairs: vec![(
-                        descriptor(&info.url, &[]).unwrap(),
+                        descriptor(Language::En, &info.url, &[]).unwrap(),
                         Download::Success { value: info },
                     )],
                     open: Some(0),

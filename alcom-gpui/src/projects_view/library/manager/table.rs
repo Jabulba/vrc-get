@@ -71,20 +71,20 @@ impl Columns {
     }
 }
 
-fn source(row: &PackageRowInfo) -> String {
+fn source(row: &PackageRowInfo, lang: crate::i18n::Language) -> String {
     let names = if row.visible_sources.is_empty() {
         &row.sources
     } else {
         &row.visible_sources
     };
     if names.is_empty() {
-        return "Unknown source".to_owned();
+        return lang.ui("packages.unknown_source").to_owned();
     }
     names
         .iter()
         .map(|s| {
             if s == "User" {
-                "User packages"
+                lang.ui("common.user_packages")
             } else {
                 s.as_str()
             }
@@ -151,7 +151,7 @@ impl ProjectsView {
             .child(
                 div()
                     .id("select-visible-packages")
-                    .control("Select visible packages", c)
+                    .control(c.language.ui("packages.select_visible_packages"), c)
                     .role(gpui::Role::CheckBox)
                     .aria_toggled(if partial {
                         gpui::Toggled::Mixed
@@ -167,13 +167,25 @@ impl ProjectsView {
                         }
                     })),
             )
-            .child(div().flex_1().child("Package"))
+            .child(div().flex_1().child(c.language.ui("common.package")))
             .when(!columns.stacked, |d| {
-                d.child(div().w(px(columns.installed)).child("Installed"))
-                    .child(div().w(px(columns.latest)).child("Latest"))
+                d.child(
+                    div()
+                        .w(px(columns.installed))
+                        .child(c.language.ui("common.installed")),
+                )
+                .child(
+                    div()
+                        .w(px(columns.latest))
+                        .child(c.language.ui("packages.latest")),
+                )
             })
             .when(columns.source > 0., |d| {
-                d.child(div().w(px(columns.source)).child("Source"))
+                d.child(
+                    div()
+                        .w(px(columns.source))
+                        .child(c.language.ui("common.source")),
+                )
             })
             .child(div().w(px(columns.actions)));
         let table = div()
@@ -195,11 +207,12 @@ impl ProjectsView {
         if n == 0 {
             return table.child(line().flex_1().justify_center().text_color(c.sub).child(
                 if !m.search.is_empty() {
-                    "No packages match your search."
+                    c.language.ui("packages.no_packages_match_your_search")
                 } else if m.workspace.tab == Tab::Updates {
-                    "No updates available with these filters."
+                    c.language
+                        .ui("packages.no_updates_available_with_these_filters")
                 } else {
-                    "No packages to show."
+                    c.language.ui("packages.no_packages_to_show")
                 },
             ));
         }
@@ -324,7 +337,13 @@ fn package_row(
     let id = row.id.clone();
     let checkbox = div()
         .id(SharedString::from(format!("select-{id}")))
-        .control(format!("Select {id}"), c)
+        .control(
+            c.language.message(
+                "packages.select_package",
+                crate::i18n::Values::new().var("id", (id).to_string()),
+            ),
+            c,
+        )
         .role(gpui::Role::CheckBox)
         .aria_toggled(selected.into())
         .cursor_pointer()
@@ -405,7 +424,7 @@ fn package_row(
                             .w(px(col.source))
                             .flex_shrink_0()
                             .truncate()
-                            .child(source(row)),
+                            .child(source(row, c.language)),
                     )
                 })
                 .child(actions(m, row, col, s, c, cx)),
@@ -427,12 +446,18 @@ fn version_picker(
         .installed
         .as_ref()
         .map(|p| to_version_string(&p.version))
-        .unwrap_or_else(|| "None".into());
+        .unwrap_or_else(|| c.language.ui("common.none").into());
     let probe = MenuProbe::new(format!("manage-row-version-{id}"));
     let button = line()
         .id(SharedString::from(format!("version-{id}")))
-        .control(format!("Select version for {id}"), c)
-        .when(!enabled, |d| d.unavailable())
+        .control(
+            c.language.message(
+                "packages.select_version",
+                crate::i18n::Values::new().var("id", (id).to_string()),
+            ),
+            c,
+        )
+        .when(!enabled, |d| d.unavailable(c.language))
         .h(px(27.))
         .gap(px(8.))
         .text_color(c.text)
@@ -476,7 +501,7 @@ fn latest_version(row: &PackageRowInfo, col: Columns, c: Palette) -> Div {
         cell = cell
             .child(div().truncate().child(to_version_string(v)))
             .when(major && upgrade && col.latest > 90., |d| {
-                d.child(badge(c.warning, "Major"))
+                d.child(badge(c.warning, c.language.ui("packages.major")))
             })
             .when(row.latest.has_unity_incompatible_latest(), |d| {
                 d.child(mark(Icon::CircleAlert, 14., c.warning))
@@ -506,7 +531,11 @@ fn actions(
     let h = if s.compact { 28. } else { 32. };
     let width = col.actions - 38.;
     if (upgrade || !installed) && row.latest.pkg().is_some() {
-        let label = if upgrade { "Upgrade" } else { "Install" };
+        let label = if upgrade {
+            c.language.ui("common.upgrade")
+        } else {
+            c.language.ui("common.install")
+        };
         let icon = if upgrade { Icon::ArrowUp } else { Icon::Plus };
         let button = c
             .button(
@@ -521,7 +550,7 @@ fn actions(
             .px(px(4.))
             .text_size(px(13.))
             .aria_description(id.clone())
-            .when(m.is_loading(), |d| d.opacity(0.5).unavailable())
+            .when(m.is_loading(), |d| d.opacity(0.5).unavailable(c.language))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading())
                     && let Some(op) = m
@@ -536,20 +565,20 @@ fn actions(
         group = group.child(button);
     } else {
         let (status, warning) = if row.installed.as_ref().is_some_and(|p| p.yanked) {
-            ("Yanked", true)
+            (c.language.ui("packages.yanked"), true)
         } else if row.visible_sources.is_empty() {
             (
                 if row.sources.is_empty() {
-                    "Unavailable"
+                    c.language.ui("common.unavailable")
                 } else {
-                    "Source off"
+                    c.language.ui("packages.source_off")
                 },
                 true,
             )
         } else if row.latest.pkg().is_none() {
-            ("Incompatible", true)
+            (c.language.ui("packages.incompatible"), true)
         } else {
-            ("Installed", false)
+            (c.language.ui("common.installed"), false)
         };
         group = group.child(
             line()
@@ -573,7 +602,10 @@ fn actions(
             Tone::Bare,
             31.,
         )
-        .aria_label(format!("Actions for {id}"))
+        .aria_label(c.language.message(
+            "packages.package_actions_label",
+            crate::i18n::Values::new().var("id", (id).to_string()),
+        ))
         .on_click(probe.click(&cx.entity().downgrade(), move |m, b, cx| {
             if !m.is_loading() {
                 m.row_menu = b.map(|b| (id.clone(), b));
@@ -601,8 +633,11 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
         .collect::<Vec<_>>();
     let mut links = line().flex_wrap().gap(px(18.));
     for (name, url) in [
-        ("Changelog", &row.changelog_url),
-        ("Documentation", &row.documentation_url),
+        (c.language.ui("packages.changelog"), &row.changelog_url),
+        (
+            c.language.ui("packages.documentation"),
+            &row.documentation_url,
+        ),
     ] {
         if let Some(link) = url {
             let url = link.url.clone();
@@ -631,32 +666,40 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c.text)
-                    .child(format!(
-                        "{} · Dependencies",
-                        to_version_string(&pkg.version)
-                    )),
+                    .child(
+                        c.language.message(
+                            "packages.dependencies",
+                            crate::i18n::Values::new()
+                                .var("name", (to_version_string(&pkg.version)).to_string()),
+                        ),
+                    ),
             )
             .child(if pkg.vpm_dependencies.is_empty() {
-                "No package dependencies".to_owned()
+                c.language.ui("packages.no_package_dependencies").to_owned()
             } else {
                 pkg.vpm_dependencies.join(", ")
             });
     }
     if !required_by.is_empty() {
-        deps = deps.child(format!("Required by {}", required_by.join(", ")));
+        deps = deps.child(c.language.message(
+            "packages.required_by",
+            crate::i18n::Values::new().var("packages", (required_by.join(", ")).to_string()),
+        ));
     }
     if row.installed.as_ref().is_some_and(|p| p.yanked) {
         deps = deps.child(
-            div()
-                .text_color(c.warning)
-                .child("The installed version has been withdrawn."),
+            div().text_color(c.warning).child(
+                c.language
+                    .ui("packages.the_installed_version_has_been_withdrawn"),
+            ),
         );
     }
     if row.latest.has_unity_incompatible_latest() {
         deps = deps.child(
-            div()
-                .text_color(c.warning)
-                .child("A newer version requires a different Unity version."),
+            div().text_color(c.warning).child(
+                c.language
+                    .ui("packages.newer_version_requires_different_unity_version"),
+            ),
         );
     }
     let description = if row.description.is_empty() {
@@ -688,7 +731,7 @@ fn details(m: &ManageScreen, row: &PackageRowInfo, c: Palette, col: Columns, s: 
                             div()
                                 .text_color(c.text)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(source(row)),
+                                .child(source(row, c.language)),
                         )
                         .child(description),
                 )
