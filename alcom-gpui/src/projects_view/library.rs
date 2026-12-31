@@ -26,9 +26,13 @@ mod user_packages;
 
 use super::*;
 use alcom_core::config::{LibraryAccent, LibraryView, ProjectLibrary};
-use gpui::{ImageSource, ScrollHandle, WeakEntity};
+use gpui::{ScrollHandle, UniformListScrollHandle, WeakEntity};
 pub(crate) use legacy::LegacyMigration;
 use listing::{PackageAction, ProjectTypeKind, SortingKey};
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
 use style::{Palette, Size};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,6 +54,8 @@ pub(super) struct Library {
     editor_missing: bool,
     pub(super) editor_dialog: Option<editors::EditorDialog>,
     prefs: ProjectLibrary,
+    cover_revision: usize,
+    sorted: OnceCell<Rc<[usize]>>,
     favorites: bool,
     filter: Filter,
     selected: Option<String>,
@@ -62,7 +68,9 @@ pub(super) struct Library {
     pub(super) templates: templates::Workspace,
     pub(super) preferences: preferences::Workspace,
     pub(super) query_selected: bool,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
+    strip_scroll: ScrollHandle,
+    split_horizontal: Cell<bool>,
     detail_scroll: ScrollHandle,
     details: details::Details,
     details_task: Option<gpui::Task<()>>,
@@ -76,8 +84,16 @@ impl Library {
         }
     }
 
+    /// A refresh, metadata update, favorite change or new sort invalidates
+    /// indices. Search and filters only narrow the current order.
+    pub(super) fn invalidate_order(&mut self) {
+        self.sorted.take();
+    }
+
     pub(super) fn reset_scroll(&self) {
-        self.scroll.set_offset(Default::default());
+        self.scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.strip_scroll.set_offset(Default::default());
     }
 
     fn accepts(&self, project: &TauriProject, query: &str) -> bool {
@@ -98,14 +114,6 @@ impl Library {
                     ProjectTypeKind::Sdk2 => "sdk2".contains(query),
                     ProjectTypeKind::Unknown => "unknown".contains(query),
                 })
-    }
-
-    fn current<'a>(&self, projects: &[&'a TauriProject]) -> Option<&'a TauriProject> {
-        projects
-            .iter()
-            .copied()
-            .find(|p| Some(p.path()) == self.selected.as_deref())
-            .or_else(|| projects.first().copied())
     }
 
     pub(super) fn select(&mut self, path: String) {
@@ -130,14 +138,44 @@ impl Library {
 }
 
 impl ProjectsView {
-    fn library_projects(&self) -> Vec<&TauriProject> {
-        let ProjectListState::Loaded(state) = &self.state else {
-            return vec![];
-        };
+    fn library_source(&self) -> &[TauriProject] {
+        match &self.state {
+            ProjectListState::Loaded(state) => state.projects(),
+            _ => &[],
+        }
+    }
+
+    fn library_order(&self) -> Rc<[usize]> {
+        let source = self.library_source();
+        let sorted = self
+            .library
+            .sorted
+            .get_or_init(|| listing::project_order(source, self.sorting, |_| true).into());
         let query = self.search_query.trim().to_lowercase();
-        let mut projects = listing::sort_search_projects(state.projects(), "", self.sorting);
-        projects.retain(|project| self.library.accepts(project, &query));
-        projects
+        if query.is_empty() && !self.library.favorites && self.library.filter == Filter::All {
+            return sorted.clone();
+        }
+        sorted
+            .iter()
+            .copied()
+            .filter(|&i| self.library.accepts(&source[i], &query))
+            .collect()
+    }
+
+    pub(super) fn library_projects(&self) -> Vec<&TauriProject> {
+        let source = self.library_source();
+        self.library_order().iter().map(|&i| &source[i]).collect()
+    }
+
+    fn selected_position(&self, order: &[usize]) -> Option<usize> {
+        let path = self.library.selected.as_deref()?;
+        let source = self.library_source();
+        order.iter().position(|&i| source[i].path() == path)
+    }
+
+    fn current_project(&self, order: &[usize]) -> Option<&TauriProject> {
+        let position = self.selected_position(order).unwrap_or(0);
+        Some(&self.library_source()[*order.get(position)?])
     }
 
     pub(super) fn library_open(&self) -> bool {
@@ -204,7 +242,8 @@ impl ProjectsView {
     fn set_layout(&mut self, layout: LibraryView, cx: &mut Context<Self>) {
         if self.library.prefs.view != layout {
             self.library.prefs.view = layout;
-            self.library.scroll = ScrollHandle::new();
+            self.library.scroll = UniformListScrollHandle::new();
+            self.library.strip_scroll = ScrollHandle::new();
             self.store_preferences(cx);
         }
         cx.notify();
@@ -216,12 +255,9 @@ impl ProjectsView {
         if let Some(focus) = &self.library.list_focus {
             focus.focus(window, cx);
         }
-        if let Some(index) = self
-            .library_projects()
-            .iter()
-            .position(|p| Some(p.path()) == self.library.selected.as_deref())
-        {
-            self.library.scroll.scroll_to_item(index);
+        if let Some(index) = self.selected_position(&self.library_order()) {
+            self.library
+                .reveal_project(index, self.library_metrics(window).1);
         }
     }
 
@@ -241,11 +277,10 @@ impl ProjectsView {
     }
 
     fn set_cover(&mut self, path: String, cover: Option<PathBuf>, cx: &mut Context<Self>) {
-        if let Some(old) = self.library.prefs.covers.shift_remove(&path) {
-            ImageSource::from(PathBuf::from(old)).remove_asset(cx);
-        }
+        // A user can pick the same path after editing the file in place.
+        self.library.cover_revision += 1;
+        self.library.prefs.covers.shift_remove(&path);
         if let Some(cover) = cover {
-            ImageSource::from(cover.clone()).remove_asset(cx);
             self.library
                 .prefs
                 .covers

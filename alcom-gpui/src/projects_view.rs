@@ -85,7 +85,8 @@ use gpui::{
     Subscription, TextRun, UTF16Selection, Window, WindowAppearance, div, linear_color_stop,
     linear_gradient, prelude::*, px, svg,
 };
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -270,8 +271,10 @@ pub struct ProjectsView {
     launch_options_load: Option<gpui::Task<()>>,
     /// One project's Unity status, polled while the list is loaded.
     unity_statuses: HashMap<String, UnityStatusInfo>,
-    /// Whether the Unity status poll task is running.
-    unity_poll_active: bool,
+    /// Launch controls built by this frame, including the manager's header.
+    unity_targets: RefCell<HashSet<String>>,
+    /// At most one recheck can be queued while a status scan is running.
+    unity_poll_wake: Option<tokio::sync::mpsc::Sender<()>>,
     /// The Unity launch flow in progress — the open-unity dialogs' shared
     /// state (the resolved installations and the project's saved selection).
     unity_flow: Option<unity::UnityFlow>,
@@ -396,7 +399,8 @@ impl ProjectsView {
             launch_options_fhs: Vec::new(),
             launch_options_load: None,
             unity_statuses: HashMap::new(),
-            unity_poll_active: false,
+            unity_targets: Default::default(),
+            unity_poll_wake: None,
             unity_flow: None,
             name_check: None,
             toasts: Vec::new(),
@@ -417,6 +421,7 @@ impl ProjectsView {
     /// Show the project library with a fixed clock and project state.
     #[cfg(test)]
     pub(crate) fn seed_for_capture(&mut self, projects: TauriProjects, seed: CaptureSeed) {
+        self.library.invalidate_order();
         self.state = ProjectListState::Loaded(projects);
         self.theme_state.set_mode(seed.theme);
         self.sorting = listing::parse_sorting(&seed.sorting);
@@ -1006,6 +1011,7 @@ impl ProjectsView {
             let _ = view.update(cx, |view, cx| {
                 view.refresh_task = None;
                 let loaded = matches!(state, ProjectListState::Loaded(_));
+                view.library.invalidate_order();
                 view.state = state;
                 view.sync_mismatch_state();
                 if loaded {
@@ -1051,6 +1057,7 @@ impl ProjectsView {
                     return;
                 };
                 if projects.update_real_project_info(&info) {
+                    self.library.invalidate_order();
                     cx.notify();
                 }
             }
@@ -1064,54 +1071,83 @@ impl ProjectsView {
         self.refresh_task.is_some()
     }
 
-    /// Starts the Unity status poll once the list is loaded — the old
-    /// per-row `projectUnityStatus` react-query. One timer drives every
-    /// visible project: 1s while any project is Opening/Open, 5s otherwise
-    /// (the old `refetchInterval`).
+    /// One worker checks Unity lockfiles and editor windows. A launch or
+    /// list update wakes a sleeping poll or requests one follow-up scan.
     fn start_unity_status_poll(&mut self, cx: &mut Context<Self>) {
-        if self.unity_poll_active {
+        if let Some(wake) = &self.unity_poll_wake {
+            let _ = wake.try_send(());
             return;
         }
-        self.unity_poll_active = true;
+        let (wake, mut requests) = tokio::sync::mpsc::channel(1);
+        self.unity_poll_wake = Some(wake);
+        let tokio = self.env.tokio.clone();
+        let unity_state = self.env.unity_state.clone();
         cx.spawn(async move |view, cx| {
             loop {
-                let interval = match view.upgrade() {
-                    Some(strong) => {
-                        cx.update(|app| strong.update(app, |view, cx| view.poll_unity_statuses(cx)))
-                    }
-                    None => return,
+                let Ok(paths) = view.update(cx, |v, _| v.unity_poll_paths()) else {
+                    return;
                 };
-                cx.background_executor().timer(interval).await;
+                let state = unity_state.clone();
+                let scan = tokio
+                    .spawn_blocking(move || {
+                        let mut next = HashMap::with_capacity(paths.len());
+                        let mut interval = Duration::from_secs(5);
+                        for path in paths {
+                            let info = unity::unity_status_info(&state, Path::new(&path));
+                            if matches!(
+                                info.kind,
+                                unity::UnityStatusKind::Opening | unity::UnityStatusKind::Open
+                            ) {
+                                interval = Duration::from_secs(1);
+                            }
+                            next.insert(path, info);
+                        }
+                        (next, interval)
+                    })
+                    .await;
+                // A request during the scan invalidates this snapshot.
+                if requests.try_recv().is_ok() {
+                    continue;
+                }
+                let interval = match scan {
+                    Ok((next, interval)) => {
+                        let _ = view.update(cx, |v, cx| {
+                            if v.unity_statuses != next {
+                                v.unity_statuses = next;
+                                cx.notify();
+                            }
+                        });
+                        interval
+                    }
+                    Err(err) => {
+                        log::warn!("Unity status scan failed: {err}");
+                        Duration::from_secs(5)
+                    }
+                };
+                tokio::select! {
+                    request = requests.recv() => if request.is_none() { return; },
+                    _ = cx.background_executor().timer(interval) => {}
+                }
             }
         })
         .detach();
     }
 
-    /// Rebuilds the Unity status map for the visible projects and returns
-    /// the next poll interval.
-    fn poll_unity_statuses(&mut self, cx: &mut Context<Self>) -> Duration {
-        let paths: Vec<String> = self
-            .visible_projects()
-            .iter()
-            .map(|project| project.path().to_string())
-            .collect();
-        let mut next: HashMap<String, UnityStatusInfo> = HashMap::new();
-        let mut interval = Duration::from_secs(5);
-        for path in &paths {
-            let info = unity::unity_status_info(&self.env.unity_state, Path::new(path));
-            if matches!(
-                info.kind,
-                unity::UnityStatusKind::Opening | unity::UnityStatusKind::Open
-            ) {
-                interval = Duration::from_secs(1);
-            }
-            next.insert(path.clone(), info);
+    fn unity_poll_paths(&self) -> Vec<String> {
+        self.unity_targets.borrow().iter().cloned().collect()
+    }
+
+    /// Virtual rows are built during layout, after render returns. Notify the
+    /// worker once per change of targets, even when a scroll skips many rows.
+    fn collect_unity_targets(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let previous = std::mem::take(self.unity_targets.get_mut());
+        if let Some(wake) = self.unity_poll_wake.clone() {
+            cx.defer_in(window, move |view, _, _| {
+                if *view.unity_targets.get_mut() != previous {
+                    let _ = wake.try_send(());
+                }
+            });
         }
-        if next != self.unity_statuses {
-            self.unity_statuses = next;
-            cx.notify();
-        }
-        interval
     }
 
     /// Focuses the search field — the old Find key (F3 / Cmd-F / Ctrl-F,
@@ -3134,7 +3170,7 @@ impl ProjectsView {
     /// invalidate now, the project list 3s later.
     pub(crate) fn finish_open_unity(&mut self, cx: &mut Context<Self>) {
         self.unity_statuses.clear();
-        self.poll_unity_statuses(cx);
+        self.start_unity_status_poll(cx);
         cx.notify();
         cx.spawn(async move |view, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
@@ -3223,7 +3259,7 @@ impl ProjectsView {
                     // The old `finally`: invalidate the Unity status
                     // queries.
                     view.unity_statuses.clear();
-                    view.poll_unity_statuses(cx);
+                    view.start_unity_status_poll(cx);
                     cx.notify();
                 })
             });
@@ -3461,6 +3497,7 @@ impl ProjectsView {
     }
 
     fn persist_sorting(&mut self, cx: &mut Context<Self>) {
+        self.library.invalidate_order();
         let value = self.sorting.as_config();
         self.library.reset_scroll();
         self.write_preferences(cx, move |config| config.project_sorting = value);
@@ -3511,6 +3548,7 @@ impl ProjectsView {
         if !projects.set_favorite(project_path, next) {
             return;
         }
+        self.library.invalidate_order();
         log::info!("project favorite toggled: {project_path} -> {next}");
         cx.notify();
 
@@ -3557,17 +3595,6 @@ impl ProjectsView {
             logs.set_search(query);
         }
         cx.notify();
-    }
-
-    /// The projects the list shows: search-filtered and sorting-ordered
-    /// (`sortSearchProjects`), favorites floating to the top.
-    fn visible_projects(&self) -> Vec<&TauriProject> {
-        match &self.state {
-            ProjectListState::Loaded(projects) => {
-                listing::sort_search_projects(projects.projects(), &self.search_query, self.sorting)
-            }
-            _ => Vec::new(),
-        }
     }
 
     /// The mismatch dialog's open state.
@@ -3813,6 +3840,7 @@ impl ProjectsView {
 
 impl Render for ProjectsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.collect_unity_targets(window, cx);
         // The one-time OS-appearance observation — the old UI's
         // `prefers-color-scheme` tracking under the `.system` theme class.
         if self.appearance_sub.is_none() {
@@ -4663,6 +4691,87 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn unity_status_poll_runs_off_thread_and_coalesces_rechecks(cx: &mut TestAppContext) {
+        use alcom_core::unity_runtime::{BringUnityToFrontResult, UnityRuntimeCache};
+        use std::sync::mpsc;
+        struct RecordingCache {
+            seen: mpsc::Sender<std::thread::ThreadId>,
+            release: Option<mpsc::Receiver<()>>,
+            ui: std::thread::ThreadId,
+        }
+        impl UnityRuntimeCache for RecordingCache {
+            fn is_editor_ready(&mut self, _: &Path) -> bool {
+                let thread = std::thread::current().id();
+                self.seen.send(thread).unwrap();
+                if thread != self.ui
+                    && let Some(release) = self.release.take()
+                {
+                    release.recv_timeout(Duration::from_secs(5)).unwrap();
+                }
+                false
+            }
+            fn bring_unity_to_front(
+                &mut self,
+                _: &Path,
+            ) -> std::io::Result<BringUnityToFrontResult> {
+                unreachable!()
+            }
+            fn invalidate(&mut self) {}
+        }
+
+        cx.executor().allow_parking();
+        let (mut env, _dir, _runtime) = test_env();
+        let (seen, checks) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        let ui = std::thread::current().id();
+        env.unity_state = Arc::new(alcom_core::state::UnityProjectState::new(RecordingCache {
+            seen,
+            release: Some(gate),
+            ui,
+        }));
+        let path = "/home/tester/Projects/AvatarWorld";
+        env.unity_state.try_mark_opening(path);
+        let (view, cx) = cx.add_window_view(|_, _| {
+            let mut v = ProjectsView::new(env.clone());
+            v.setup = None;
+            v.seed_for_capture(seeded_projects(), capture_seed());
+            v.search_query = "My Cool World".into();
+            v
+        });
+        cx.run_until_parked();
+        view.update(cx, |v, cx| v.start_unity_status_poll(cx));
+        cx.run_until_parked();
+        assert_ne!(checks.recv_timeout(Duration::from_secs(5)).unwrap(), ui);
+        view.update(cx, |v, cx| {
+            v.search_query = "AvatarWorld".into();
+            v.finish_open_unity(cx);
+            v.finish_open_unity(cx);
+        });
+        cx.run_until_parked();
+        release.send(()).unwrap();
+        drive_until(cx, "the latest Unity status", |cx| {
+            view.read_with(cx, |v, _| {
+                v.unity_statuses
+                    .get(path)
+                    .is_some_and(|s| s.kind == unity::UnityStatusKind::Opening)
+            })
+        });
+        assert_eq!(
+            checks.try_iter().count(),
+            1,
+            "the two requests must share one recheck"
+        );
+        view.update(cx, |v, cx| v.set_search_query("SDK2World", cx));
+        drive_until(cx, "poll the newly visible launch button", |cx| {
+            view.read_with(cx, |v, _| {
+                v.unity_statuses.len() == 1
+                    && v.unity_statuses
+                        .contains_key("/home/tester/Projects/SDK2World")
+            })
+        });
+    }
+
+    #[gpui::test]
     async fn overlapping_refreshes_keep_the_list_busy_until_the_latest_read(
         cx: &mut TestAppContext,
     ) {
@@ -4727,7 +4836,10 @@ mod tests {
             ))
             .unwrap();
         view.update(cx, |view, cx| {
-            view.toggle_favorite(&real.to_string_lossy(), cx)
+            view.set_sorting_key(listing::SortingKey::Name, cx);
+            assert_eq!(view.library_projects()[0].name(), "Other");
+            view.toggle_favorite(&real.to_string_lossy(), cx);
+            assert_eq!(view.library_projects()[0].name(), "Real");
         });
         cx.run_until_parked();
         view.update(cx, |view, cx| {
@@ -4798,6 +4910,14 @@ mod tests {
             view.seed_for_capture(projects, capture_seed())
         });
 
+        // Read the initial order before either edit to exercise cache invalidation.
+        let names = |v: &ProjectsView| {
+            v.library_projects()
+                .iter()
+                .map(|p| p.name().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(view.read_with(cx, |v, _| names(v)), ["Ghost", "Real"]);
         // The failing path: the flip is instant, the revert lands with the
         // core's "project not found" error.
         view.update(cx, |view, cx| {
@@ -4811,6 +4931,7 @@ mod tests {
             !view.read_with(cx, |view, _| favorite_of(view, "/nonexistent/Ghost"))
         });
 
+        assert_eq!(view.read_with(cx, |v, _| names(v)), ["Real"]);
         // The succeeding path: after the core call, a refresh reads the
         // persisted favorite back.
         view.update(cx, |view, cx| {
@@ -4855,7 +4976,7 @@ mod tests {
         // Default sorting (last modified descending) with the favorite
         // floating to the top.
         fn names(view: &ProjectsView) -> Vec<String> {
-            view.visible_projects()
+            view.library_projects()
                 .iter()
                 .map(|p| p.name().to_string())
                 .collect()
@@ -4883,6 +5004,11 @@ mod tests {
             view.read_with(cx, |view, _| names(view)),
             vec!["MyWorld", "AvatarWorld", "SDK2World"],
             "the favorite floats first; AvatarWorld sorts before SDK2World by display name"
+        );
+        view.update(cx, |v, cx| v.reverse_sort_order(cx));
+        assert_eq!(
+            view.read_with(cx, |v, _| names(v)),
+            ["MyWorld", "SDK2World", "AvatarWorld"]
         );
     }
 

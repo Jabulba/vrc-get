@@ -101,8 +101,8 @@ impl ProjectsView {
         s: Size,
         cx: &mut Context<Self>,
     ) -> Div {
-        let projects = self.library_projects();
-        if projects.is_empty() {
+        let order = self.library_order();
+        if order.is_empty() {
             let filtered = !self.search_query.is_empty() || self.library.filter != Filter::All;
             let (icon, label, description) = if filtered {
                 (
@@ -163,9 +163,9 @@ impl ProjectsView {
                 });
         }
         match self.library.prefs.view {
-            LibraryView::Gallery => self.gallery(&projects, c, s, cx),
-            LibraryView::List => self.project_list(&projects, c, s, cx),
-            LibraryView::Split => self.split(&projects, c, s, cx),
+            LibraryView::Gallery => self.gallery(order, c, s, cx),
+            LibraryView::List => self.project_list(order, c, s, cx),
+            LibraryView::Split => self.split(order, c, s, cx),
         }
     }
 
@@ -204,24 +204,29 @@ impl ProjectsView {
         if !self.library.prefs.hide_covers
             && let Some(path) = self.library.prefs.covers.get(p.path())
         {
-            area.child(
-                img(PathBuf::from(path))
-                    .absolute()
-                    .inset_0()
-                    .w_full()
-                    .h(px(height))
-                    .max_w_full()
-                    .max_h_full()
-                    .object_fit(ObjectFit::Cover)
-                    .when_some(preview, |i, w| i.rounded(px(w * 0.012)))
-                    .when(preview.is_none() && height <= 60., |i| i.rounded(px(7.)))
-                    .when(panorama, |i| i.rounded(px(15.)))
-                    .when(preview.is_none() && !panorama && height > 60., |i| {
-                        i.rounded_t(px(13.))
-                    })
-                    .with_loading(fallback.clone())
-                    .with_fallback(fallback),
-            )
+            // Tie decoded images to the lifetime of the visible artwork.
+            // The default app cache would keep every cover ever scrolled past.
+            let id = (
+                SharedString::from(path.clone()),
+                self.library.cover_revision,
+            );
+            let cover = img(PathBuf::from(path))
+                .absolute()
+                .inset_0()
+                .w_full()
+                .h(px(height))
+                .max_w_full()
+                .max_h_full()
+                .object_fit(ObjectFit::Cover)
+                .when_some(preview, |i, w| i.rounded(px(w * 0.012)))
+                .when(preview.is_none() && height <= 60., |i| i.rounded(px(7.)))
+                .when(panorama, |i| i.rounded(px(15.)))
+                .when(preview.is_none() && !panorama && height > 60., |i| {
+                    i.rounded_t(px(13.))
+                })
+                .with_loading(fallback.clone())
+                .with_fallback(fallback);
+            area.image_cache(gpui::retain_all(id)).child(cover)
         } else {
             area.child(fallback())
         }
@@ -273,6 +278,7 @@ impl ProjectsView {
         let path = p.path().to_string();
         div()
             .id(SharedString::from(format!("project-{path}")))
+            .debug_selector(|| format!("project-{path}"))
             .flex()
             .min_w_0()
             .flex_shrink_0()
@@ -332,6 +338,7 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         use unity::OpenUnityButtonAction::*;
+        self.unity_targets.borrow_mut().insert(p.path().to_owned());
         let action = unity::open_unity_button_action(self.unity_statuses.get(p.path()));
         let key = match action {
             Open => "projects:button:open unity",

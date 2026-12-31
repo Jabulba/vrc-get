@@ -17,30 +17,33 @@ fn columns(width: f32) -> usize {
 impl ProjectsView {
     pub(super) fn gallery(
         &self,
-        projects: &[&TauriProject],
+        order: Rc<[usize]>,
         c: Palette,
         s: Size,
         cx: &mut Context<Self>,
     ) -> Div {
         let count = columns(s.inner);
         let width = (s.inner + s.gap) / count as f32 - s.gap;
-        let grid = div()
-            .id("project-gallery")
-            .flex()
-            .flex_col()
-            .size_full()
-            .gap(px(s.gap))
-            .pb(px(s.pad))
-            .overflow_y_scroll()
-            .track_scroll(&self.library.scroll)
-            .children(projects.chunks(count).map(|chunk| {
-                div()
-                    .flex()
-                    .w_full()
-                    .flex_shrink_0()
-                    .gap(px(s.gap))
-                    .children(chunk.iter().map(|p| self.tile(p, c, s, width, cx)))
-            }));
+        let grid = gpui::uniform_list(
+            "project-gallery",
+            order.len().div_ceil(count),
+            cx.processor(move |this, rows: Range<usize>, _, cx| {
+                let projects = this.library_source();
+                rows.map(|row| {
+                    let start = row * count;
+                    let indices = &order[start..(start + count).min(order.len())];
+                    div().flex().w_full().gap(px(s.gap)).pb(px(s.gap)).children(
+                        indices
+                            .iter()
+                            .map(|&i| this.tile(&projects[i], c, s, width, cx)),
+                    )
+                })
+                .collect()
+            }),
+        )
+        .size_full()
+        .pb(px(s.pad - s.gap))
+        .track_scroll(&self.library.scroll);
         div().size_full().min_w_0().child(grid)
     }
 

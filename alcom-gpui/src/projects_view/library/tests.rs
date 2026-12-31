@@ -21,8 +21,7 @@ fn filters_and_selection_use_identity_not_display_name() {
     let selected = "/home/tester/Projects/AvatarWorld";
     view.library.select(selected.into());
     let current = |view: &ProjectsView| {
-        view.library
-            .current(&view.library_projects())
+        view.current_project(&view.library_order())
             .map(|p| p.path().to_owned())
     };
     assert_eq!(current(&view).as_deref(), Some(selected));
@@ -91,6 +90,158 @@ async fn gallery_click_keyboard_selection_and_context_menu(cx: &mut TestAppConte
             Some(v.library_projects()[2].path())
         )
     });
+}
+
+#[cfg(debug_assertions)]
+fn long_library(env: AppEnv, layout: LibraryView) -> ProjectsView {
+    let mut view = library_view(env);
+    let mut data = serde_json::to_value(seeded_projects()).unwrap();
+    let sample = data["projects"][0].clone();
+    data["projects"] = (0..101)
+        .rev()
+        .map(|i| {
+            let mut project = sample.clone();
+            project["path"] = format!("/projects/{i}").into();
+            project["last_modified"] = (1_781_481_600_000i64 - i).into();
+            project
+        })
+        .collect();
+    view.state = ProjectListState::Loaded(serde_json::from_value(data).unwrap());
+    view.library.prefs.view = layout;
+    view
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn large_library_scrolls_to_the_last_project_without_mounting_every_row(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    for (layout, width, horizontal) in [
+        (LibraryView::Gallery, 1280., false),
+        (LibraryView::List, 1280., false),
+        (LibraryView::Split, 1280., false),
+        (LibraryView::Split, 500., true),
+    ] {
+        let (view, cx) = cx.add_window_view(|_, _| long_library(env.clone(), layout));
+        cx.simulate_resize(size(px(width), px(800.)));
+        cx.run_until_parked();
+        let first = cx.debug_bounds("project-/projects/0").unwrap();
+        view.read_with(cx, |v, _| {
+            let paths = v.unity_poll_paths();
+            assert!(paths.iter().any(|p| p == "/projects/0"));
+            assert!(!paths.iter().any(|p| p == "/projects/100"));
+        });
+        assert!(
+            cx.debug_bounds("project-/projects/100").is_none(),
+            "{layout:?} at {width}"
+        );
+        cx.simulate_event(gpui::ScrollEvent {
+            position: first.center(),
+            delta: gpui::ScrollDelta::Pixels(if horizontal {
+                point(px(-100_000.), px(0.))
+            } else {
+                point(px(0.), px(-100_000.))
+            }),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let last = cx
+            .debug_bounds("project-/projects/100")
+            .unwrap_or_else(|| panic!("{layout:?} at {width}"));
+        assert!(last.right() <= px(width) && last.bottom() <= px(800.));
+        assert!(cx.debug_bounds("project-/projects/50").is_none());
+        view.read_with(cx, |v, _| {
+            let paths = v.unity_poll_paths();
+            assert!(!paths.iter().any(|p| p == "/projects/50"));
+            if layout != LibraryView::Split {
+                assert!(paths.iter().any(|p| p == "/projects/100"));
+            }
+        });
+        cx.simulate_mouse_down(last.center(), MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(last.center(), MouseButton::Right, Modifiers::default());
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| {
+            assert_eq!(v.open_menu.as_ref().unwrap().0, "/projects/100")
+        });
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn scrolling_past_a_custom_cover_does_not_pin_it_in_the_app_cache(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, _runtime) = test_env();
+    let cover = dir.path().join("cover.png");
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([100, 200, 90, 255]))
+        .save(&cover)
+        .unwrap();
+    let (_, cx) = cx.add_window_view(|_, _| {
+        let mut v = long_library(env, LibraryView::List);
+        v.library
+            .prefs
+            .covers
+            .insert("/projects/2".into(), cover.to_string_lossy().into_owned());
+        v
+    });
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    let position = cx.debug_bounds("project-/projects/2").unwrap().center();
+    cx.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("project-/projects/2").is_none());
+    cx.update(|_, cx| assert!(!gpui::ImageSource::from(cover).is_asset_cached(cx)));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn split_reveals_keyboard_selection_and_resets_scroll_for_search(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    for width in [1280., 500.] {
+        let (view, cx) = cx.add_window_view(|_, _| {
+            let mut v = long_library(env.clone(), LibraryView::Split);
+            v.theme_state.set_compact(true);
+            v
+        });
+        cx.simulate_resize(size(px(width), px(720.)));
+        cx.simulate_scale_factor_change(1.5);
+        cx.run_until_parked();
+        let first = cx.debug_bounds("project-/projects/0").unwrap();
+        cx.simulate_click(first.center(), Modifiers::default());
+        for (key, id) in [
+            ("end", "project-/projects/100"),
+            ("home", "project-/projects/0"),
+            ("end", "project-/projects/100"),
+        ] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            let row = cx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("{key} at {width}"));
+            assert!(row.left() >= first.left() && row.top() >= first.top());
+            assert!(row.right() <= px(width) && row.bottom() <= px(720.));
+        }
+        // Switching between the sidebar and the horizontal picker keeps the
+        // selected project in view even when it is far from the first row.
+        let resized = if width > 800. { 500. } else { 1280. };
+        cx.simulate_resize(size(px(resized), px(720.)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("project-/projects/100").is_some());
+        cx.simulate_resize(size(px(width), px(720.)));
+        cx.run_until_parked();
+        view.update(cx, |v, cx| v.set_search_query("/projects/42", cx));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.debug_bounds("project-/projects/42").unwrap().origin,
+            first.origin
+        );
+    }
 }
 
 #[gpui::test]

@@ -2,18 +2,43 @@
 
 use super::*;
 
+const STRIP_MAX_WIDTH: f32 = 696.;
+const ITEM_WIDTH: f32 = 202.;
+const GAP: f32 = 4.;
+const STRIDE: f32 = ITEM_WIDTH + GAP;
+
+impl Library {
+    pub(in crate::projects_view::library) fn reveal_project(&self, index: usize, s: Size) {
+        if s.inner > STRIP_MAX_WIDTH {
+            self.scroll
+                .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        } else {
+            let left = index as f32 * STRIDE;
+            let offset = f32::from(-self.strip_scroll.offset().x);
+            let right = left + ITEM_WIDTH;
+            let next = offset.max(right - s.inner).min(left);
+            self.strip_scroll.set_offset(gpui::point(px(-next), px(0.)));
+        }
+    }
+}
+
 impl ProjectsView {
     pub(super) fn split(
         &self,
-        projects: &[&TauriProject],
+        order: Rc<[usize]>,
         c: Palette,
         s: Size,
         cx: &mut Context<Self>,
     ) -> Div {
-        let Some(current) = self.library.current(projects) else {
+        let Some(current) = self.current_project(&order) else {
             return div();
         };
-        let horizontal = s.inner <= 696.;
+        let horizontal = s.inner <= STRIP_MAX_WIDTH;
+        if self.library.split_horizontal.replace(horizontal) != horizontal
+            && let Some(index) = self.selected_position(&order)
+        {
+            self.library.reveal_project(index, s);
+        }
         let (width, gap) = if horizontal {
             (s.inner, 12.)
         } else if s.inner <= 795. {
@@ -29,17 +54,6 @@ impl ProjectsView {
             .min_h_0()
             .flex_shrink_0()
             .w(px(width))
-            .gap(px(4.))
-            .border_color(c.border)
-            .when(horizontal, |d| d.overflow_x_scroll().pb(px(4.)))
-            .when(!horizontal, |d| {
-                d.h_full()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .border_r_1()
-                    .pr(px(if s.inner < 980. { 10. } else { 14. }))
-            })
-            .track_scroll(&self.library.scroll)
             .when_some(self.library.list_focus.as_ref(), |d, focus| {
                 d.track_focus(focus)
             })
@@ -57,12 +71,62 @@ impl ProjectsView {
                         cx.stop_propagation();
                     }
                 }),
-            )
-            .children(
-                projects
-                    .iter()
-                    .map(|p| self.browser_item(p, p.path() == current.path(), c, s, cx)),
             );
+        // GPUI's uniform_list scrolls vertically. On narrow windows keep the
+        // full strip width for scrolling and build just the visible buttons.
+        let picker = if horizontal {
+            let total = order.len() as f32 * STRIDE - GAP;
+            let offset =
+                f32::from(-self.library.strip_scroll.offset().x).clamp(0., (total - width).max(0.));
+            let start = (offset / STRIDE).floor() as usize;
+            let end = (((offset + width) / STRIDE).ceil() as usize).min(order.len());
+            let projects = self.library_source();
+            picker
+                .overflow_x_scroll()
+                .pb(px(GAP))
+                .track_scroll(&self.library.strip_scroll)
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .w(px(total))
+                        .pl(px(start as f32 * STRIDE))
+                        .gap(px(GAP))
+                        .children(order[start..end].iter().map(|&i| {
+                            let project = &projects[i];
+                            self.browser_item(project, project.path() == current.path(), c, s, cx)
+                        })),
+                )
+        } else {
+            let selected = current.path().to_owned();
+            let rows = gpui::uniform_list(
+                "split-projects",
+                order.len(),
+                cx.processor(move |this, range: Range<usize>, _, cx| {
+                    let projects = this.library_source();
+                    range
+                        .map(|i| {
+                            let project = &projects[order[i]];
+                            div().w_full().pb(px(GAP)).child(this.browser_item(
+                                project,
+                                project.path() == selected,
+                                c,
+                                s,
+                                cx,
+                            ))
+                        })
+                        .collect()
+                }),
+            )
+            .size_full()
+            .track_scroll(&self.library.scroll);
+            picker
+                .h_full()
+                .border_r_1()
+                .border_color(c.border)
+                .pr(px(if s.inner < 980. { 10. } else { 14. }))
+                .child(rows)
+        };
         let detail_width = if horizontal {
             s.inner
         } else {
@@ -117,7 +181,7 @@ impl ProjectsView {
             .items_center()
             .cursor_pointer()
             .rounded(px(10.))
-            .when(s.inner <= 696., |d| d.w(px(202.)))
+            .when(s.inner <= STRIP_MAX_WIDTH, |d| d.w(px(ITEM_WIDTH)))
             .p(px(if s.compact {
                 6.
             } else if tight {

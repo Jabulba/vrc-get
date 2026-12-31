@@ -210,7 +210,15 @@ pub fn compare_unity_version_string(a: &str, b: &str) -> Ordering {
     if a == b {
         return Ordering::Equal;
     }
-    let (a_parsed, b_parsed) = (parse_unity_version_ts(a), parse_unity_version_ts(b));
+    compare_unity_versions(a, parse_unity_version_ts(a), b, parse_unity_version_ts(b))
+}
+
+fn compare_unity_versions(
+    a: &str,
+    a_parsed: Option<UnityVersion>,
+    b: &str,
+    b_parsed: Option<UnityVersion>,
+) -> Ordering {
     match (a_parsed, b_parsed) {
         (None, None) => locale_cmp(a, b),
         (None, Some(_)) => Ordering::Greater,
@@ -532,24 +540,49 @@ pub fn sort_search_projects<'a>(
     search: &str,
     sorting: Sorting,
 ) -> Vec<&'a TauriProject> {
-    let mut result: Vec<&TauriProject> = projects
-        .iter()
-        .filter(|project| matches_search(project, search))
+    project_order(projects, sorting, |p| matches_search(p, search))
+        .into_iter()
+        .map(|index| &projects[index])
+        .collect()
+}
+
+/// Indices let GPUI defer row construction until layout without copying projects.
+pub(crate) fn project_order(
+    projects: &[TauriProject],
+    sorting: Sorting,
+    include: impl Fn(&TauriProject) -> bool,
+) -> Vec<usize> {
+    let mut result: Vec<usize> = (0..projects.len())
+        .filter(|&i| include(&projects[i]))
         .collect();
 
     // The old UI's first pass: last modified descending.
-    result.sort_by_key(|project| std::cmp::Reverse((*project).last_modified()));
+    result.sort_by_key(|&i| std::cmp::Reverse(projects[i].last_modified()));
 
     // Then the selected key's own sort. The old UI gives every sorting
     // string — including the `Reversed` variants — its own comparator:
     // `createdAt`/`lastModified` descend by default, `name`/`type`/`unity`
     // ascend, and the reversed variant flips the direction.
-    let base_ascending = |a: &&TauriProject, b: &&TauriProject| match sorting.key() {
-        SortingKey::CreatedAt => a.created_at().cmp(&b.created_at()),
-        SortingKey::LastModified => a.last_modified().cmp(&b.last_modified()),
-        SortingKey::Name => locale_cmp(sort_name(a), sort_name(b)),
-        SortingKey::Type => compare_project_type(&a.project_type(), &b.project_type()),
-        SortingKey::Unity => compare_unity_version_string(a.unity(), b.unity()),
+    // Parse each version once for this sort instead of twice per comparison.
+    let versions = if sorting.key() == SortingKey::Unity {
+        projects
+            .iter()
+            .map(|p| parse_unity_version_ts(p.unity()))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let base_ascending = |&i: &usize, &j: &usize| {
+        let (a, b) = (&projects[i], &projects[j]);
+        match sorting.key() {
+            SortingKey::CreatedAt => a.created_at().cmp(&b.created_at()),
+            SortingKey::LastModified => a.last_modified().cmp(&b.last_modified()),
+            SortingKey::Name => locale_cmp(sort_name(a), sort_name(b)),
+            SortingKey::Type => compare_project_type(&a.project_type(), &b.project_type()),
+            SortingKey::Unity => {
+                compare_unity_versions(a.unity(), versions[i], b.unity(), versions[j])
+            }
+        }
     };
     let descending = matches!(
         sorting.key(),
@@ -562,7 +595,7 @@ pub fn sort_search_projects<'a>(
     }
 
     // Favorites first, stable within their group.
-    result.sort_by_key(|project| std::cmp::Reverse((*project).favorite()));
+    result.sort_by_key(|&i| std::cmp::Reverse(projects[i].favorite()));
     result
 }
 

@@ -68,7 +68,7 @@ impl Table {
 impl ProjectsView {
     pub(super) fn project_list(
         &self,
-        projects: &[&TauriProject],
+        order: Rc<[usize]>,
         c: Palette,
         s: Size,
         cx: &mut Context<Self>,
@@ -127,16 +127,20 @@ impl ProjectsView {
             );
         }
         heading = heading.child(div().w(px(table.actions)).flex_shrink_0());
-        let rows = div()
-            .id("project-list")
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.library.scroll)
-            .children(
-                projects
-                    .iter()
-                    .map(|p| self.project_row(p, c, s, &table, cx)),
-            );
+        let rows = gpui::uniform_list(
+            "project-list",
+            order.len(),
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                let projects = this.library_source();
+                range
+                    .map(|i| this.project_row(&projects[order[i]], c, s, &table, cx))
+                    .collect()
+            }),
+        )
+        .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
+        .w_full()
+        .min_h_0()
+        .track_scroll(&self.library.scroll);
         div()
             .self_start()
             .w_full()
