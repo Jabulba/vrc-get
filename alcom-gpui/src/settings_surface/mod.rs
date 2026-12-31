@@ -11,18 +11,16 @@
 
 pub const BACKUP_FORMATS: [&str; 4] = ["default", "zip-store", "zip-fast", "zip-best"];
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::error::RustError;
 use alcom_core::operations::settings::{TauriEnvironmentSettings, TauriSyncWithLitedbMode};
-use gpui::{App, FocusHandle};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
-use crate::background::{
-    CancelToken, TaskEvent, TrackedOperation, spawn_task, spawn_task_with_wake,
-};
+use crate::background::{CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake};
 use crate::i18n::Values;
 use crate::widgets::toast::ToastKind;
 
@@ -104,46 +102,6 @@ pub enum SettingsSurfaceEffect {
     /// button use (the old `environmentPick*` commands' tauri dialogs); the
     /// root view passes the result to the shared form's picker handler.
     Pick(PickKind),
-}
-
-/// Which select's menu is open (only one at a time, as in radix).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpenSelect {
-    /// The appearance card's language selector.
-    Language,
-    /// The appearance card's theme selector.
-    Theme,
-    /// The unity installations card's access-method selector.
-    UnityHubAccessMethod,
-    /// The unity launch card's libxml2 selector (Linux only).
-    Libxml2MissingAction,
-    /// The backup card's format selector.
-    BackupFormat,
-    /// The project management card's sync-mode selector.
-    ProjectSyncMode,
-}
-
-/// The checkboxes a settings row owns, so a toggle routes to the right
-/// setter (the old per-field mutations); the wizard's subset keeps the same
-/// variant names and indices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum CheckboxField {
-    /// `guiAnimation`.
-    GuiAnimation,
-    /// `guiCompact`.
-    GuiCompact,
-    /// `showPrereleasePackages`.
-    ShowPrerelease,
-    /// The inverse of `useOfficialRepository`.
-    DisableOfficialRepository,
-    /// The inverse of `useCuratedRepository`.
-    DisableCuratedRepository,
-    /// `releaseChannel == beta`.
-    BetaUpdates,
-    /// `useAlcomForVccProtocol`.
-    UseAlcomForVccProtocol,
-    /// `excludeVpmPackagesFromBackup`.
-    ExcludeVpmPackagesFromBackup,
 }
 
 /// The picker the path rows and the add-unity button open.
@@ -317,30 +275,28 @@ pub fn app_data_dir() -> String {
     }
 }
 
-/// The field an in-flight write mutates, so a failed write can restore the
-/// value it replaced (the old mutation's `onError` rollback).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteKind {
-    Language,
-    Theme,
-    GuiAnimation,
-    GuiCompact,
-    ReleaseChannel,
-    UseAlcomForVccProtocol,
-    ShowPrereleasePackages,
-    UseOfficialRepository,
-    UseCuratedRepository,
-    BackupFormat,
-    ExcludeVpmPackagesFromBackup,
-    ProjectListSyncMode,
-    UnityHubAccessMethod,
-    Libxml2MissingAction,
+/// The rollback value identifies its own setting and retains the type
+/// used by the form. No config serialization is needed to undo a write.
+#[derive(Debug, Clone)]
+pub enum PreviousSetting {
+    Language(String),
+    Theme(String),
+    GuiAnimation(bool),
+    GuiCompact(bool),
+    ReleaseChannel(String),
+    UseAlcomForVccProtocol(bool),
+    ShowPrereleasePackages(bool),
+    UseOfficialRepository(bool),
+    UseCuratedRepository(bool),
+    BackupFormat(String),
+    ExcludeVpmPackagesFromBackup(bool),
+    ProjectListSyncMode(TauriSyncWithLitedbMode),
+    UnityHubAccessMethod(UnityHubAccessMethod),
+    Libxml2MissingAction(Libxml2MissingAction),
 }
 
-/// One in-flight write awaiting its outcome.
 pub struct PendingWrite {
-    pub kind: WriteKind,
-    pub previous: String,
+    pub previous: PreviousSetting,
     pub rx: UnboundedReceiver<TaskEvent<(), ()>>,
 }
 
@@ -371,20 +327,7 @@ pub trait SettingsSurface {
     /// The effect pool, mutably.
     fn effects_mut(&mut self) -> &mut Vec<SettingsSurfaceEffect>;
     /// The in-flight write pool, mutably.
-    fn writes_mut(&mut self) -> &mut Vec<PendingWrite>;
-    /// The fire-and-forget operation pool, mutably.
-    fn ops_mut(&mut self) -> &mut Vec<TrackedOperation>;
-    /// The open select's flag, mutably.
-    fn open_select_mut(&mut self) -> &mut Option<OpenSelect>;
-    /// The open select's trigger focus handle, mutably.
-    fn select_trigger_fh_mut(&mut self) -> &mut Option<FocusHandle>;
-    /// The open select's option focus handles, mutably.
-    fn select_item_fhs_mut(&mut self) -> &mut Vec<FocusHandle>;
-    /// The checkbox focus handles, mutably.
-    fn checkbox_fhs_mut(&mut self) -> &mut Vec<FocusHandle>;
-    /// Routes a checkbox toggle to its setter (the old per-field mutation).
-    fn set_checkbox(&mut self, field: CheckboxField, value: bool);
-
+    fn writes_mut(&mut self) -> &mut VecDeque<PendingWrite>;
     /// Called after a worker enqueues its final result.
     fn wake_after_task(&self) -> impl FnOnce() + Send + 'static {
         || {}
@@ -436,41 +379,12 @@ pub trait SettingsSurface {
         }
     }
 
-    /// The open select's trigger focus handle, created on first use.
-    fn select_trigger_handle(&mut self, cx: &mut App) -> FocusHandle {
-        self.select_trigger_fh_mut()
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone()
-    }
-
-    /// The checkbox's focus handle for `field`, created on first use.
-    fn checkbox_focus_handle(&mut self, field: CheckboxField, cx: &mut App) -> FocusHandle {
-        let index = field as usize;
-        self.checkbox_fhs_mut()
-            .resize_with(index + 1, || cx.focus_handle());
-        self.checkbox_fhs_mut()[index].clone()
-    }
-
-    /// Opens or closes the named select's menu (radix: one at a time).
-    fn set_open_select(&mut self, select: Option<OpenSelect>) {
-        *self.open_select_mut() = select;
-    }
-
-    /// Spawns a field write with the old mutation's optimistic update,
-    /// rollback and thrown-error toast.
+    /// Queue the save after earlier edits to this form.
     fn write_field(
         &mut self,
-        kind: WriteKind,
-        previous: String,
+        previous: PreviousSetting,
         future: impl Future<Output = Result<(), RustError>> + Send + 'static,
-    ) {
-        let env = self.env().clone();
-        let (tx, rx) = unbounded_channel();
-        let cancel = CancelToken::new();
-        self.ops_mut()
-            .push(spawn_task(&env.tokio, &tx, &cancel, future));
-        self.writes_mut().push(PendingWrite { kind, previous, rx });
-    }
+    );
 
     /// The language selector's change: apply immediately, persist, and roll
     /// back with a thrown toast on failure (the old mutation).
@@ -488,7 +402,7 @@ pub trait SettingsSurface {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::Language, previous, future);
+        self.write_field(PreviousSetting::Language(previous), future);
     }
 
     /// The theme selector's change: apply immediately, persist, and roll
@@ -507,7 +421,7 @@ pub trait SettingsSurface {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::Theme, previous, future);
+        self.write_field(PreviousSetting::Theme(previous), future);
     }
 
     /// The native workspace reads this flag when animating switches.
@@ -516,7 +430,7 @@ pub trait SettingsSurface {
         let Some(data) = self.load_mut().data_mut() else {
             return;
         };
-        let previous = data.gui_animation.to_string();
+        let previous = data.gui_animation;
         data.gui_animation = value;
         let future = async move {
             let mut guard = config.load_mut().await?;
@@ -524,7 +438,7 @@ pub trait SettingsSurface {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::GuiAnimation, previous, future);
+        self.write_field(PreviousSetting::GuiAnimation(previous), future);
     }
 
     /// The compact-mode checkbox: optimistic field update + persist. The
@@ -537,7 +451,7 @@ pub trait SettingsSurface {
         let Some(data) = self.load_mut().data_mut() else {
             return;
         };
-        let previous = data.gui_compact.to_string();
+        let previous = data.gui_compact;
         data.gui_compact = value;
         self.effects_mut()
             .push(SettingsSurfaceEffect::Compact(value));
@@ -547,7 +461,7 @@ pub trait SettingsSurface {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::GuiCompact, previous, future);
+        self.write_field(PreviousSetting::GuiCompact(previous), future);
     }
 
     /// The VCC-protocol checkbox.
@@ -556,12 +470,12 @@ pub trait SettingsSurface {
         let Some(data) = self.load_mut().data_mut() else {
             return;
         };
-        let previous = data.use_alcom_for_vcc_protocol.to_string();
+        let previous = data.use_alcom_for_vcc_protocol;
         data.use_alcom_for_vcc_protocol = value;
         let future = async move {
             alcom_core::operations::settings::set_use_alcom_for_vcc_protocol(&config, value).await
         };
-        self.write_field(WriteKind::UseAlcomForVccProtocol, previous, future);
+        self.write_field(PreviousSetting::UseAlcomForVccProtocol(previous), future);
     }
 
     /// The backup-format selector.
@@ -575,127 +489,76 @@ pub trait SettingsSurface {
         let future = async move {
             alcom_core::operations::settings::set_backup_format(&config, format).await
         };
-        self.write_field(WriteKind::BackupFormat, previous, future);
+        self.write_field(PreviousSetting::BackupFormat(previous), future);
     }
 
     /// Drains the write pool: a failure rolls the optimistic value back
     /// (the old mutation's `onError`) and throws.
     fn drain_writes(&mut self, effects: &mut Vec<SettingsSurfaceEffect>) {
-        let mut completed = Vec::new();
-        let mut rollbacks: Vec<(WriteKind, String)> = Vec::new();
-        let writes = self.writes_mut();
-        for index in 0..writes.len() {
-            let (write, later) = writes[index..].split_first_mut().unwrap();
-            while let Ok(event) = write.rx.try_recv() {
-                let TaskEvent::Finished(result) = event else {
-                    continue;
-                };
-                completed.push(index);
-                if let Err(err) = result {
-                    if let Some(next) = later.iter_mut().find(|next| next.kind == write.kind) {
-                        next.previous.clone_from(&write.previous);
-                        effects.push(SettingsSurfaceEffect::Thrown(err));
-                        continue;
-                    }
-                    rollbacks.push((write.kind, write.previous.clone()));
-                    if matches!(
-                        write.kind,
-                        WriteKind::Language | WriteKind::Theme | WriteKind::GuiCompact
-                    ) {
-                        // The old rollback also restored the applied UI.
-                        match write.kind {
-                            WriteKind::Language => effects
-                                .push(SettingsSurfaceEffect::Language(write.previous.clone())),
-                            WriteKind::Theme => {
-                                effects.push(SettingsSurfaceEffect::Theme(write.previous.clone()))
-                            }
-                            // The old UI sets the `data-compact` attribute
-                            // only on success, so a failed write leaves it
-                            // untouched; GPUI applies the density
-                            // optimistically (like Language/Theme) and
-                            // restores it here.
-                            _ => effects
-                                .push(SettingsSurfaceEffect::Compact(write.previous == "true")),
-                        }
-                    }
-                    effects.push(SettingsSurfaceEffect::Thrown(err));
+        // Writes are serialized. An earlier failure carries its rollback
+        // value forward when a newer edit to the same field is pending.
+        use tokio::sync::mpsc::error::TryRecvError;
+        while let Some(first) = self.writes_mut().front_mut() {
+            let result = match first.rx.try_recv() {
+                Ok(TaskEvent::Finished(result)) => result,
+                Ok(_) => continue,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => Err(RustError::unrecoverable_str(
+                    "The settings writer stopped before saving",
+                )),
+            };
+            let previous = self.writes_mut().pop_front().unwrap().previous;
+            if let Err(err) = result {
+                if let Some(next) = self.writes_mut().iter_mut().find(|next| {
+                    std::mem::discriminant(&next.previous) == std::mem::discriminant(&previous)
+                }) {
+                    next.previous = previous;
+                } else {
+                    self.rollback_write(previous, effects);
                 }
+                effects.push(SettingsSurfaceEffect::Thrown(err));
             }
-        }
-        for index in completed.into_iter().rev() {
-            self.writes_mut().remove(index);
-        }
-        for (kind, previous) in rollbacks {
-            self.rollback_write(kind, &previous);
         }
     }
 
-    /// Restores `previous` into the loaded surface (and, for the mirrored
-    /// gui-config fields, the screen's mirror) — the old rollback.
-    fn rollback_write(&mut self, kind: WriteKind, previous: &str) {
-        match kind {
-            WriteKind::Language => *self.language_mut() = previous.to_string(),
-            WriteKind::Theme => *self.theme_mut() = previous.to_string(),
-            WriteKind::GuiAnimation
-            | WriteKind::GuiCompact
-            | WriteKind::ShowPrereleasePackages
-            | WriteKind::UseOfficialRepository
-            | WriteKind::UseCuratedRepository
-            | WriteKind::ExcludeVpmPackagesFromBackup
-            | WriteKind::UseAlcomForVccProtocol => {
-                let value = previous == "true";
-                if let Some(data) = self.load_mut().data_mut() {
-                    match kind {
-                        WriteKind::GuiAnimation => data.gui_animation = value,
-                        WriteKind::GuiCompact => data.gui_compact = value,
-                        WriteKind::ShowPrereleasePackages => data.show_prerelease_packages = value,
-                        WriteKind::UseOfficialRepository => data.use_official_repository = value,
-                        WriteKind::UseCuratedRepository => data.use_curated_repository = value,
-                        WriteKind::ExcludeVpmPackagesFromBackup => {
-                            data.exclude_vpm_packages_from_backup = value
-                        }
-                        WriteKind::UseAlcomForVccProtocol => {
-                            data.use_alcom_for_vcc_protocol = value
-                        }
-                        _ => {}
+    fn rollback_write(
+        &mut self,
+        previous: PreviousSetting,
+        effects: &mut Vec<SettingsSurfaceEffect>,
+    ) {
+        use PreviousSetting::*;
+        match previous {
+            Language(code) => {
+                *self.language_mut() = code.clone();
+                effects.push(SettingsSurfaceEffect::Language(code));
+            }
+            Theme(mode) => {
+                *self.theme_mut() = mode.clone();
+                effects.push(SettingsSurfaceEffect::Theme(mode));
+            }
+            setting => {
+                if let GuiCompact(value) = setting {
+                    effects.push(SettingsSurfaceEffect::Compact(value));
+                }
+                let Some(data) = self.load_mut().data_mut() else {
+                    return;
+                };
+                match setting {
+                    GuiAnimation(value) => data.gui_animation = value,
+                    GuiCompact(value) => data.gui_compact = value,
+                    ShowPrereleasePackages(value) => data.show_prerelease_packages = value,
+                    UseOfficialRepository(value) => data.use_official_repository = value,
+                    UseCuratedRepository(value) => data.use_curated_repository = value,
+                    ExcludeVpmPackagesFromBackup(value) => {
+                        data.exclude_vpm_packages_from_backup = value
                     }
-                }
-            }
-            WriteKind::ReleaseChannel => {
-                if let Some(data) = self.load_mut().data_mut() {
-                    data.release_channel = previous.to_string();
-                }
-            }
-            WriteKind::BackupFormat => {
-                if let Some(data) = self.load_mut().data_mut() {
-                    data.backup_format = previous.to_string();
-                }
-            }
-            WriteKind::ProjectListSyncMode => {
-                if let Some(data) = self.load_mut().data_mut() {
-                    data.project_list_sync_mode = match previous {
-                        "ProjectsUnion" => TauriSyncWithLitedbMode::ProjectsUnion,
-                        "TrustLitedb" => TauriSyncWithLitedbMode::TrustLitedb,
-                        _ => TauriSyncWithLitedbMode::AskForUser,
-                    };
-                }
-            }
-            WriteKind::UnityHubAccessMethod => {
-                if let Some(data) = self.load_mut().data_mut() {
-                    data.unity_hub_access_method = match previous {
-                        "CallHub" => UnityHubAccessMethod::CallHub,
-                        "CallCli" => UnityHubAccessMethod::CallCli,
-                        _ => UnityHubAccessMethod::ReadConfig,
-                    };
-                }
-            }
-            WriteKind::Libxml2MissingAction => {
-                if let Some(data) = self.load_mut().data_mut() {
-                    data.libxml2_missing_action = match previous {
-                        "UseBundled" => Libxml2MissingAction::UseBundled,
-                        "Ignore" => Libxml2MissingAction::Ignore,
-                        _ => Libxml2MissingAction::Ask,
-                    };
+                    UseAlcomForVccProtocol(value) => data.use_alcom_for_vcc_protocol = value,
+                    ReleaseChannel(value) => data.release_channel = value,
+                    BackupFormat(value) => data.backup_format = value,
+                    ProjectListSyncMode(value) => data.project_list_sync_mode = value,
+                    UnityHubAccessMethod(value) => data.unity_hub_access_method = value,
+                    Libxml2MissingAction(value) => data.libxml2_missing_action = value,
+                    Language(_) | Theme(_) => unreachable!(),
                 }
             }
         }

@@ -17,7 +17,7 @@ use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::operations::settings::TauriSyncWithLitedbMode;
 
 use super::*;
-use crate::settings_surface::{PendingWrite, WriteKind};
+use crate::settings_surface::{PendingWrite, PreviousSetting};
 
 /// The flag values the old `SetupPages::as_flag` sets.
 #[test]
@@ -354,9 +354,8 @@ fn failed_language_write_restores_the_mirror_and_throws() {
         "write failed".to_string(),
     ))))
     .unwrap();
-    screen.settings.writes_mut().push(PendingWrite {
-        kind: WriteKind::Language,
-        previous: "en".to_string(),
+    screen.settings.writes_mut().push_back(PendingWrite {
+        previous: PreviousSetting::Language("en".to_string()),
         rx,
     });
     let effects = screen.drain();
@@ -388,9 +387,8 @@ fn failed_backup_format_write_restores_the_data_field() {
         "write failed".to_string(),
     ))))
     .unwrap();
-    screen.settings.writes_mut().push(PendingWrite {
-        kind: WriteKind::BackupFormat,
-        previous: "default".to_string(),
+    screen.settings.writes_mut().push_back(PendingWrite {
+        previous: PreviousSetting::BackupFormat("default".to_string()),
         rx,
     });
     let effects = screen.drain();

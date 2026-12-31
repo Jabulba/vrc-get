@@ -15,14 +15,15 @@ use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::error::RustError;
 use alcom_core::operations::settings::TauriSyncWithLitedbMode;
 use gpui::FocusHandle;
+use std::collections::VecDeque;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::AppEnv;
 use crate::background::{CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake};
 use crate::i18n::Values;
 use crate::settings_surface::{
-    CheckboxField, OpenSelect, PendingWrite, PickKind, SettingsData, SettingsGlobal, SettingsLoad,
-    SettingsSurface, SettingsSurfaceEffect, WriteKind, validate_pick,
+    PendingWrite, PickKind, PreviousSetting, SettingsData, SettingsGlobal, SettingsLoad,
+    SettingsSurface, SettingsSurfaceEffect, validate_pick,
 };
 use crate::widgets::toast::ToastKind;
 
@@ -269,14 +270,6 @@ pub struct SettingsScreen {
     /// The global info the screen reads.
     global: SettingsGlobal,
     hub_sync: HubSync,
-    /// The select whose menu is open.
-    open_select: Option<OpenSelect>,
-    /// Focus handles for the open select's trigger and options.
-    select_trigger_fh: Option<FocusHandle>,
-    select_item_fhs: Vec<FocusHandle>,
-    /// Focus handles for the settings checkboxes, indexed by
-    /// [`CheckboxField`]; keyboard activation needs them.
-    pub checkbox_fhs: Vec<FocusHandle>,
     /// The open dialog.
     pub dialog: Option<SettingsDialog>,
     /// The licenses child route is open (the old `/settings/licenses`).
@@ -286,7 +279,7 @@ pub struct SettingsScreen {
     /// Effects collected from the operation channels, drained per frame.
     effects: Vec<SettingsSurfaceEffect>,
     /// In-flight field writes awaiting their outcome.
-    writes: Vec<PendingWrite>,
+    writes: VecDeque<PendingWrite>,
     /// In-flight fire-and-forget operations and their completion queue.
     ops: Vec<TrackedOperation>,
     misc_rx: Vec<UnboundedReceiver<TaskEvent<(), (MiscOp,)>>>,
@@ -314,15 +307,11 @@ impl SettingsScreen {
             theme,
             global,
             hub_sync: HubSync::Idle,
-            open_select: None,
-            select_trigger_fh: None,
-            select_item_fhs: Vec::new(),
-            checkbox_fhs: Vec::new(),
             dialog: None,
             licenses_open: false,
             dialog_field_fhs: Vec::new(),
             effects: Vec::new(),
-            writes: Vec::new(),
+            writes: VecDeque::new(),
             ops: Vec::new(),
             misc_rx: Vec::new(),
             dialog_save_rx: None,
@@ -396,7 +385,7 @@ impl SettingsScreen {
         let future = async move {
             alcom_core::operations::settings::set_release_channel(&config, channel).await
         };
-        self.write_field(WriteKind::ReleaseChannel, previous, future);
+        self.write_field(PreviousSetting::ReleaseChannel(previous), future);
     }
 
     /// The show-prerelease checkbox (the settings-file surface).
@@ -404,7 +393,7 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = data.show_prerelease_packages.to_string();
+        let previous = data.show_prerelease_packages;
         data.show_prerelease_packages = value;
         let io = self.env.io.clone();
         let settings = self.env.settings.clone();
@@ -412,7 +401,7 @@ impl SettingsScreen {
             alcom_core::operations::settings::set_show_prerelease_packages(&io, &settings, value)
                 .await
         };
-        self.write_field(WriteKind::ShowPrereleasePackages, previous, future);
+        self.write_field(PreviousSetting::ShowPrereleasePackages(previous), future);
     }
 
     /// The official-repository checkbox (clears the package cache).
@@ -420,7 +409,7 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = data.use_official_repository.to_string();
+        let previous = data.use_official_repository;
         data.use_official_repository = value;
         let io = self.env.io.clone();
         let settings = self.env.settings.clone();
@@ -431,7 +420,7 @@ impl SettingsScreen {
             )
             .await
         };
-        self.write_field(WriteKind::UseOfficialRepository, previous, future);
+        self.write_field(PreviousSetting::UseOfficialRepository(previous), future);
     }
 
     /// The curated-repository checkbox (clears the package cache).
@@ -439,7 +428,7 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = data.use_curated_repository.to_string();
+        let previous = data.use_curated_repository;
         data.use_curated_repository = value;
         let io = self.env.io.clone();
         let settings = self.env.settings.clone();
@@ -450,7 +439,7 @@ impl SettingsScreen {
             )
             .await
         };
-        self.write_field(WriteKind::UseCuratedRepository, previous, future);
+        self.write_field(PreviousSetting::UseCuratedRepository(previous), future);
     }
 
     /// The exclude-VPM-packages checkbox.
@@ -458,14 +447,17 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = data.exclude_vpm_packages_from_backup.to_string();
+        let previous = data.exclude_vpm_packages_from_backup;
         data.exclude_vpm_packages_from_backup = value;
         let config = self.env.config.clone();
         let future = async move {
             alcom_core::operations::settings::set_exclude_vpm_packages_from_backup(&config, value)
                 .await
         };
-        self.write_field(WriteKind::ExcludeVpmPackagesFromBackup, previous, future);
+        self.write_field(
+            PreviousSetting::ExcludeVpmPackagesFromBackup(previous),
+            future,
+        );
     }
 
     /// The project-list sync-mode selector.
@@ -473,14 +465,14 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = format!("{:?}", data.project_list_sync_mode);
+        let previous = data.project_list_sync_mode;
         data.project_list_sync_mode = mode;
         let io = self.env.io.clone();
         let settings = self.env.settings.clone();
         let future = async move {
             alcom_core::operations::settings::set_project_list_sync_mode(&settings, &io, mode).await
         };
-        self.write_field(WriteKind::ProjectListSyncMode, previous, future);
+        self.write_field(PreviousSetting::ProjectListSyncMode(previous), future);
     }
 
     /// The Unity Hub access-method selector.
@@ -488,7 +480,7 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = format!("{:?}", data.unity_hub_access_method);
+        let previous = data.unity_hub_access_method;
         data.unity_hub_access_method = method;
         let config = self.env.config.clone();
         let future = async move {
@@ -497,7 +489,7 @@ impl SettingsScreen {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::UnityHubAccessMethod, previous, future);
+        self.write_field(PreviousSetting::UnityHubAccessMethod(previous), future);
     }
 
     /// The libxml2 missing-action selector.
@@ -505,7 +497,7 @@ impl SettingsScreen {
         let Some(data) = self.load.data_mut() else {
             return;
         };
-        let previous = format!("{:?}", data.libxml2_missing_action);
+        let previous = data.libxml2_missing_action;
         data.libxml2_missing_action = action;
         let config = self.env.config.clone();
         let future = async move {
@@ -514,7 +506,7 @@ impl SettingsScreen {
             guard.save().await?;
             Ok(())
         };
-        self.write_field(WriteKind::Libxml2MissingAction, previous, future);
+        self.write_field(PreviousSetting::Libxml2MissingAction(previous), future);
     }
 
     /// The clear-package-cache button (the old success toast).
@@ -960,8 +952,7 @@ impl SettingsSurface for SettingsScreen {
 
     fn write_field(
         &mut self,
-        kind: WriteKind,
-        previous: String,
+        previous: PreviousSetting,
         future: impl std::future::Future<Output = Result<(), RustError>> + Send + 'static,
     ) {
         // Persist rapid edits in click order, even if the runtime schedules
@@ -983,7 +974,7 @@ impl SettingsSurface for SettingsScreen {
             )
             .into_join_handle(),
         );
-        self.writes.push(PendingWrite { kind, previous, rx });
+        self.writes.push_back(PendingWrite { previous, rx });
     }
 
     fn env(&self) -> &AppEnv {
@@ -1026,43 +1017,8 @@ impl SettingsSurface for SettingsScreen {
         &mut self.effects
     }
 
-    fn writes_mut(&mut self) -> &mut Vec<PendingWrite> {
+    fn writes_mut(&mut self) -> &mut VecDeque<PendingWrite> {
         &mut self.writes
-    }
-
-    fn ops_mut(&mut self) -> &mut Vec<TrackedOperation> {
-        &mut self.ops
-    }
-
-    fn open_select_mut(&mut self) -> &mut Option<OpenSelect> {
-        &mut self.open_select
-    }
-
-    fn select_trigger_fh_mut(&mut self) -> &mut Option<FocusHandle> {
-        &mut self.select_trigger_fh
-    }
-
-    fn select_item_fhs_mut(&mut self) -> &mut Vec<FocusHandle> {
-        &mut self.select_item_fhs
-    }
-
-    fn checkbox_fhs_mut(&mut self) -> &mut Vec<FocusHandle> {
-        &mut self.checkbox_fhs
-    }
-
-    fn set_checkbox(&mut self, field: CheckboxField, value: bool) {
-        match field {
-            CheckboxField::GuiAnimation => self.set_gui_animation(value),
-            CheckboxField::GuiCompact => self.set_gui_compact(value),
-            CheckboxField::ShowPrerelease => self.set_show_prerelease(value),
-            CheckboxField::DisableOfficialRepository => self.set_use_official_repository(!value),
-            CheckboxField::DisableCuratedRepository => self.set_use_curated_repository(!value),
-            CheckboxField::BetaUpdates => self.set_release_channel_beta(value),
-            CheckboxField::UseAlcomForVccProtocol => self.set_use_alcom_for_vcc_protocol(value),
-            CheckboxField::ExcludeVpmPackagesFromBackup => {
-                self.set_exclude_vpm_packages_from_backup(value)
-            }
-        }
     }
 }
 

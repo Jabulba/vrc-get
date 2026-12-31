@@ -549,25 +549,6 @@ fn reordered_lists_persist_in_order() {
     );
 }
 
-#[gpui::test]
-async fn checkbox_focus_handles_are_stable_per_field(cx: &mut gpui::TestAppContext) {
-    let (env, _dir, _runtime) = test_env();
-    cx.update(|app| {
-        let mut screen = SettingsScreen::new(env, linux_global());
-        let animation = screen.checkbox_focus_handle(CheckboxField::GuiAnimation, app);
-        let animation_again = screen.checkbox_focus_handle(CheckboxField::GuiAnimation, app);
-        let compact = screen.checkbox_focus_handle(CheckboxField::GuiCompact, app);
-        assert!(
-            animation == animation_again,
-            "the same field must keep one focus handle across frames"
-        );
-        assert!(
-            animation != compact,
-            "different fields must not share a focus handle"
-        );
-    });
-}
-
 #[test]
 fn failed_language_write_restores_the_mirror_and_throws() {
     let (env, _dir, _runtime) = test_env();
@@ -580,9 +561,8 @@ fn failed_language_write_restores_the_mirror_and_throws() {
         "write failed".to_string(),
     ))))
     .unwrap();
-    screen.writes.push(PendingWrite {
-        kind: WriteKind::Language,
-        previous: "en".to_string(),
+    screen.writes.push_back(PendingWrite {
+        previous: PreviousSetting::Language("en".to_string()),
         rx,
     });
     let effects = screen.drain();
@@ -614,9 +594,8 @@ fn failed_backup_format_write_restores_the_data_field() {
         "write failed".to_string(),
     ))))
     .unwrap();
-    screen.writes.push(PendingWrite {
-        kind: WriteKind::BackupFormat,
-        previous: "default".to_string(),
+    screen.writes.push_back(PendingWrite {
+        previous: PreviousSetting::BackupFormat("default".to_string()),
         rx,
     });
     let effects = screen.drain();
@@ -757,9 +736,8 @@ fn failed_edits_roll_back_to_the_last_saved_value() {
     *screen.language_mut() = "ja".into();
     let pending = ["en", "de"].map(|previous| {
         let (tx, rx) = unbounded_channel();
-        screen.writes.push(PendingWrite {
-            kind: WriteKind::Language,
-            previous: previous.into(),
+        screen.writes.push_back(PendingWrite {
+            previous: PreviousSetting::Language(previous.into()),
             rx,
         });
         tx.send(TaskEvent::Started).unwrap();
@@ -775,4 +753,52 @@ fn failed_edits_roll_back_to_the_last_saved_value() {
     screen.drain();
     assert_eq!(screen.language(), "en");
     assert!(screen.writes.is_empty());
+}
+
+#[test]
+fn failed_saves_restore_each_switch_and_the_original_enum_values() {
+    let (env, dir, runtime) = test_env();
+    // Block both settings files in this disposable profile. A directory at
+    // the destination reliably rejects atomic replacement even as root.
+    std::fs::create_dir_all(dir.path().join("vrc-get/gui-config.json")).unwrap();
+    std::fs::create_dir_all(dir.path().join("settings.json")).unwrap();
+    let mut data = empty_data();
+    data.unity_hub_access_method = UnityHubAccessMethod::CallCli;
+    data.project_list_sync_mode = TauriSyncWithLitedbMode::TrustLitedb;
+    data.libxml2_missing_action = Libxml2MissingAction::Ignore;
+    let mut screen = screen_with(env, data);
+    screen.set_gui_animation(false);
+    screen.set_gui_compact(true);
+    screen.set_use_alcom_for_vcc_protocol(false);
+    screen.set_exclude_vpm_packages_from_backup(true);
+    screen.set_show_prerelease(true);
+    screen.set_use_official_repository(false);
+    screen.set_use_curated_repository(false);
+    screen.set_unity_hub_access_method(UnityHubAccessMethod::ReadConfig);
+    screen.set_project_list_sync_mode(TauriSyncWithLitedbMode::AskForUser);
+    screen.set_libxml2_missing_action(Libxml2MissingAction::Ask);
+
+    let current = screen.load.data().unwrap();
+    assert!(!current.gui_animation && current.gui_compact);
+    assert!(!current.use_alcom_for_vcc_protocol && current.exclude_vpm_packages_from_backup);
+    assert!(
+        current.show_prerelease_packages
+            && !current.use_official_repository
+            && !current.use_curated_repository
+    );
+    settle_writes(&mut screen, &runtime);
+    let saved = screen.load.data().unwrap();
+    assert!(saved.gui_animation && !saved.gui_compact);
+    assert!(saved.use_alcom_for_vcc_protocol && !saved.exclude_vpm_packages_from_backup);
+    assert!(
+        !saved.show_prerelease_packages
+            && saved.use_official_repository
+            && saved.use_curated_repository
+    );
+    assert_eq!(saved.unity_hub_access_method, UnityHubAccessMethod::CallCli);
+    assert_eq!(
+        saved.project_list_sync_mode,
+        TauriSyncWithLitedbMode::TrustLitedb
+    );
+    assert_eq!(saved.libxml2_missing_action, Libxml2MissingAction::Ignore);
 }
