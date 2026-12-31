@@ -44,5 +44,11 @@ while read -r digest name; do
 done < tests/visual/fonts.sha256
 
 rm -f target/visual/index.html target/visual/{current,approved,diff}/*.png
-cargo test --locked -p alcom-gpui --lib -- --ignored --nocapture --exact projects_view::library::visual::approved_workspace
+# CI builds on Ubuntu and renders in the reference container without a Rust toolchain.
+if [[ -n ${ALCOM_VISUAL_TEST_BINARY:-} ]]; then
+    runner=("$ALCOM_VISUAL_TEST_BINARY")
+else
+    runner=(cargo test --locked -p alcom-gpui --lib --)
+fi
+"${runner[@]}" --ignored --nocapture --exact projects_view::library::visual::approved_workspace
 test -s target/visual/index.html

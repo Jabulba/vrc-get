@@ -5,13 +5,13 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parents[1]
 GUI = WORKSPACE.parent / "vrc-get-gui"
@@ -57,8 +57,15 @@ def notices(folder, revision):
 def linux(tmp, binary, info, revision, stem):
     arch = info["arch"]
     runtime = tmp / "runtime"
-    run("curl", "-fLsS", "--retry", "3", "-o", runtime,
-        f"https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-{arch}")
+    run(
+        "curl",
+        "-fLsS",
+        "--retry",
+        "3",
+        "-o",
+        runtime,
+        f"https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-{arch}",
+    )
     if digest(runtime) != RUNTIMES[arch]:
         raise RuntimeError("AppImage runtime checksum mismatch")
 
@@ -81,8 +88,19 @@ def linux(tmp, binary, info, revision, stem):
     notices(app, revision)
 
     image = tmp / f"{stem}.AppImage"
-    run("mksquashfs", app, image, "-noappend", "-all-root", "-no-xattrs", "-no-progress",
-        "-comp", "zstd", "-offset", str(runtime.stat().st_size))
+    run(
+        "mksquashfs",
+        app,
+        image,
+        "-noappend",
+        "-all-root",
+        "-no-xattrs",
+        "-no-progress",
+        "-comp",
+        "zstd",
+        "-offset",
+        str(runtime.stat().st_size),
+    )
     with image.open("r+b") as file:
         file.write(runtime.read_bytes())
     image.chmod(0o755)
@@ -103,12 +121,20 @@ def windows(tmp, binary, info, revision, stem, test_install):
         archive.extractall(tmp / "unpacked")
     verify(info, tmp / "unpacked" / binary.name)
 
-    iscc = shutil.which("iscc") or Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
+    iscc = shutil.which("iscc") or Path(os.environ["PROGRAMFILES(X86)"]) / "Inno Setup 6/ISCC.exe"
     arch = {"x86_64": "x64", "aarch64": "arm64"}[info["arch"]]
-    run(iscc, "/Qp", f"/O{tmp}", f"/F{stem}-setup", f"/DSource={files}",
-        f"/DName={info['name']}", f"/DIdentifier={info['id']}",
-        f"/DVersion={info['version']}", f"/DArch={arch}",
-        WORKSPACE / "packaging/windows.iss")
+    run(
+        iscc,
+        "/Qp",
+        f"/O{tmp}",
+        f"/F{stem}-setup",
+        f"/DSource={files}",
+        f"/DName={info['name']}",
+        f"/DIdentifier={info['id']}",
+        f"/DVersion={info['version']}",
+        f"/DArch={arch}",
+        WORKSPACE / "packaging/windows.iss",
+    )
     installer = tmp / f"{stem}-setup.exe"
     if test_install:
         # Only for a disposable Windows user. This writes an uninstall entry.
@@ -128,12 +154,20 @@ def bundle(path, name, identifier, version, executable, **extra):
     contents = path / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     with (contents / "Info.plist").open("wb") as plist:
-        plistlib.dump(dict(
-            CFBundleName=name, CFBundleDisplayName=name, CFBundleIdentifier=identifier,
-            CFBundleExecutable=executable, CFBundlePackageType="APPL",
-            CFBundleVersion=version, CFBundleShortVersionString=version,
-            LSMinimumSystemVersion=os.environ["MACOSX_DEPLOYMENT_TARGET"], **extra,
-        ), plist)
+        plistlib.dump(
+            dict(
+                CFBundleName=name,
+                CFBundleDisplayName=name,
+                CFBundleIdentifier=identifier,
+                CFBundleExecutable=executable,
+                CFBundlePackageType="APPL",
+                CFBundleVersion=version,
+                CFBundleShortVersionString=version,
+                LSMinimumSystemVersion=os.environ["MACOSX_DEPLOYMENT_TARGET"],
+                **extra,
+            ),
+            plist,
+        )
     run("plutil", "-lint", contents / "Info.plist")
     return contents / "MacOS" / executable
 
@@ -141,8 +175,15 @@ def bundle(path, name, identifier, version, executable, **extra):
 def macos(tmp, binary, info, revision, stem):
     folder = tmp / "disk"
     app = folder / f"{info['name']}.app"
-    exe = bundle(app, info["name"], info["id"], info["version"], binary.name,
-                 CFBundleIconFile="icon.icns", NSHighResolutionCapable=True)
+    exe = bundle(
+        app,
+        info["name"],
+        info["id"],
+        info["version"],
+        binary.name,
+        CFBundleIconFile="icon.icns",
+        NSHighResolutionCapable=True,
+    )
     shutil.copy(binary, exe)
     resources = app / "Contents/Resources"
     resources.mkdir()
@@ -152,18 +193,27 @@ def macos(tmp, binary, info, revision, stem):
     # The dependency dialog launches this Intel-only helper on Apple Silicon.
     name = "ALCOM Rosetta Helper"
     helper = app / f"Contents/Helpers/{name}.app"
-    tool = bundle(helper, name, info["id"] + ".rosetta-helper", info["version"], name,
-                  LSBackgroundOnly=True)
-    run("rustc", "--edition=2024", "-Cpanic=abort", "-O", "--target", "x86_64-apple-darwin",
-        GUI / "rosetta-helper/src/main.rs", "-o", tool)
+    tool = bundle(
+        helper, name, info["id"] + ".rosetta-helper", info["version"], name, LSBackgroundOnly=True
+    )
+    run(
+        "rustc",
+        "--edition=2024",
+        "-Cpanic=abort",
+        "-O",
+        "--target",
+        "x86_64-apple-darwin",
+        GUI / "rosetta-helper/src/main.rs",
+        "-o",
+        tool,
+    )
     if output("lipo", "-archs", tool) != "x86_64":
         raise RuntimeError("The Rosetta helper must be Intel-only")
     for path in (helper, app):
         run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
     (folder / "Applications").symlink_to("/Applications")
     dmg = tmp / f"{stem}.dmg"
-    run("hdiutil", "create", "-volname", info["name"], "-srcfolder", folder,
-        "-format", "UDZO", dmg)
+    run("hdiutil", "create", "-volname", info["name"], "-srcfolder", folder, "-format", "UDZO", dmg)
     mount = tmp / "mounted"
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg)
     try:
@@ -178,18 +228,23 @@ def macos(tmp, binary, info, revision, stem):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--test-install", action="store_true",
-                        help="install and uninstall on a disposable Windows runner")
+    parser.add_argument(
+        "--test-install",
+        action="store_true",
+        help="install and uninstall on a disposable Windows runner",
+    )
     args = parser.parse_args()
     os.chdir(WORKSPACE)
     revision = output("git", "rev-parse", "HEAD")
-    metadata = json.loads(output("cargo", "metadata", "--locked", "--no-deps", "--format-version=1"))
+    metadata = json.loads(
+        output("cargo", "metadata", "--locked", "--no-deps", "--format-version=1")
+    )
     target = Path(metadata["target_directory"])
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "alcom-gpui")
-    host = output("rustc", "-vV").split("host: ")[1].splitlines()[0]
+    host = output("rustc", "--print", "host-tuple")
     arch = host.split("-")[0]
     build = ["cargo", "build", "--locked", "--release", "-p", "alcom-gpui"]
-    out = target / "packages"
+    out = target / "packages" / revision
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as scratch:
         tmp = Path(scratch)
@@ -203,7 +258,12 @@ def main():
             run("lipo", "-create", *slices, "-output", binary)
             platform = "macos-universal"
         elif sys.platform == "win32":
-            run(*build, "--target", host, env={**os.environ, "RUSTFLAGS": "-C target-feature=+crt-static"})
+            run(
+                *build,
+                "--target",
+                host,
+                env={**os.environ, "RUSTFLAGS": "-C target-feature=+crt-static"},
+            )
             binary = target / host / "release/alcom-gpui.exe"
             platform = f"windows-{arch}"
         elif sys.platform == "linux":
@@ -229,7 +289,9 @@ def main():
             checksum = digest(package)
             package.replace(out / package.name)
             (out / f"{package.name}.sha256").write_text(
-                f"{checksum}  {package.name}\n", encoding="ascii", newline="\n",
+                f"{checksum}  {package.name}\n",
+                encoding="ascii",
+                newline="\n",
             )
             print(f"Verified {out / package.name}")
 

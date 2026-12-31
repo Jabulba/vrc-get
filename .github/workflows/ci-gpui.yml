@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ matrix.job }}" == Test ]]; then
-            extra=(mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk rpm2cpio cpio)
+            extra=(mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk)
           else
             extra=(desktop-file-utils squashfs-tools)
           fi
@@ -92,18 +92,15 @@ jobs:
         if: matrix.job == 'Test' && runner.os == 'Linux'
         shell: bash
         run: |
-          manifest=$PWD/tests/visual/fedora-rpms.sha256
-          export ALCOM_FONT_DIR="$RUNNER_TEMP/visual-fonts"
-          mkdir -p "$ALCOM_FONT_DIR"
-          (
-            cd "$ALCOM_FONT_DIR"
-            while read -r digest rpm; do
-              curl -fsSL --retry 3 -o "$rpm" "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages/g/$rpm"
-              echo "$digest  $rpm" | sha256sum -c -
-              rpm2cpio "$rpm" | cpio -idm --quiet './usr/share/fonts/*'
-            done < "$manifest"
-          )
-          tests/visual/run.sh
+          binary=$(cargo test --locked -p alcom-gpui --lib --no-run --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "alcom_gpui") | .executable')
+          test -x "$binary"
+          docker build -t gpui-visual - < tests/visual/Containerfile
+          mkdir -p target/visual
+          # Cover fixtures resolve relative to the crate path recorded by rustc.
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:$PWD:ro" -v "$PWD/target/visual:$PWD/target/visual:rw" \
+            -w "$PWD" -e ALCOM_VISUAL_TEST_BINARY="$binary" gpui-visual tests/visual/run.sh
       - name: Upload screenshot comparisons
         if: failure() && hashFiles('alcom-gpui/target/visual/index.html') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,7 +126,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gpui-${{ matrix.platform }}
-          path: alcom-gpui/target/packages/*-${{ matrix.platform }}*
+          path: alcom-gpui/target/packages/${{ github.sha }}/*-${{ matrix.platform }}*
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
