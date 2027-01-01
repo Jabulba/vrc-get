@@ -7,11 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Unity editor process/window state, behind a platform seam.
-//!
-//! The Tauri GUI provides the platform implementation (Win32 window enumeration on
-//! Windows, X11/Wayland/NSWorkspace activation elsewhere); the core only consumes
-//! the [`UnityRuntimeCache`] trait.
+//! The native app uses [`crate::os`] to find and activate Unity windows.
+//! The corresponding upstream implementations are in
+//! `vrc-get-gui/src/os_windows.rs` and `vrc-get-gui/src/os_posix.rs`.
 
 use std::io;
 use std::path::Path;
@@ -26,8 +24,7 @@ pub enum BringUnityToFrontResult {
 
 /// Platform-specific cache of Unity editor processes and windows.
 ///
-/// Implementations are owned by the GUI layer; the core holds it as
-/// `Arc<Mutex<dyn UnityRuntimeCache + Send>>` inside [`crate::state::UnityProjectState`].
+/// [`crate::state::UnityProjectState`] holds the cache for the current platform.
 pub trait UnityRuntimeCache: Send {
     /// Whether the Unity editor for `project_path` has finished loading and is ready.
     fn is_editor_ready(&mut self, project_path: &Path) -> bool;

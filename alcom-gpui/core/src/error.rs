@@ -7,12 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The error type shared between the core and the GUIs.
-//!
-//! The serde shape of [`RustError`] is a contract with the frontend:
-//! `lib/errors.ts` discriminates on the `type` tag, and the `Localizable`
-//! `id`/`args` are resolved against the JSON5 locale files.
-//! Do not change the variant names, the tag, or the field names.
+//! Errors the native app can display and translate. Preserve the variant
+//! names, tags and fields when comparing [`RustError`] with its counterpart
+//! in `vrc-get-gui/src/commands.rs`.
 
 use log::error;
 use serde::Serialize;

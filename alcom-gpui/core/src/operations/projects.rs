@@ -7,13 +7,10 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Operations over the project collection: listing, adding, removing,
-//! copying, favoriting, and project creation.
+//! GPUI project collection operations. [`ProjectListListener`] reports
+//! background sync progress and project changes to the library.
 //!
-//! The background "sync with real project" progress and per-project updates
-//! are delivered through [`ProjectListListener`]; the Tauri GUI implements
-//! it by emitting the `projects-update-in-progress` and `projects-updated`
-//! events.
+//! Compare with `vrc-get-gui/src/commands/environment/projects.rs` upstream.
 
 use super::load_project;
 use crate::error::RustError;
@@ -205,9 +202,6 @@ impl TauriUpdatedRealProjectInfo {
 }
 
 /// Notifies the GUI about the background project-list sync.
-///
-/// The Tauri GUI implements this by emitting the `projects-update-in-progress`
-/// and `projects-updated` events.
 pub trait ProjectListListener: Send + Sync + 'static {
     /// Called with `true` when the background sync starts, `false` when it finishes.
     fn update_in_progress(&self, in_progress: bool);

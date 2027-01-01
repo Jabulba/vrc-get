@@ -7,11 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! `vcc://` protocol registration and the related install decisions.
-//!
-//! The functions take plain values (e.g. the AppImage path on Linux) instead of
-//! UI-framework handles so that both UIs can call them. Errors are logged, not
-//! returned, to keep the behavior of the original Tauri commands.
+//! The native app registers `vcc://` links using the platform-specific
+//! install paths. As in upstream ALCOM, it logs registration errors.
 
 use std::ffi::OsStr;
 

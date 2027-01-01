@@ -375,14 +375,8 @@ pub struct Update {
     pub updater: Option<UpdaterInformation>,
 }
 
-/// Swaps the test key into `update`'s signing-key slot, so the download phase
-/// verifies against test keys instead of the production release key.
-///
-/// The field is crate-private; this is the supported seam for downstream test
-/// paths (ticket #020: the gpui service's test signing key). Always compiled —
-/// unlike the [`testharness`] module it needs no harness dependencies. No-op
-/// when the update carries no updater information (non-
-/// [`UpdaterStatus::Updatable`] statuses).
+/// Sets the public key for a test download when an update is available.
+/// GPUI can use this helper without enabling the test harness.
 pub fn use_test_signing_key(update: &mut Update, public_key: &str) {
     if let Some(info) = update.updater.as_mut() {
         info.public_key = public_key.to_string();
@@ -532,9 +526,6 @@ pub enum UpdateProgress {
 }
 
 /// Receives [`UpdateProgress`] events of an update installation.
-///
-/// This is the subscription seam replacing the Tauri event emit: the Tauri GUI
-/// maps these events onto its frozen `InstallUpgradeProgress` channel payloads.
 pub trait UpdateProgressSink: Send + Sync {
     fn on_progress(&self, progress: UpdateProgress);
 }
@@ -561,8 +552,7 @@ impl InstallOs {
 /// Everything an install procedure needs for a verified update payload.
 #[derive(Debug)]
 pub struct InstallRequest<'a> {
-    /// The OS whose install procedure should run (always the host OS in
-    /// production; [`InstallOs::current`]).
+    /// The install target. Production builds use the host OS.
     pub os: InstallOs,
     /// The downloaded payload, already verified against the signing key.
     pub bytes: &'a [u8],

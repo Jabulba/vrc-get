@@ -7,15 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The operations over the application state, shared between the GUIs.
-//!
-//! Every operation takes the state caches ([`crate::state`]) and the
-//! environment io as plain arguments and returns UI-neutral results;
-//! progress and background events flow through listener/callback seams
-//! instead of GUI-framework emits. The `#[tauri::command]` functions in
-//! `vrc-get-gui` are thin adapters over these functions and must preserve
-//! the command signatures, event names, and error serde shapes the
-//! frontend consumes.
+//! GPUI operations on [`crate::state`]. Listeners report progress to native
+//! views. Upstream maintains its own commands under `vrc-get-gui/src/commands`.
 
 pub mod packages;
 pub mod project;

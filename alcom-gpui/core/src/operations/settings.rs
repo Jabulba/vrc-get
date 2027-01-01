@@ -7,15 +7,12 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Operations over the environment settings.
+//! Settings for the native app. Compare with
+//! `vrc-get-gui/src/commands/environment/settings.rs` upstream.
 //!
-//! These functions take the state caches and the environment io as plain
-//! arguments; the Tauri commands in `vrc-get-gui` are thin adapters over
-//! them. The file-picker dialogs stay in the GUIs: the `apply_picked_*`
-//! functions here receive the already-picked path and write it to the
-//! settings. `pick_unity` additionally invokes Unity to read its version,
-//! which is OS integration owned by the GUIs; its database-registration half
-//! is [`add_unity_installation`] here.
+//! GPUI opens the file picker and asks Unity for its version. The
+//! `apply_picked_*` functions save paths and [`add_unity_installation`]
+//! registers the editor in the database.
 
 use crate::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use crate::error::RustError;
@@ -412,10 +409,7 @@ pub async fn set_release_channel(
     Ok(())
 }
 
-/// Sets whether ALCOM registers itself for the `vcc://` protocol.
-///
-/// The actual protocol (deep-link) registration is OS integration owned by
-/// the GUIs; this only persists the preference.
+/// Save the protocol preference. GPUI handles registration separately.
 pub async fn set_use_alcom_for_vcc_protocol(
     config: &GuiConfigState,
     use_alcom_for_vcc_protocol: bool,

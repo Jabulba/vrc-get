@@ -42,7 +42,7 @@ pub async fn start_command(
     super::start_command_posix(name, path, args, options).await
 }
 
-/// Should be called after [`fix_env_variables`] so that the paths are kept.
+/// Apply these paths after `fix_env_variables` so it leaves them intact.
 pub fn apply_start_options(command: &mut Command, options: &crate::os::StartOptions) {
     command.envs(options.env.iter().map(|(k, v)| (k, v)));
     if let Some(library_dir) = &options.library_dir {

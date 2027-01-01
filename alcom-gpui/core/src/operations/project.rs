@@ -7,17 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Operations over a single Unity project: package install/remove/resolve,
-//! pending-change apply/clear, Unity migration, and the per-project fields
-//! (custom Unity args, Unity path, display name).
-//!
-//! These functions take the state caches and the environment io as plain
-//! arguments; the Tauri commands in `vrc-get-gui` are thin adapters over
-//! them. The OS-integration commands that launch or track the Unity process
-//! (`project_open_unity`, `project_unity_status`, `project_bring_unity_to_front`,
-//! `project_call_unity_for_migration`) and `project_create_backup` stay in the
-//! GUIs: they belong to the OS-integration ticket (#004) or are outside this
-//! ticket's operation list.
+//! Package changes, migrations and settings for one Unity project in GPUI.
+//! Compare with `vrc-get-gui/src/commands/project.rs` upstream.
 
 use crate::dto::TauriBasePackageInfo;
 use crate::error::RustError;

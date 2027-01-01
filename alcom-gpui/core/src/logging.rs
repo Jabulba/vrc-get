@@ -18,8 +18,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use vrc_get_vpm::io::DefaultEnvironmentIo;
 
 /// Receives log entries produced by the logger, for display in a UI.
-///
-/// The Tauri GUI implements this by emitting the `log` event.
 pub trait LogSink: Send + Sync + 'static {
     fn on_log(&self, entry: &LogEntry);
 }

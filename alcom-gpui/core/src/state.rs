@@ -27,9 +27,6 @@ pub use unity::*;
 pub use updater::*;
 
 /// Builds the shared HTTP client with the ALCOM timeouts.
-///
-/// `user_agent` identifies the calling GUI; the Tauri GUI passes its own
-/// `vrc-get-gui/<version> (...)` string to keep the request header unchanged.
 pub fn new_http_client(user_agent: String) -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(user_agent)

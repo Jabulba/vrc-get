@@ -15,7 +15,7 @@
 //!'s `useRecheckUnity`).
 //!
 //! The refresh discovers the installed editors per the configured
-//! [`UnityHubAccessMethod`](crate::config::UnityHubAccessMethod) (Unity Hub's
+//! [`UnityHubAccessMethod`] (Unity Hub's
 //! config files, a headless Unity Hub call, or the Unity CLI) and merges them
 //! into the VCC database, exactly like the old
 //! `update_unity_paths_from_unity_hub_impl`.
@@ -89,12 +89,9 @@ impl UnityHubUpdateState {
         self.installations.send_replace(());
     }
 
-    /// Refreshes the installed-version list — the old
-    /// `update_unity_paths_from_unity_hub`: the singleton run (see
-    /// [`run`](Self::run)) around [`update_impl`]'s discovery and database
-    /// merge. `Ok(false)` means no Unity Hub / Unity CLI was found; `Err` an
-    /// I/O failure. Concurrent callers join the running update and receive
-    /// its result.
+    /// Discover installed editors and merge them into the VCC database.
+    /// Concurrent callers share the same refresh and result. Returns
+    /// `Ok(false)` if neither Unity Hub nor the Unity CLI is available.
     pub async fn update(
         &self,
         settings: &SettingsState,

@@ -7,12 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Operations over the package collection and the repository settings.
-//!
-//! These functions take the state caches and the environment io as plain
-//! arguments; the Tauri commands in `vrc-get-gui` are thin adapters over
-//! them. File pickers stay in the GUI: operations here receive the picked
-//! paths and report UI-neutral outcomes.
+//! GPUI package and repository operations. The native views supply the
+//! paths users choose. Compare with
+//! `vrc-get-gui/src/commands/environment/packages.rs` upstream.
 
 use crate::dto::{TauriBasePackageInfo, TauriPackage};
 use crate::error::RustError;
@@ -470,8 +467,6 @@ pub async fn reorder_repositories(
 }
 
 /// Parses the content of an ALCOM repositories file.
-///
-/// The file picker that produces the content stays in the GUIs.
 pub fn parse_repositories_file(repositories_file: &str) -> TauriParsedRepositories {
     RepositoriesFile::parse(repositories_file).into()
 }
@@ -571,8 +566,6 @@ pub async fn import_add_repositories(
 }
 
 /// Exports the user repositories to the file at `path`.
-///
-/// The file picker that chooses `path` stays in the GUIs.
 pub async fn export_repositories(
     settings: &SettingsState,
     io: &DefaultEnvironmentIo,
@@ -654,8 +647,7 @@ pub enum AddUserPackagesOutcome {
 
 /// Adds the given package folders as user packages.
 ///
-/// The paths must be absolute; the folder picker that produces them stays
-/// in the GUIs.
+/// The paths must be absolute.
 pub async fn add_user_packages(
     settings: &SettingsState,
     packages: &PackagesState,

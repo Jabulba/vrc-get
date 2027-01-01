@@ -7,10 +7,10 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Data-transfer types flattened from `vrc-get-vpm` types for the UIs.
+//! GPUI's representations of `vrc-get-vpm` versions and packages.
 //!
-//! The field names and the serde shape are the frontend contract; they are
-//! consumed through the generated `lib/bindings.ts`.
+//! Keep the `Tauri` names and serialized fields aligned with the corresponding
+//! types in `vrc-get-gui/src/commands.rs` when comparing upstream changes.
 
 use serde::{Deserialize, Serialize};
 use vrc_get_vpm::version::Version;

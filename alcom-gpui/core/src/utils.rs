@@ -485,7 +485,7 @@ pub async fn trash_delete(path: PathBuf) -> Result<(), trash::Error> {
         .unwrap()
 }
 
-/// Creates a directory, mapping the failure to the localizable errors the GUIs show.
+/// Creates a directory, mapping failures to errors GPUI can translate.
 pub async fn create_dir_all_with_err(
     path: impl AsRef<Path>,
 ) -> Result<(), crate::error::RustError> {

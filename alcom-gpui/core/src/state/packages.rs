@@ -25,10 +25,6 @@ use vrc_get_vpm::{PackageCollection as _, PackageInfo};
 use yoke::{Yoke, Yokeable};
 
 /// Notifies the GUI about background package-cache updates.
-///
-/// The Tauri GUI implements this by emitting the `package-update-in-progress`
-/// and `package-update-background` events, and by writing the refetched
-/// repository ids back to the settings.
 pub trait PackageUpdateListener: Send + Sync + 'static {
     /// Called with `true` when the background refetch starts, `false` when it finishes.
     fn update_in_progress(&self, in_progress: bool);

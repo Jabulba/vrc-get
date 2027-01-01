@@ -7,13 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! OS-specific functionality shared by both UIs.
-//!
-//! The platform implementation is selected at compile time (Win32 on Windows,
-//! X11/Wayland on Linux, NSWorkspace/NSRunningApplication on macOS). The
-//! interfaces take plain values only, so no UI framework's window or app
-//! handle types leak into the core; the UI layer adapts its own handles
-//! (e.g. [`initialize`]'s app directory) at the call site.
+//! Platform support for GPUI. Compare the implementations in `os/` with
+//! the `vrc-get-gui/src/os_*.rs` files upstream.
 
 pub use crate::unity_runtime::BringUnityToFrontResult;
 
