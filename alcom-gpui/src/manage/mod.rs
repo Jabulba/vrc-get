@@ -18,7 +18,8 @@
 //!   package cache and the project's installed packages into the rows the
 //!   list renders (display fields, version buckets, sources, latest info).
 //! - [`changes`]: the pending-change display logic — change categorization,
-//!   confirm-dialog ordering, bulk-update algebra, and success toasts.
+//!   confirm-dialog ordering and success messages.
+//! - [`workspace`] filters rows, tracks selection and plans bulk changes.
 //! - [`migration`]: the manage screen's heavy flows' decision contracts
 //!   (ticket #015) — the Unity-version migration, the copy-project and the
 //!   backup-project flows' pure logic.
@@ -32,7 +33,7 @@
 //!   the copy/backup menu entries' backup dialog state machine and the
 //!   production backup future shape, riding [`crate::background`].
 //! - [`view`]: the screen's state — the four queries' load state, the row
-//!   fold, the search/selection/bulk algebra and the change flow's state
+//!   fold and the change flow's state
 //!   machine.
 //! - [`render`]: the screen's elements — header, body, menus and dialogs.
 

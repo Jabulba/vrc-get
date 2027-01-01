@@ -16,8 +16,7 @@
 //! list renders: the display name/description/keywords of the newest known
 //! version, the Unity-compatible/incompatible version buckets (newest
 //! first), the source visibility, the installed version (with its yanked
-//! flag), and the latest/stable/non-breaking-stable "latest info" the
-//! Installed/Latest columns and the upgrade buttons read.
+//! flag), and the latest stable and prerelease candidates.
 //!
 //! The port keeps the old UI's observable rules exactly — including its
 //! quirks — because the parity gate compares against the old UI's
@@ -32,8 +31,6 @@ use alcom_core::dto::{TauriBasePackageInfo, TauriPackage, TauriPackageSource, Ta
 use alcom_core::operations::packages::TauriUserRepository;
 use alcom_core::operations::project::TauriProjectDetails;
 use indexmap::IndexMap;
-
-use super::changes::is_upgrading_majorly;
 
 /// The VRChat SDK package ids the old UI treats specially
 /// (`vrc-get-gui/lib/constants.ts` `VRCSDK_PACKAGES`).
@@ -83,12 +80,6 @@ impl PackageLatestInfo {
                 ..
             } => *has_unity_incompatible_latest,
         }
-    }
-
-    /// Whether the latest info carries a stable version (no pre tag).
-    pub fn is_stable(&self) -> bool {
-        self.pkg()
-            .is_some_and(|pkg| pkg.base.version.pre.is_empty())
     }
 }
 
@@ -147,9 +138,6 @@ pub struct PackageRowInfo {
     pub latest: PackageLatestInfo,
     /// The newest stable Unity-compatible version.
     pub stable_latest: PackageLatestInfo,
-    /// The newest stable version that is not a major upgrade of the
-    /// installed one.
-    pub non_breaking_stable_latest: PackageLatestInfo,
     /// The changelog link, if any.
     pub changelog_url: Option<UrlInfo>,
     /// The documentation link, if any.
@@ -161,11 +149,6 @@ impl PackageRowInfo {
     /// whose sources are all hidden and that are not installed).
     pub fn is_listed(&self) -> bool {
         !(self.visible_sources.is_empty() && self.is_there_source && self.installed.is_none())
-    }
-
-    /// Whether the row is hidden behind the "Hidden Packages" disclosure.
-    pub fn is_hidden(&self) -> bool {
-        !self.is_listed()
     }
 }
 
@@ -364,11 +347,10 @@ pub fn combine_packages_and_project_details(
                             == Ordering::Less
                     });
             row.latest = PackageLatestInfo::Contains {
-                pkg: latest_package.clone(),
+                pkg: latest_package,
                 has_unity_incompatible_latest,
             };
-            row.stable_latest = find_stable_latest(row, &|_| true);
-            row.non_breaking_stable_latest = row.stable_latest.clone();
+            row.stable_latest = find_stable_latest(row);
         }
     }
 
@@ -399,40 +381,6 @@ pub fn combine_packages_and_project_details(
             // if we have the latest version, check if it's upgradable
             flip_to_upgradable(&mut row.latest, &pkg.version);
             flip_to_upgradable(&mut row.stable_latest, &pkg.version);
-
-            let non_breaking_stable_latest = find_stable_latest(row, &|candidate| {
-                !is_upgrading_majorly(&pkg.name, &pkg.version, &candidate.base.version)
-            });
-            // The old UI flips when `compareVersion(pkg.version,
-            // nonBreakingStableLatest.pkg.version) < 0` — installed
-            // older than the non-breaking latest (its
-            // `-collect-package-row-info.ts`). `Ordering::Less` is the
-            // smallest ordering, so the comparison is equality, not
-            // `<`.
-            row.non_breaking_stable_latest =
-                if !matches!(non_breaking_stable_latest, PackageLatestInfo::None)
-                    && compare_version(
-                        &pkg.version,
-                        &non_breaking_stable_latest
-                            .pkg()
-                            .expect("not None")
-                            .base
-                            .version,
-                    ) == Ordering::Less
-                {
-                    match non_breaking_stable_latest {
-                        PackageLatestInfo::Contains {
-                            pkg,
-                            has_unity_incompatible_latest,
-                        } => PackageLatestInfo::Upgradable {
-                            pkg,
-                            has_unity_incompatible_latest,
-                        },
-                        unchanged => unchanged,
-                    }
-                } else {
-                    non_breaking_stable_latest
-                };
         }
     }
 
@@ -508,7 +456,6 @@ fn get_row_info<'a, 'pkg>(
         installed: None,
         latest: PackageLatestInfo::None,
         stable_latest: PackageLatestInfo::None,
-        non_breaking_stable_latest: PackageLatestInfo::None,
         changelog_url: None,
         documentation_url: None,
     })
@@ -609,21 +556,18 @@ fn compare_unity_version(a: (u16, u8), b: (u16, u8)) -> Ordering {
 
 /// The newest stable (non-prerelease) version the row offers, or none;
 /// `unityCompatible`/`unityIncompatible` are sorted newest first.
-fn find_stable_latest(
-    row: &PackageRowInfo,
-    filter: &dyn Fn(&TauriPackage) -> bool,
-) -> PackageLatestInfo {
+fn find_stable_latest(row: &PackageRowInfo) -> PackageLatestInfo {
     let Some((_, latest)) = row
         .unity_compatible
         .iter()
-        .find(|(_, pkg)| pkg.base.version.pre.is_empty() && filter(pkg))
+        .find(|(_, pkg)| pkg.base.version.pre.is_empty())
     else {
         return PackageLatestInfo::None;
     };
     let incompatible_latest = row
         .unity_incompatible
         .iter()
-        .find(|(_, pkg)| pkg.base.version.pre.is_empty() && filter(pkg))
+        .find(|(_, pkg)| pkg.base.version.pre.is_empty())
         .map(|(_, pkg)| pkg);
     PackageLatestInfo::Contains {
         pkg: latest.clone(),
@@ -961,7 +905,7 @@ mod tests {
         assert_eq!(row.sources, vec!["VRChat Official".to_string()]);
         assert!(row.visible_sources.is_empty());
         assert!(row.is_there_source);
-        assert!(row.is_hidden());
+        assert!(!row.is_listed());
     }
 
     /// Local user packages hide with the `hide_local_user_packages`
@@ -973,7 +917,7 @@ mod tests {
         let row = &rows[0];
         assert_eq!(row.sources, vec!["User".to_string()]);
         assert!(row.visible_sources.is_empty());
-        assert!(row.is_hidden());
+        assert!(!row.is_listed());
     }
 
     /// Installing one SDK removes the other SDK's rows and every package

@@ -8,17 +8,15 @@
  */
 
 //! The manage screen's state and logic: the four queries' load state, the
-//! row fold, the search/selection/bulk algebra, the Unity version list,
+//! row fold, the Unity version list,
 //! the migration suggestions and the change flow's state machine. The
 //! render lives in [`super::render`].
 //!
 //! The old UI's source is `vrc-get-gui/app/_main/projects/manage/`:
 //! `index.tsx` (page, header, migration cards), `-package-list-card.tsx`
 //! (heading, bulk card, table, rows) and `-use-package-change.tsx` (the
-//! change flow and its dialogs). The behaviour contracts live in
-//! [`super::rows`] and [`super::changes`]; this module is the view state
-//! and the wiring, and the operations run through [`crate::background`]'s
-//! spawn-task plumbing.
+//! change flow and its dialogs). The table uses [`super::workspace`]
+//! for filtering, selection and upgrade plans.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,9 +27,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use alcom_core::dto::{TauriBasePackageInfo, TauriPackage};
 use alcom_core::operations::packages::{TauriRepositoriesInfo, TauriUserPackage};
-use alcom_core::operations::project::{
-    TauriMigrateVrcUnityVersion, TauriPrereleasePreference, TauriProjectDetails,
-};
+use alcom_core::operations::project::{TauriMigrateVrcUnityVersion, TauriProjectDetails};
 use alcom_core::operations::settings::TauriUnityVersions;
 use alcom_core::state::PackageUpdateListener;
 use alcom_core::unity_dependency::MissingUnityDependency;
@@ -55,13 +51,10 @@ use super::migration_flow::{MigrationFlow, MigrationPhase, call_unity_for_migrat
 use super::standalone::BackupProgress;
 
 use super::changes::{
-    BulkUpdateMode, PackageBulkMode, PackageChangeCategory, RequestedOperation, ToastMessage,
-    bulk_update_mode_for_package, can_bulk_update, create_changes_command, is_same_latest,
-    needs_double_check, toast_for_operation, update_mode_from_package_modes,
+    PackageChangeCategory, RequestedOperation, ToastMessage, create_changes_command,
+    needs_double_check, toast_for_operation,
 };
-use super::rows::{
-    PackageLatestInfo, PackageRowInfo, VRCSDK_PACKAGES, combine_packages_and_project_details,
-};
+use super::rows::{PackageRowInfo, VRCSDK_PACKAGES, combine_packages_and_project_details};
 
 /// The four queries the old manage page runs on open (`index.tsx`): the
 /// repository info, the Unity versions, the project details and the
@@ -177,36 +170,6 @@ pub struct UnityVersionEntry {
     pub name: String,
     /// Whether the VRChat SDK cannot run it (the old unsupported group).
     pub unsupported: bool,
-}
-
-/// The install/upgrade split's variants — the old `latestKey`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LatestKey {
-    /// `stableLatest` — the old `"stable"` preference.
-    Stable,
-    /// `nonBreakingStableLatest`.
-    NonBreaking,
-    /// `latest` — the old `"followSettings"` preference.
-    Prerelease,
-}
-
-impl LatestKey {
-    /// The old `prereleasePreference` the variant sends.
-    pub fn prerelease_preference(self) -> TauriPrereleasePreference {
-        match self {
-            Self::Prerelease => TauriPrereleasePreference::FollowSettings,
-            Self::Stable | Self::NonBreaking => TauriPrereleasePreference::Stable,
-        }
-    }
-
-    /// The row's latest-info bucket the variant installs or upgrades to.
-    pub fn latest_for(self, row: &PackageRowInfo) -> &PackageLatestInfo {
-        match self {
-            Self::Stable => &row.stable_latest,
-            Self::NonBreaking => &row.non_breaking_stable_latest,
-            Self::Prerelease => &row.latest,
-        }
-    }
 }
 
 /// One Unity migration suggestion the page renders (`MigrationCards`).
@@ -327,8 +290,6 @@ pub struct ManageScreen {
     /// The anchor row's id (the old `lastSelectedPackageIdRef`): the last
     /// clicked row, reset whenever the rows or the search change.
     pub anchor: Option<String>,
-    /// Whether the hidden-packages disclosure is expanded.
-    pub show_hidden: bool,
     /// The Unity version names, sorted descending like the old selector.
     pub unity_names: Vec<String>,
     /// The Unity version the selector shows (index into `unity_names`).
@@ -395,7 +356,6 @@ impl ManageScreen {
             search: String::new(),
             selected: Vec::new(),
             anchor: None,
-            show_hidden: false,
             unity_names: Vec::new(),
             unity_selected: None,
             unity_menu_below: None,
@@ -457,13 +417,6 @@ impl ManageScreen {
     pub fn rebuild_rows(&mut self, data: &ManageData) {
         self.anchor = None;
         self.rows = rows_from_data(data);
-    }
-
-    /// The total hidden rows, independent of the search filter: the old
-    /// disclosure renders whenever any hidden row exists (its label shows
-    /// the filtered count).
-    pub fn total_hidden_count(&self) -> usize {
-        self.rows.iter().filter(|row| row.is_hidden()).count()
     }
 
     /// The screen's package-cache listener: created once and shared by
@@ -607,85 +560,6 @@ impl ManageScreen {
             }
         })
         .detach();
-    }
-
-    /// The row indices passing the search filter, in row order.
-    pub fn filtered_indices(&self) -> Vec<usize> {
-        filtered_indices(&self.rows, &self.search)
-    }
-
-    /// The row indices the list renders: the filtered, non-hidden rows
-    /// (the old list's visible rows; the hidden ones render behind the
-    /// disclosure).
-    pub fn visible_indices(&self) -> Vec<usize> {
-        visible_indices(&self.rows, &self.search)
-    }
-
-    /// The filtered hidden rows, in row order (the old hidden-packages
-    /// section).
-    pub fn hidden_indices(&self) -> Vec<usize> {
-        hidden_indices(&self.rows, &self.search)
-    }
-
-    /// The filtered hidden rows behind the disclosure.
-    pub fn hidden_count(&self) -> usize {
-        hidden_count(&self.rows, &self.search)
-    }
-
-    /// The bulk mode of the current selection, filtered to rows that still
-    /// exist (the old `bulkUpdatePackageIds` filter).
-    pub fn bulk_mode(&self) -> BulkUpdateMode {
-        bulk_mode_for(&self.rows, &self.selected)
-    }
-
-    /// Whether a row's checkbox offers at least one of the selection's bulk
-    /// actions (the old `canBulkUpdate`).
-    pub fn row_bulk_available(&self, row: &PackageRowInfo) -> bool {
-        row_bulk_available(&self.rows, &self.selected, row)
-    }
-
-    /// Toggles a row's selection (the old `onBulkUpdateCheckboxClick`):
-    /// shift-click extends from the anchor row; every click moves the
-    /// anchor to the clicked row.
-    pub fn toggle_selection(&mut self, index: usize, shift: bool) {
-        if shift
-            && let Some(anchor) = self.anchor.clone()
-            && shift_range_selection(
-                &self.rows,
-                &mut self.selected,
-                &anchor,
-                index,
-                &self.search,
-                self.show_hidden,
-            )
-        {
-            self.anchor = self.rows.get(index).map(|row| row.id.clone());
-            return;
-        }
-        toggle_selection(&mut self.selected, &self.rows, index);
-        self.anchor = self.rows.get(index).map(|row| row.id.clone());
-    }
-
-    /// The selection's ids, filtered to existing rows (the old
-    /// `bulkUpdatePackageIds`).
-    pub fn selected_ids(&self) -> Vec<String> {
-        selected_ids(&self.rows, &self.selected)
-    }
-
-    /// The upgrade-all actions the heading renders, in the old order.
-    pub fn upgrade_all_actions(&self) -> Vec<LatestKey> {
-        upgrade_all_actions_for(&self.rows)
-    }
-
-    /// The bulk install-split actions of the current selection.
-    pub fn bulk_install_actions(&self, mode: &BulkUpdateMode) -> Vec<LatestKey> {
-        bulk_install_actions_for(
-            mode,
-            self.load
-                .data()
-                .map(|data| data.repositories.show_prerelease_packages)
-                .unwrap_or(false),
-        )
     }
 
     /// Whether the project is a VRChat project (any installed VRCSDK
@@ -1897,165 +1771,6 @@ impl ManageScreen {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic (unit-tested below)
-// ---------------------------------------------------------------------------
-
-/// The row indices passing the search filter (the old
-/// `filteredPackageIds`: display name, id and keywords, case
-/// insensitive; the old query is NOT trimmed — it is lowercased as-is).
-pub fn filtered_indices(rows: &[PackageRowInfo], search: &str) -> Vec<usize> {
-    let query = search.to_lowercase();
-    rows.iter()
-        .enumerate()
-        .filter(|(_, row)| {
-            query.is_empty()
-                || row.display_name.to_lowercase().contains(&query)
-                || row.id.to_lowercase().contains(&query)
-                || row
-                    .keywords
-                    .iter()
-                    .any(|keyword| keyword.to_lowercase().contains(&query))
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
-/// The row indices the list renders: the filtered, non-hidden rows (the
-/// old list's visible rows; the hidden ones render behind the
-/// disclosure).
-pub fn visible_indices(rows: &[PackageRowInfo], search: &str) -> Vec<usize> {
-    filtered_indices(rows, search)
-        .into_iter()
-        .filter(|index| rows[*index].is_listed())
-        .collect()
-}
-
-/// The filtered hidden rows, in row order (the old hidden-packages
-/// section behind the disclosure).
-pub fn hidden_indices(rows: &[PackageRowInfo], search: &str) -> Vec<usize> {
-    filtered_indices(rows, search)
-        .into_iter()
-        .filter(|index| rows[*index].is_hidden())
-        .collect()
-}
-
-/// The filtered rows behind the hidden-packages disclosure.
-pub fn hidden_count(rows: &[PackageRowInfo], search: &str) -> usize {
-    filtered_indices(rows, search)
-        .iter()
-        .filter(|index| rows[**index].is_hidden())
-        .count()
-}
-
-/// The bulk mode of `selected` over `rows`, filtered to existing rows.
-pub fn bulk_mode_for(rows: &[PackageRowInfo], selected: &[String]) -> BulkUpdateMode {
-    let modes: Vec<PackageBulkMode> = selected
-        .iter()
-        .filter_map(|id| rows.iter().find(|row| &row.id == id))
-        .map(bulk_update_mode_for_package)
-        .collect();
-    update_mode_from_package_modes(&modes)
-}
-
-/// Whether a row's checkbox offers at least one of the selection's bulk
-/// actions (the old `canBulkUpdate`).
-pub fn row_bulk_available(
-    rows: &[PackageRowInfo],
-    selected: &[String],
-    row: &PackageRowInfo,
-) -> bool {
-    if selected.iter().any(|id| id == &row.id) {
-        return true;
-    }
-    can_bulk_update(
-        &bulk_mode_for(rows, selected),
-        &bulk_update_mode_for_package(row),
-    )
-}
-
-/// Toggles a row's selection in `selected` (the old checkbox click).
-pub fn toggle_selection(selected: &mut Vec<String>, rows: &[PackageRowInfo], index: usize) {
-    let Some(id) = rows.get(index).map(|row| row.id.clone()) else {
-        return;
-    };
-    if let Some(position) = selected.iter().position(|selected| *selected == id) {
-        selected.remove(position);
-    } else {
-        selected.push(id);
-    }
-}
-
-/// The shift-click range (the old `onBulkUpdateCheckboxClick`'s shift
-/// branch): checks or unchecks every bulk-updatable row between the
-/// anchor and the target in the rendered order (the filtered listed
-/// rows, then the expanded hidden rows). The mode comes from the
-/// selection BEFORE this click, like the old `prev`. Returns whether the
-/// range applied — a missing anchor or target falls back to the plain
-/// toggle.
-pub fn shift_range_selection(
-    rows: &[PackageRowInfo],
-    selected: &mut Vec<String>,
-    anchor: &str,
-    target: usize,
-    search: &str,
-    show_hidden: bool,
-) -> bool {
-    let filtered = filtered_indices(rows, search);
-    let mut ordered: Vec<usize> = filtered
-        .iter()
-        .copied()
-        .filter(|index| rows[*index].is_listed())
-        .collect();
-    if show_hidden {
-        ordered.extend(
-            filtered
-                .iter()
-                .copied()
-                .filter(|index| rows[*index].is_hidden()),
-        );
-    }
-    let Some(anchor_position) = ordered.iter().position(|index| rows[*index].id == anchor) else {
-        return false;
-    };
-    let Some(target_position) = ordered.iter().position(|index| *index == target) else {
-        return false;
-    };
-    let (start, end) = if anchor_position < target_position {
-        (anchor_position, target_position)
-    } else {
-        (target_position, anchor_position)
-    };
-    let target_id = rows[target].id.clone();
-    let next_checked = !selected.contains(&target_id);
-    // The old mode comes from the selection BEFORE this click.
-    let mode = bulk_mode_for(rows, selected);
-    for index in &ordered[start..=end] {
-        let row = &rows[*index];
-        if !can_bulk_update(&mode, &bulk_update_mode_for_package(row)) {
-            continue;
-        }
-        if next_checked {
-            if !selected.contains(&row.id) {
-                selected.push(row.id.clone());
-            }
-        } else {
-            selected.retain(|id| *id != row.id);
-        }
-    }
-    true
-}
-
-/// The selection's ids, filtered to existing rows (the old
-/// `bulkUpdatePackageIds`).
-pub fn selected_ids(rows: &[PackageRowInfo], selected: &[String]) -> Vec<String> {
-    selected
-        .iter()
-        .filter(|id| rows.iter().any(|row| row.id == **id))
-        .cloned()
-        .collect()
-}
-
 /// The old `toastThrownError`'s title for a failed flow: the error's
 /// localizable message or raw text; `None` when the error is skipped
 /// (Unrecoverable — the old toast throws silently). The view-level
@@ -2188,64 +1903,6 @@ fn rows_from_data(data: &ManageData) -> Vec<PackageRowInfo> {
         &data.repositories.user_repositories,
         data.repositories.show_prerelease_packages,
     )
-}
-
-/// The upgrade-all actions the heading renders (the old
-/// `onUpgradeAllRequest`'s availability rules), in the old order.
-pub fn upgrade_all_actions_for(rows: &[PackageRowInfo]) -> Vec<LatestKey> {
-    let mut actions = Vec::new();
-    let upgradable_to_stable = rows
-        .iter()
-        .any(|row| matches!(row.stable_latest, PackageLatestInfo::Upgradable { .. }));
-    let upgradable_to_non_breaking = rows.iter().any(|row| {
-        matches!(
-            row.non_breaking_stable_latest,
-            PackageLatestInfo::Upgradable { .. }
-        )
-    }) && rows
-        .iter()
-        .any(|row| !is_same_latest(&row.stable_latest, &row.non_breaking_stable_latest));
-    let upgrading_to_prerelease = rows.iter().any(|row| {
-        matches!(row.latest, PackageLatestInfo::Upgradable { .. })
-            && row
-                .latest
-                .pkg()
-                .map(|pkg| !pkg.base.version.pre.is_empty())
-                .unwrap_or(false)
-    });
-    if upgradable_to_stable {
-        actions.push(LatestKey::Stable);
-    }
-    if upgradable_to_non_breaking {
-        actions.push(LatestKey::NonBreaking);
-    }
-    if upgrading_to_prerelease {
-        actions.push(LatestKey::Prerelease);
-    }
-    actions
-}
-
-/// The bulk install-split actions of the selection (the old
-/// `BulkUpdateCard`'s `SplitButton` availability).
-pub fn bulk_install_actions_for(mode: &BulkUpdateMode, prerelease_enabled: bool) -> Vec<LatestKey> {
-    let mut actions = Vec::new();
-    // An empty selection offers nothing: the old card collapses while
-    // `has_packages` is false, so its split button never shows actions.
-    if !mode.has_packages {
-        return actions;
-    }
-    if mode.can_install_or_upgrade_stable {
-        actions.push(LatestKey::Stable);
-    }
-    if mode.can_install_or_upgrade_non_breaking && mode.some_stable_is_major_upgrade {
-        actions.push(LatestKey::NonBreaking);
-    }
-    // Even if all selected packages are stable, their dependencies may
-    // have prerelease versions, which the stable options avoid.
-    if (!mode.all_latest_is_stable || prerelease_enabled) && mode.can_install_or_upgrade {
-        actions.push(LatestKey::Prerelease);
-    }
-    actions
 }
 
 /// Whether the project is a VRChat project (any installed VRCSDK package).
@@ -2405,7 +2062,6 @@ fn fail_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manage::rows::InstalledInfo;
     use alcom_core::dto::TauriVersion;
 
     fn version(major: u64, minor: u64, patch: u64) -> TauriVersion {
@@ -2434,37 +2090,6 @@ mod tests {
         }
     }
 
-    fn package(name: &str, version: TauriVersion) -> TauriPackage {
-        TauriPackage {
-            base: base(name, version),
-            source: alcom_core::dto::TauriPackageSource::Remote {
-                id: name.to_string(),
-                display_name: name.to_string(),
-            },
-        }
-    }
-
-    fn row(id: &str) -> PackageRowInfo {
-        PackageRowInfo {
-            id: id.to_string(),
-            info_source: version(1, 0, 0),
-            display_name: id.to_string(),
-            description: String::new(),
-            keywords: Vec::new(),
-            unity_compatible: Vec::new(),
-            unity_incompatible: Vec::new(),
-            sources: vec!["User".to_string()],
-            is_there_source: true,
-            visible_sources: vec!["User".to_string()],
-            installed: None,
-            latest: PackageLatestInfo::None,
-            stable_latest: PackageLatestInfo::None,
-            non_breaking_stable_latest: PackageLatestInfo::None,
-            changelog_url: None,
-            documentation_url: None,
-        }
-    }
-
     fn details(unity: (u16, u8), unity_str: &str, installed: &[&str]) -> TauriProjectDetails {
         TauriProjectDetails {
             unity,
@@ -2487,210 +2112,6 @@ mod tests {
             recommended_6000_0_version: "6000.0.38f1".to_string(),
             install_recommended_6000_0_version_link: String::new(),
         }
-    }
-
-    fn installed(version: TauriVersion) -> InstalledInfo {
-        InstalledInfo {
-            version,
-            unity_compatible: true,
-            yanked: false,
-        }
-    }
-
-    #[test]
-    fn search_filters_on_display_name_id_and_keywords() {
-        let mut rows = vec![row("com.a"), row("com.b")];
-        rows[0].display_name = "Alpha".to_string();
-        rows[0].keywords = vec!["Zeta".to_string()];
-        rows[1].display_name = "Beta".to_string();
-
-        assert_eq!(filtered_indices(&rows, ""), vec![0, 1]);
-        assert_eq!(filtered_indices(&rows, "alph"), vec![0]);
-        assert_eq!(filtered_indices(&rows, "com.b"), vec![1]);
-        assert_eq!(filtered_indices(&rows, "ZET"), vec![0]);
-        assert_eq!(filtered_indices(&rows, "missing"), Vec::<usize>::new());
-    }
-
-    #[test]
-    fn hidden_rows_leave_the_list_until_the_disclosure_expands() {
-        let mut rows = vec![row("com.a"), row("com.hidden")];
-        rows[1].visible_sources = Vec::new(); // hidden: sources exist but none visible
-        assert_eq!(visible_indices(&rows, ""), vec![0]);
-        assert_eq!(hidden_indices(&rows, ""), vec![1]);
-        assert_eq!(hidden_count(&rows, ""), 1);
-    }
-
-    #[test]
-    fn selection_toggles_and_filters_to_existing_rows() {
-        let rows = vec![row("com.a"), row("com.b")];
-        let mut selected = Vec::new();
-        toggle_selection(&mut selected, &rows, 0);
-        toggle_selection(&mut selected, &rows, 1);
-        assert_eq!(selected, vec!["com.a".to_string(), "com.b".to_string()]);
-        toggle_selection(&mut selected, &rows, 0);
-        assert_eq!(selected, vec!["com.b".to_string()]);
-        // a stale id (the row vanished) drops out of the bulk set
-        let mut stale = vec!["com.gone".to_string()];
-        toggle_selection(&mut stale, &rows, 1);
-        assert_eq!(selected_ids(&rows, &stale), vec!["com.b".to_string()]);
-    }
-
-    fn upgradable_row(id: &str) -> PackageRowInfo {
-        let mut row = row(id);
-        row.latest = PackageLatestInfo::Upgradable {
-            pkg: package(id, version(1, 1, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        row.stable_latest = row.latest.clone();
-        row
-    }
-
-    #[test]
-    fn shift_range_selection_covers_the_rendered_order() {
-        let mut rows = vec![upgradable_row("com.a"), upgradable_row("com.b")];
-        rows.push(row("com.plain")); // not bulk-updatable: the range skips it
-        rows.push(upgradable_row("com.c"));
-        let mut selected = vec!["com.a".to_string()];
-
-        // forward range from the anchor (com.a) to com.c: com.b and com.c
-        // join, com.plain stays out
-        assert!(shift_range_selection(
-            &rows,
-            &mut selected,
-            "com.a",
-            3,
-            "",
-            false
-        ));
-        assert_eq!(
-            selected,
-            vec![
-                "com.a".to_string(),
-                "com.b".to_string(),
-                "com.c".to_string()
-            ]
-        );
-
-        // reverse range from com.c back to com.a unchecks everything
-        // (the target is already checked, like the old `prev`)
-        selected = vec![
-            "com.a".to_string(),
-            "com.b".to_string(),
-            "com.c".to_string(),
-        ];
-        assert!(shift_range_selection(
-            &rows,
-            &mut selected,
-            "com.c",
-            0,
-            "",
-            false
-        ));
-        assert!(selected.is_empty());
-
-        // a hidden target falls back without the expansion and joins the
-        // range with it
-        let mut rows = vec![upgradable_row("com.a"), upgradable_row("com.hidden")];
-        rows[1].visible_sources = Vec::new();
-        let mut selected = Vec::<String>::new();
-        assert!(!shift_range_selection(
-            &rows,
-            &mut selected,
-            "com.a",
-            1,
-            "",
-            false
-        ));
-        assert!(shift_range_selection(
-            &rows,
-            &mut selected,
-            "com.a",
-            1,
-            "",
-            true
-        ));
-        assert_eq!(
-            selected,
-            vec!["com.a".to_string(), "com.hidden".to_string()]
-        );
-
-        // a missing anchor falls back to the plain toggle
-        let rows = vec![upgradable_row("com.a")];
-        let mut selected = Vec::<String>::new();
-        assert!(!shift_range_selection(
-            &rows,
-            &mut selected,
-            "com.gone",
-            0,
-            "",
-            false
-        ));
-    }
-
-    #[test]
-    fn upgrade_all_actions_follow_the_old_availability_rules() {
-        // nothing upgradable: no actions
-        let rows = vec![row("com.a")];
-        assert!(upgrade_all_actions_for(&rows).is_empty());
-
-        // installed older than the stable latest: stable action only
-        let mut rows = vec![row("com.a")];
-        rows[0].installed = Some(installed(version(1, 0, 0)));
-        rows[0].stable_latest = PackageLatestInfo::Upgradable {
-            pkg: package("com.a", version(1, 1, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        rows[0].non_breaking_stable_latest = rows[0].stable_latest.clone();
-        rows[0].latest = rows[0].stable_latest.clone();
-        assert_eq!(upgrade_all_actions_for(&rows), vec![LatestKey::Stable]);
-
-        // a prerelease latest adds the prerelease action
-        rows[0].latest = PackageLatestInfo::Upgradable {
-            pkg: package(
-                "com.a",
-                TauriVersion {
-                    major: 1,
-                    minor: 1,
-                    patch: 0,
-                    pre: "beta".to_string(),
-                    build: String::new(),
-                },
-            ),
-            has_unity_incompatible_latest: false,
-        };
-        assert_eq!(
-            upgrade_all_actions_for(&rows),
-            vec![LatestKey::Stable, LatestKey::Prerelease]
-        );
-    }
-
-    #[test]
-    fn bulk_install_actions_gate_on_the_selection_mode() {
-        let rows = vec![row("com.a")];
-        // empty selection: no actions at all
-        let mode = bulk_mode_for(&rows, &[]);
-        assert!(bulk_install_actions_for(&mode, false).is_empty());
-        assert!(!mode.has_packages);
-
-        // all-stable selection: stable only, no prerelease split
-        let mut rows = vec![row("com.a")];
-        rows[0].installed = Some(installed(version(1, 0, 0)));
-        rows[0].stable_latest = PackageLatestInfo::Upgradable {
-            pkg: package("com.a", version(1, 1, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        rows[0].latest = rows[0].stable_latest.clone();
-        rows[0].non_breaking_stable_latest = rows[0].stable_latest.clone();
-        let mode = bulk_mode_for(&rows, &["com.a".to_string()]);
-        assert_eq!(
-            bulk_install_actions_for(&mode, false),
-            vec![LatestKey::Stable]
-        );
-        // with the setting on, the prerelease option joins
-        assert_eq!(
-            bulk_install_actions_for(&mode, true),
-            vec![LatestKey::Stable, LatestKey::Prerelease]
-        );
     }
 
     #[test]
@@ -2816,23 +2237,6 @@ mod tests {
         // non-VRChat projects keep the plain descending list
         let list = unity_version_list_for(&names, false);
         assert!(list.iter().all(|entry| !entry.unsupported));
-    }
-
-    #[test]
-    fn row_bulk_availability_follows_the_selection_mode() {
-        let mut rows = vec![row("com.installed"), row("com.installable")];
-        rows[0].installed = Some(installed(version(1, 0, 0)));
-        rows[1].latest = PackageLatestInfo::Contains {
-            pkg: package("com.installable", version(1, 0, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        // empty selection: both offer something
-        assert!(row_bulk_available(&rows, &[], &rows[0]));
-        assert!(row_bulk_available(&rows, &[], &rows[1]));
-        // selecting the installed one drops the install-only row
-        let selected = vec!["com.installed".to_string()];
-        assert!(row_bulk_available(&rows, &selected, &rows[0]));
-        assert!(!row_bulk_available(&rows, &selected, &rows[1]));
     }
 
     /// The project menu's item keys (ticket #030): the old

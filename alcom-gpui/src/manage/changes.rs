@@ -7,18 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The pending-change display logic (ticket #014): the port of the old UI's
-//! `-use-package-change.tsx` categorization, dialog ordering, bulk-update
-//! algebra, and success-toast mapping.
-//!
-//! The pending changes themselves come from `alcom-core` (the same resolver
-//! both UIs drive), so identical operation sequences produce identical
-//! `TauriPendingProjectChanges`; what is ported here is everything the old
-//! UI derives from them for display: which category each change falls in
-//! (install / major upgrade / upgrade / downgrade / reinstall / the three
-//! removal reasons), the order the confirm dialog lists them in, which bulk
-//! buttons the selection enables, and which toast each applied operation
-//! announces.
+//! Group the resolver's pending changes for review, decide when Apply
+//! needs a second check and choose the message after each operation.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -28,9 +18,7 @@ use alcom_core::operations::project::{
     TauriConflictInfo, TauriPackageChange, TauriPrereleasePreference, TauriRemoveReason,
 };
 
-use super::rows::{
-    PackageLatestInfo, PackageRowInfo, VRCSDK_PACKAGES, compare_version, to_version_string,
-};
+use super::rows::{VRCSDK_PACKAGES, compare_version, to_version_string};
 
 /// The old UI's `PackageChangeCategory` enum; the discriminant is the
 /// dialog's group order.
@@ -225,135 +213,6 @@ pub fn needs_double_check(
     skipped_missing: &[(String, String)],
 ) -> bool {
     needs_care(changes, conflicts) || !skipped_missing.is_empty()
-}
-
-/// The per-row bulk-update capabilities the old UI computes from a row.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct PackageBulkMode {
-    /// Installed-and-upgradable, or not installed and installable.
-    pub can_install_or_upgrade: bool,
-    /// The project has the package (reinstall or remove possible).
-    pub can_reinstall_or_remove: bool,
-    /// Same as [`PackageBulkMode::can_install_or_upgrade`] over the stable
-    /// latest.
-    pub can_install_or_upgrade_stable: bool,
-    /// Same over the non-breaking stable latest.
-    pub can_install_or_upgrade_non_breaking: bool,
-    /// The newest compatible version is stable.
-    pub latest_is_stable: bool,
-    /// The stable latest is a major upgrade over the non-breaking one.
-    pub stable_is_major_upgrade: bool,
-}
-
-/// The bulk-update state of the whole selection: a capability survives
-/// only if every selected package has it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct BulkUpdateMode {
-    /// [`PackageBulkMode::can_install_or_upgrade`] for all selected.
-    pub can_install_or_upgrade: bool,
-    /// [`PackageBulkMode::can_reinstall_or_remove`] for all selected.
-    pub can_reinstall_or_remove: bool,
-    /// [`PackageBulkMode::can_install_or_upgrade_stable`] for all selected.
-    pub can_install_or_upgrade_stable: bool,
-    /// [`PackageBulkMode::can_install_or_upgrade_non_breaking`] for all
-    /// selected, but only when at least one package is installed.
-    pub can_install_or_upgrade_non_breaking: bool,
-    /// [`PackageBulkMode::latest_is_stable`] for all selected.
-    pub all_latest_is_stable: bool,
-    /// [`PackageBulkMode::stable_is_major_upgrade`] for any selected.
-    pub some_stable_is_major_upgrade: bool,
-    /// Whether anything is selected at all.
-    pub has_packages: bool,
-}
-
-/// The bulk capabilities of one row (`bulkUpdateModeForPackage`).
-pub fn bulk_update_mode_for_package(pkg: &PackageRowInfo) -> PackageBulkMode {
-    let installed = pkg.installed.is_some();
-    // there is possibility for installed and latest is newest or newer
-    // than latest
-    let can_install_or_upgrade = if installed {
-        matches!(pkg.latest, PackageLatestInfo::Upgradable { .. })
-    } else {
-        !matches!(pkg.latest, PackageLatestInfo::None)
-    };
-    let can_install_or_upgrade_stable = if installed {
-        matches!(pkg.stable_latest, PackageLatestInfo::Upgradable { .. })
-    } else {
-        !matches!(pkg.stable_latest, PackageLatestInfo::None)
-    };
-    let can_install_or_upgrade_non_breaking = if installed {
-        matches!(
-            pkg.non_breaking_stable_latest,
-            PackageLatestInfo::Upgradable { .. }
-        )
-    } else {
-        !matches!(pkg.non_breaking_stable_latest, PackageLatestInfo::None)
-    };
-    let latest_is_stable = pkg.latest.is_stable();
-    let stable_is_major_upgrade =
-        !is_same_latest(&pkg.stable_latest, &pkg.non_breaking_stable_latest);
-    PackageBulkMode {
-        can_install_or_upgrade,
-        can_reinstall_or_remove: installed,
-        can_install_or_upgrade_stable,
-        can_install_or_upgrade_non_breaking,
-        latest_is_stable,
-        stable_is_major_upgrade,
-    }
-}
-
-/// Folds the selected rows' capabilities into the selection's mode
-/// (`updateModeFromPackageModes`).
-pub fn update_mode_from_package_modes(modes: &[PackageBulkMode]) -> BulkUpdateMode {
-    let mut can_install_or_upgrade = true;
-    let mut can_reinstall_or_remove = true;
-    let mut can_install_or_upgrade_stable = true;
-    let mut can_install_or_upgrade_non_breaking = true;
-    let mut all_latest_is_stable = true;
-    let mut some_stable_is_major_upgrade = false;
-    let mut some_installed = false;
-    for mode in modes {
-        can_install_or_upgrade &= mode.can_install_or_upgrade;
-        can_reinstall_or_remove &= mode.can_reinstall_or_remove;
-        can_install_or_upgrade_stable &= mode.can_install_or_upgrade_stable;
-        can_install_or_upgrade_non_breaking &= mode.can_install_or_upgrade_non_breaking;
-        all_latest_is_stable &= mode.latest_is_stable;
-        some_stable_is_major_upgrade |= mode.stable_is_major_upgrade;
-        some_installed |= mode.can_reinstall_or_remove;
-    }
-    BulkUpdateMode {
-        can_install_or_upgrade,
-        can_reinstall_or_remove,
-        can_install_or_upgrade_stable,
-        // non-breaking is meaningless if all packages are newly installed
-        can_install_or_upgrade_non_breaking: some_installed && can_install_or_upgrade_non_breaking,
-        all_latest_is_stable,
-        some_stable_is_major_upgrade,
-        has_packages: !modes.is_empty(),
-    }
-}
-
-/// Whether a row offers at least one of the selection's bulk actions
-/// (`canBulkUpdate`).
-pub fn can_bulk_update(mode: &BulkUpdateMode, possible: &PackageBulkMode) -> bool {
-    // if either is available, we can bulk update
-    (mode.can_install_or_upgrade && possible.can_install_or_upgrade)
-        || (mode.can_reinstall_or_remove && possible.can_reinstall_or_remove)
-        || (mode.can_install_or_upgrade_stable && possible.can_install_or_upgrade_stable)
-        || (mode.can_install_or_upgrade_non_breaking
-            && possible.can_install_or_upgrade_non_breaking)
-}
-
-/// Whether two latest infos hold the same version
-/// (`isSameLatest`).
-pub fn is_same_latest(a: &PackageLatestInfo, b: &PackageLatestInfo) -> bool {
-    match (a.pkg(), b.pkg()) {
-        (None, None) => true,
-        (None, Some(_)) | (Some(_), None) => false,
-        (Some(a_pkg), Some(b_pkg)) => {
-            compare_version(&a_pkg.base.version, &b_pkg.base.version) == Ordering::Equal
-        }
-    }
 }
 
 /// One operation the screen can request — the old UI's `RequestedOperation`.
@@ -818,118 +677,6 @@ mod tests {
             &[],
             &[("com.gone.pkg".to_string(), "1.0.0".to_string())]
         ));
-    }
-
-    fn row_with_latest(
-        installed: Option<TauriVersion>,
-        latest: PackageLatestInfo,
-    ) -> PackageRowInfo {
-        PackageRowInfo {
-            id: "com.example.pkg".to_string(),
-            info_source: version(1, 0, 0),
-            display_name: "Example".to_string(),
-            description: String::new(),
-            keywords: vec![],
-            unity_compatible: vec![],
-            unity_incompatible: vec![],
-            sources: vec![],
-            is_there_source: true,
-            visible_sources: vec![],
-            installed: installed.map(|version| super::super::rows::InstalledInfo {
-                version,
-                unity_compatible: true,
-                yanked: false,
-            }),
-            latest: latest.clone(),
-            stable_latest: latest,
-            non_breaking_stable_latest: PackageLatestInfo::None,
-            changelog_url: None,
-            documentation_url: None,
-        }
-    }
-
-    /// The bulk algebra: install/upgrade survives only across packages
-    /// that offer it; reinstall/remove only across installed ones;
-    /// non-breaking needs at least one installed package.
-    #[test]
-    fn bulk_mode_algebra() {
-        let installed_row = row_with_latest(
-            Some(version(1, 0, 0)),
-            PackageLatestInfo::Upgradable {
-                pkg: pkg("com.example.pkg", version(1, 1, 0)),
-                has_unity_incompatible_latest: false,
-            },
-        );
-        let fresh_row = row_with_latest(
-            None,
-            PackageLatestInfo::Contains {
-                pkg: pkg("com.example.other", version(2, 0, 0)),
-                has_unity_incompatible_latest: false,
-            },
-        );
-        let modes = vec![
-            bulk_update_mode_for_package(&installed_row),
-            bulk_update_mode_for_package(&fresh_row),
-        ];
-        assert!(modes[0].can_reinstall_or_remove);
-        assert!(!modes[1].can_reinstall_or_remove);
-        let mode = update_mode_from_package_modes(&modes);
-        assert!(mode.can_install_or_upgrade);
-        assert!(!mode.can_reinstall_or_remove);
-        assert!(!mode.can_install_or_upgrade_non_breaking);
-        assert!(mode.has_packages);
-
-        let empty = update_mode_from_package_modes(&[]);
-        assert!(!empty.has_packages);
-        // vacuously true, exactly like the old UI; `has_packages` gates
-        // the bulk card, so the value is never observable
-        assert!(empty.can_install_or_upgrade);
-    }
-
-    /// A row offers a bulk action when the selection does and the row
-    /// offers the same capability.
-    #[test]
-    fn can_bulk_update_matches_capabilities() {
-        let mode = BulkUpdateMode {
-            has_packages: true,
-            can_install_or_upgrade: true,
-            can_reinstall_or_remove: false,
-            ..Default::default()
-        };
-        let possible = PackageBulkMode {
-            can_install_or_upgrade: true,
-            ..Default::default()
-        };
-        assert!(can_bulk_update(&mode, &possible));
-        let reinstall_only = PackageBulkMode {
-            can_reinstall_or_remove: true,
-            ..Default::default()
-        };
-        assert!(!can_bulk_update(&mode, &reinstall_only));
-    }
-
-    /// `isSameLatest` compares the held versions, treating none-equal-none.
-    #[test]
-    fn same_latest_compares_versions() {
-        let a = PackageLatestInfo::Contains {
-            pkg: pkg("com.example.pkg", version(1, 0, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        let b = PackageLatestInfo::Upgradable {
-            pkg: pkg("com.example.pkg", version(1, 0, 0)),
-            has_unity_incompatible_latest: true,
-        };
-        assert!(is_same_latest(&a, &b));
-        let c = PackageLatestInfo::Contains {
-            pkg: pkg("com.example.pkg", version(1, 1, 0)),
-            has_unity_incompatible_latest: false,
-        };
-        assert!(!is_same_latest(&a, &c));
-        assert!(is_same_latest(
-            &PackageLatestInfo::None,
-            &PackageLatestInfo::None
-        ));
-        assert!(!is_same_latest(&a, &PackageLatestInfo::None));
     }
 
     /// Each operation announces its success toast; the install/upgrade

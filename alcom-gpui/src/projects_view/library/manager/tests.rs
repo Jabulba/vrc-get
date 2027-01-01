@@ -151,6 +151,22 @@ fn stable_beta_and_major_targets_are_scoped_and_never_downgrade() {
 }
 
 #[test]
+fn search_matches_id_display_name_and_keywords_only_for_listed_packages() {
+    let (env, _dir, _runtime) = test_env();
+    let mut m = catalog(env);
+    let extra = m.rows.iter().position(|row| row.id == "extra").unwrap();
+    m.rows[extra].display_name = "Lighting Tools".into();
+    m.rows[extra].keywords = vec!["Shader".into()];
+    for query in ["EXTRA", " lighting ", "SHAD"] {
+        m.search = query.into();
+        assert_eq!(Results::new(&m).visible, [extra]);
+    }
+    m.set_hide_local(true);
+    m.search = "extra".into();
+    assert!(Results::new(&m).visible.is_empty());
+}
+
+#[test]
 fn selection_survives_search_tabs_and_source_changes_without_widening() {
     let (env, _dir, _runtime) = test_env();
     let mut m = catalog(env);
