@@ -105,6 +105,44 @@ async fn appearance_persists_and_reset_preserves_covers_and_language(cx: &mut Te
 }
 
 #[gpui::test]
+async fn credits_list_the_native_app_and_its_dependencies(cx: &mut TestAppContext) {
+    let (env, _dir, _rt) = test_env();
+    let (_view, cx) = open(cx, &env);
+    click(cx, "settings-About");
+    click(cx, "licenses");
+    let notices = crate::settings::licenses::licenses();
+    for notice in notices {
+        assert!(!notice.packages.is_empty());
+        assert!(!notice.text().is_empty(), "{}", notice.name);
+    }
+    let packages: std::collections::HashMap<_, _> = notices
+        .iter()
+        .flat_map(|notice| &notice.packages)
+        .map(|p| (p.name.as_str(), p.version.as_str()))
+        .collect();
+    assert_eq!(packages.get("alcom-gpui"), Some(&env!("CARGO_PKG_VERSION")));
+    assert_eq!(packages.get("gpui"), Some(&"0.3.0"));
+    assert_eq!(packages.get("gpui_platform"), Some(&"0.3.0"));
+    for (platform, expected) in [
+        ("gpui_platform_linux", cfg!(target_os = "linux")),
+        ("gpui_platform_macos", cfg!(target_os = "macos")),
+        ("gpui_platform_windows", cfg!(windows)),
+    ] {
+        assert_eq!(packages.contains_key(platform), expected, "{platform}");
+    }
+    for name in ["react", "tauri", "webkit2gtk", "vrc-get-gui"] {
+        assert!(!packages.contains_key(name), "{name}");
+    }
+    for asset in ["ALCOM Icon", "Lucide icons", "React-Toastify icons"] {
+        assert!(packages.contains_key(asset), "{asset}");
+    }
+    assert_eq!(
+        packages.contains_key("libxml2"),
+        cfg!(feature = "libxml2-bundled")
+    );
+}
+
+#[gpui::test]
 async fn about_explains_disabled_app_updates_and_keeps_package_updates_available(
     cx: &mut TestAppContext,
 ) {

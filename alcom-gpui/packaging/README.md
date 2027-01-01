@@ -31,6 +31,12 @@ For an installable copy, install Python 3.11 or later and run `python packaging/
 
 These builds have no publisher signature. The Mac app uses an ad hoc signature and has no notarization. Your OS may block it.
 
+## Refresh the credits
+
+After changing dependencies, run `cargo fetch --locked` and `python3 packaging/licenses.py` from the GPUI workspace. Use `python3 packaging/licenses.py --check` to check for drift. Regular builds use the checked-in inventory.
+
+The script reads the runtime dependencies for each desktop target. It keeps the notices that ship with each crate. For crates that omit license files, it uses the shared repository license or standard terms allowed by the crate's metadata. Update the separate asset entries when replacing icons or the bundled libxml2.
+
 ## What CI checks
 
 Pushes to `native/gpui` and pull requests that touch GPUI or its inputs run the tests on Linux, Windows and Intel Macs. Linux also checks formatting and Clippy. It renders the [approved windows](../tests/visual/run.sh) in a Fedora container with the reference fonts and Mesa driver. If a screen changes, extract `gpui-visual-diff` and open `index.html` to compare the images.

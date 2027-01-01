@@ -1106,7 +1106,7 @@ impl Page {
                                 .text_size(px(13.))
                                 .bg(c.field)
                                 .font_family(crate::i18n::RichStyle::default().mono_family)
-                                .child(license.text.clone()),
+                                .child(license.text()),
                         ),
                 );
             }
