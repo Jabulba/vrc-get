@@ -45,8 +45,8 @@ use crate::{
             save_libxml2_deb_package, save_libxml2_rpm_package, set_libxml2_missing_action,
         },
     },
+    settings::form::{PickKind, SettingsData, SettingsEffect},
     settings::{SettingsDialog, SettingsScreen},
-    settings_surface::{PickKind, SettingsData, SettingsSurface, SettingsSurfaceEffect},
     setup::{SetupPage, SetupScreen},
     theme::{Theme, ThemeMode, ThemeState, observe_appearance},
     thrown_error::ThrownError,
@@ -329,7 +329,7 @@ impl ProjectsView {
             }
         }
         let vpm_home_folder = env.io.resolve(Path::new("")).to_string_lossy().into_owned();
-        let global = crate::settings_surface::global_info(&vpm_home_folder);
+        let global = crate::settings::form::global_info(&vpm_home_folder);
         SetupScreen::startup(env.clone(), global)
     }
 
@@ -393,9 +393,7 @@ impl ProjectsView {
             self.sorting = listing::parse_sorting(&config.project_sorting);
             self.env.packages.clear_cache();
             if let Some(settings) = self.settings_form_mut() {
-                *settings.language_mut() = config.language.clone();
-                *settings.theme_mut() = config.theme.clone();
-                settings.load();
+                settings.refresh_from_config(&config);
             }
             if let Some(packages) = self.packages.as_mut() {
                 packages.load_tab();
@@ -685,14 +683,14 @@ impl ProjectsView {
     /// shipping GUI builds it (`uri_custom_scheme.rs::global_info_json`),
     /// with the VPM home resolved from the environment io (the old
     /// `io.inner().resolve("")`).
-    fn settings_global_info(&self) -> crate::settings_surface::SettingsGlobal {
+    fn settings_global_info(&self) -> crate::settings::form::SettingsGlobal {
         let vpm_home_folder = self
             .env
             .io
             .resolve(Path::new(""))
             .to_string_lossy()
             .into_owned();
-        crate::settings_surface::global_info(&vpm_home_folder)
+        crate::settings::form::global_info(&vpm_home_folder)
     }
 
     /// The native pickers (the old `environmentPick*` commands), shared by
@@ -3897,19 +3895,19 @@ impl ProjectsView {
     }
 
     fn drain_setup(&mut self, cx: &mut Context<Self>) {
-        let effects: Vec<SettingsSurfaceEffect> = self
+        let effects: Vec<SettingsEffect> = self
             .setup
             .as_mut()
             .map(|screen| screen.drain())
             .unwrap_or_default();
-        self.apply_settings_surface_effects(effects, cx);
+        self.apply_settings_effects(effects, cx);
     }
 
     /// The settings screen's drain (ticket #053): the same shared skeleton
     /// — collect the screen's queued effects, apply each one through the
     /// shared arm applier.
     fn drain_settings(&mut self, cx: &mut Context<Self>) {
-        let effects: Vec<SettingsSurfaceEffect> = self
+        let effects: Vec<SettingsEffect> = self
             .settings
             .as_mut()
             .or(self.pending_settings.as_deref_mut())
@@ -3922,65 +3920,43 @@ impl ProjectsView {
         {
             self.pending_settings = None;
         }
-        self.apply_settings_surface_effects(effects, cx);
+        self.apply_settings_effects(effects, cx);
     }
 
-    /// The drain skeleton: applies a gui-config screen's collected
-    /// effects one at a time through the shared arm applier.
-    fn apply_settings_surface_effects(
-        &mut self,
-        effects: Vec<SettingsSurfaceEffect>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Apply changes in the order Setup or Settings queued them.
+    fn apply_settings_effects(&mut self, effects: Vec<SettingsEffect>, cx: &mut Context<Self>) {
         for effect in effects {
-            self.apply_settings_surface_effect(effect, cx);
+            self.apply_settings_effect(effect, cx);
         }
     }
 
-    /// The shared arm applier (ticket #053): one queued gui-config screen
-    /// effect — the setup wizard's and the settings screen's arm bodies,
-    /// verbatim. The wizard and Settings share a form, so a pending
-    /// picker or reload can complete on either screen.
-    fn apply_settings_surface_effect(
-        &mut self,
-        effect: SettingsSurfaceEffect,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_settings_effect(&mut self, effect: SettingsEffect, cx: &mut Context<Self>) {
         match effect {
-            SettingsSurfaceEffect::Toast { kind, key, values } => {
+            SettingsEffect::Toast { kind, key, values } => {
                 let (title, runs) = self.tr_rich(key, &values);
                 self.push_rich_toast(kind, title, Some(runs), cx);
             }
-            SettingsSurfaceEffect::Thrown(err) => self.push_thrown_error(err, cx),
-            SettingsSurfaceEffect::Reload => {
+            SettingsEffect::Thrown(err) => self.push_thrown_error(err, cx),
+            SettingsEffect::Reload => {
                 if let Some(screen) = self.settings_form_mut() {
                     screen.load();
                 }
             }
-            SettingsSurfaceEffect::Language(code) => {
+            SettingsEffect::Language(code) => {
                 if let Some(language) = Language::parse(&code) {
                     self.language = language;
                 }
             }
-            SettingsSurfaceEffect::Theme(mode) => {
+            SettingsEffect::Theme(mode) => {
                 self.theme_state.set_mode(ThemeMode::parse(&mode));
             }
-            SettingsSurfaceEffect::Compact(compact) => {
+            SettingsEffect::Compact(compact) => {
                 self.theme_state.set_compact(compact);
             }
-            SettingsSurfaceEffect::Licenses => {
-                // Edge: the wizard never raises Licenses — the licenses
-                // link is the settings page's child route (set directly by
-                // its render); the arm keeps the shared enum exhaustive.
-                if let Some(screen) = self.settings.as_mut() {
-                    screen.licenses_open = true;
-                }
-            }
-            SettingsSurfaceEffect::Close => {
+            SettingsEffect::Close => {
                 self.setup = None;
                 self.close_transients();
             }
-            SettingsSurfaceEffect::Pick(kind) => self.pick_path(kind, cx),
         }
     }
 }
@@ -4013,7 +3989,7 @@ impl Render for ProjectsView {
         // language/theme switch takes effect in this frame.
         if self.setup.is_some() {
             self.drain_setup(cx);
-            // SettingsSurfaceEffect::Close finished the wizard: fall
+            // SettingsEffect::Close finished the wizard: fall
             // through to the shell render; otherwise the exclusive root
             // takes over.
             if self.setup.is_some() {
@@ -5671,27 +5647,18 @@ mod tests {
         });
     }
 
-    /// The Thrown arm: a queued thrown error surfaces as the error toast —
-    /// the shared thrown-error classification is the single source (the
-    /// old `toastThrownError`). The fresh environment routes the startup
-    /// wizard, whose drain is the setup screen's.
     #[gpui::test]
-    async fn drain_thrown_effect_raises_the_error_toast(cx: &mut TestAppContext) {
-        cx.executor().allow_parking();
+    async fn settings_errors_show_the_message_once(cx: &mut TestAppContext) {
         let (env, _dir, _runtime) = test_env();
         let view = cx.new(|_| ProjectsView::new(env));
-        assert!(
-            view.read_with(cx, |view, _| view.setup.is_some()),
-            "the fresh environment routes the startup wizard"
-        );
         view.update(cx, |view, cx| {
-            view.setup.as_mut().unwrap().throw(RustError::handleable(
+            let error = RustError::handleable(
                 "the disk is on fire".to_string(),
                 alcom_core::error::HandleableRustError::MissingDependencies {
                     dependencies: Vec::new(),
                 },
-            ));
-            view.drain_setup(cx);
+            );
+            view.apply_settings_effect(SettingsEffect::Thrown(error), cx);
         });
         let titles = view.read_with(cx, |view, _| {
             view.toasts
@@ -5700,18 +5667,11 @@ mod tests {
                 .map(|toast| toast.title.to_string())
                 .collect::<Vec<_>>()
         });
-        assert!(
-            titles.iter().any(|title| title == "the disk is on fire"),
-            "the thrown error toasts its raw message: {titles:?}"
-        );
+        assert_eq!(titles, ["the disk is on fire"]);
     }
 
-    /// The Pick arm: the drain dispatches the native picker; the
-    /// simulated selection feeds the screen back, and its settled
-    /// operation toasts the success (the old `environmentPick*`
-    /// commands' round trip).
     #[gpui::test]
-    async fn drain_pick_effect_dispatches_the_picker(cx: &mut TestAppContext) {
+    async fn picking_a_project_folder_reports_success_after_saving(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let (env, dir, runtime) = test_env();
         // Pin the starting language: the config default follows the
@@ -5727,14 +5687,8 @@ mod tests {
         let view = cx.new(|_| ProjectsView::new(env.clone()));
         view.update(cx, |view, cx| view.open_settings(cx));
         view.update(cx, |view, cx| {
-            view.settings
-                .as_mut()
-                .unwrap()
-                .pick(PickKind::ProjectDefaultPath);
-            view.drain_settings(cx);
+            view.pick_path(PickKind::ProjectDefaultPath, cx)
         });
-        // The dispatched task queues the prompt on the test platform;
-        // answer it with a picked directory.
         cx.run_until_parked();
         cx.simulate_path_prompt_response(|_| Some(vec![dir.path().join("projects")]));
         let expected = env

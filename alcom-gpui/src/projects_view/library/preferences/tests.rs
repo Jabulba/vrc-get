@@ -787,7 +787,7 @@ async fn reopening_settings_keeps_pending_edits(cx: &mut TestAppContext) {
     });
     view.read_with(cx, |v, _| {
         let screen = v.settings.as_ref().unwrap();
-        assert_eq!(screen.theme(), "light");
+        assert_eq!(env.config.get().theme, "light");
         assert!(screen.load.data().unwrap().gui_compact);
         assert!(!screen.load.data().unwrap().gui_animation);
     });

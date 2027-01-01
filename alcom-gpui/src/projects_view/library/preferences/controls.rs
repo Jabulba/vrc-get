@@ -49,7 +49,7 @@ pub(super) enum Choice {
 }
 impl Choice {
     pub(super) fn backup(d: &SettingsData) -> Self {
-        let current = crate::settings_surface::BACKUP_FORMATS
+        let current = crate::settings::form::BACKUP_FORMATS
             .into_iter()
             .find(|&f| f == d.backup_format)
             .unwrap_or("default");

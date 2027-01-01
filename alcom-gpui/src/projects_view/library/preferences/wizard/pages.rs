@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use crate::settings_surface::{backup_path_warning_keys, project_path_warning_keys};
+use crate::settings::form::{backup_path_warning_keys, project_path_warning_keys};
 use vrc_get_vpm::{
     VRCHAT_RECOMMENDED_6000_0_UNITY as EDITOR, VRCHAT_RECOMMENDED_6000_0_UNITY_HUB_LINK as INSTALL,
 };

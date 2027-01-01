@@ -27,7 +27,6 @@ pub(crate) mod picker;
 pub mod projects;
 pub mod projects_view;
 pub mod settings;
-pub mod settings_surface;
 pub mod setup;
 pub mod single_instance;
 #[cfg(test)]

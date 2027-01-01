@@ -7,17 +7,13 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The wizard's navigation contracts (ticket #018): the old
-//! `SetupPageBase`/`StepCard` routing values, checked against the old
-//! markup's semantics — plus the rollback path through the shared
-//! settings surface (ticket #052, mirroring the settings screen's pair).
+//! Wizard navigation, saved progress and rollback through the Settings form.
 
 use crate::test_support::test_env;
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::operations::settings::TauriSyncWithLitedbMode;
 
 use super::*;
-use crate::settings_surface::{PendingWrite, PreviousSetting};
 
 /// The flag values the old `SetupPages::as_flag` sets.
 #[test]
@@ -287,70 +283,50 @@ fn empty_data() -> SettingsData {
 }
 
 #[test]
-fn failed_language_write_restores_the_mirror_and_throws() {
-    let (env, _dir, _runtime) = test_env();
+fn failed_setup_edits_restore_the_language_and_backup_format() {
+    let (env, dir, runtime) = test_env();
     let mut screen = setup_with(env, empty_data());
-    // The selector applies the language immediately; simulate the applied
-    // mirror and an in-flight write whose task failed.
-    *screen.settings.language_mut() = "ja".to_string();
-    let (tx, rx) = unbounded_channel();
-    tx.send(TaskEvent::Finished(Err(RustError::from(
-        "write failed".to_string(),
-    ))))
-    .unwrap();
-    screen.settings.writes_mut().push_back(PendingWrite {
-        previous: PreviousSetting::Language("en".to_string()),
-        rx,
-    });
-    let effects = screen.drain();
-    assert_eq!(screen.settings.language(), "en");
-    assert!(screen.settings.writes_mut().is_empty());
-    assert!(
-        effects
-            .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Language(code) if code == "en"))
+    // A directory at the config path makes both saves fail even as root.
+    std::fs::create_dir_all(dir.path().join("vrc-get/gui-config.json")).unwrap();
+    screen.settings.set_language("ja".into());
+    screen.settings.set_backup_format("zip-best".into());
+    assert!(screen.saving());
+    assert_eq!(
+        screen.settings.load.data().unwrap().backup_format,
+        "zip-best"
     );
-    assert!(
+    let mut effects = Vec::new();
+    runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while screen.saving() {
+                screen.settings.changed.notified().await;
+                effects.extend(screen.drain());
+            }
+        })
+        .await
+        .expect("setup writes did not finish");
+    });
+    let languages = effects
+        .iter()
+        .filter_map(|e| match e {
+            SettingsEffect::Language(code) => Some(code.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(languages, ["ja", "en"]);
+    assert_eq!(
+        screen.settings.load.data().unwrap().backup_format,
+        "default"
+    );
+    assert_eq!(
         effects
             .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)))
+            .filter(|e| matches!(e, SettingsEffect::Thrown(_)))
+            .count(),
+        2
     );
 }
 
-#[test]
-fn failed_backup_format_write_restores_the_data_field() {
-    let (env, _dir, _runtime) = test_env();
-    let mut screen = setup_with(env, empty_data());
-    // The selector optimistically updates the loaded field; a failed write
-    // rolls the field back and throws (this field carries no mirror effect).
-    if let Some(data) = screen.settings.load.data_mut() {
-        data.backup_format = "zip-best".to_string();
-    }
-    let (tx, rx) = unbounded_channel();
-    tx.send(TaskEvent::Finished(Err(RustError::from(
-        "write failed".to_string(),
-    ))))
-    .unwrap();
-    screen.settings.writes_mut().push_back(PendingWrite {
-        previous: PreviousSetting::BackupFormat("default".to_string()),
-        rx,
-    });
-    let effects = screen.drain();
-    assert_eq!(
-        screen
-            .settings
-            .load
-            .data()
-            .map(|data| data.backup_format.clone()),
-        Some("default".to_string())
-    );
-    assert!(screen.settings.writes_mut().is_empty());
-    assert!(
-        effects
-            .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)))
-    );
-}
 #[test]
 fn resume_distinguishes_legacy_completion_from_pending_review() {
     let flags = SetupPage::pages(false)
@@ -394,7 +370,7 @@ fn navigation_waits_for_saved_progress_and_stays_put_on_error() {
     .unwrap();
     assert!(matches!(
         screen.drain().as_slice(),
-        [SettingsSurfaceEffect::Thrown(_)]
+        [SettingsEffect::Thrown(_)]
     ));
     assert!(!screen.saving());
     assert_eq!(screen.page(), Some(SetupPage::Appearance));
@@ -429,7 +405,7 @@ fn interrupted_progress_save_leaves_the_current_step_ready_to_retry() {
 
     assert!(matches!(
         screen.drain().as_slice(),
-        [SettingsSurfaceEffect::Thrown(_)]
+        [SettingsEffect::Thrown(_)]
     ));
     assert!(!screen.saving());
     assert_eq!(screen.page(), Some(SetupPage::Appearance));

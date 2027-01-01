@@ -9,6 +9,7 @@
 
 //! Settings state, editor dialogs, validation and persistence.
 
+pub mod form;
 pub mod licenses;
 
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
@@ -18,15 +19,15 @@ use gpui::FocusHandle;
 use std::collections::VecDeque;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use self::form::{
+    PendingWrite, PickKind, PreviousSetting, SettingsData, SettingsEffect, SettingsGlobal,
+    SettingsLoad, validate_pick,
+};
 use crate::app::AppEnv;
 use crate::background::{
     CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake, task_result,
 };
 use crate::i18n::Values;
-use crate::settings_surface::{
-    PendingWrite, PickKind, PreviousSetting, SettingsData, SettingsGlobal, SettingsLoad,
-    SettingsSurface, SettingsSurfaceEffect, validate_pick,
-};
 use crate::widgets::toast::ToastKind;
 
 /// The settings screen's dialogs: the launch-arguments and the
@@ -280,7 +281,7 @@ pub struct SettingsScreen {
     /// Focus handles for the open dialog's editable fields, in field order.
     pub dialog_field_fhs: Vec<FocusHandle>,
     /// Effects collected from the operation channels, drained per frame.
-    effects: Vec<SettingsSurfaceEffect>,
+    effects: Vec<SettingsEffect>,
     /// In-flight field writes awaiting their outcome.
     writes: VecDeque<PendingWrite>,
     /// Completion queues for fire-and-forget operations.
@@ -770,18 +771,18 @@ impl SettingsScreen {
     /// The invalid-selection toast of the old pick mutations.
     fn picked_invalid(&mut self, kind: PickKind) {
         self.effects.push(match kind {
-            PickKind::Unity => SettingsSurfaceEffect::Toast {
+            PickKind::Unity => SettingsEffect::Toast {
                 kind: ToastKind::Error,
                 key: "settings:toast:not unity",
                 values: Values::new(),
             },
-            _ => SettingsSurfaceEffect::Toast {
+            _ => SettingsEffect::Toast {
                 kind: ToastKind::Error,
                 key: "general:toast:invalid directory",
                 values: Values::new(),
             },
         });
-        self.effects.push(SettingsSurfaceEffect::Reload);
+        self.effects.push(SettingsEffect::Reload);
     }
 
     /// The path row's Open Location button and the files-and-directories
@@ -805,7 +806,7 @@ impl SettingsScreen {
 
     /// Drains the operation channels into effects (called per frame by the
     /// root view, like the manage screen's drain).
-    pub fn drain(&mut self) -> Vec<SettingsSurfaceEffect> {
+    pub fn drain(&mut self) -> Vec<SettingsEffect> {
         let mut effects = std::mem::take(&mut self.effects);
 
         // A refresh can have read the config before the last edit. Keep
@@ -825,11 +826,11 @@ impl SettingsScreen {
                 {
                     self.hub_sync = match result {
                         Ok(()) => {
-                            effects.push(SettingsSurfaceEffect::Reload);
+                            effects.push(SettingsEffect::Reload);
                             HubSync::Refreshing
                         }
                         Err(err) => {
-                            effects.push(SettingsSurfaceEffect::Thrown(err));
+                            effects.push(SettingsEffect::Thrown(err));
                             HubSync::Idle
                         }
                     };
@@ -846,9 +847,9 @@ impl SettingsScreen {
             match result {
                 Ok(()) => {
                     self.dialog = None;
-                    effects.push(SettingsSurfaceEffect::Reload);
+                    effects.push(SettingsEffect::Reload);
                 }
-                Err(err) => effects.push(SettingsSurfaceEffect::Thrown(err)),
+                Err(err) => effects.push(SettingsEffect::Thrown(err)),
             }
         }
 
@@ -862,14 +863,14 @@ impl SettingsScreen {
             {
                 match result {
                     Ok((op,)) => match op {
-                        MiscOp::ClearPackageCache => effects.push(SettingsSurfaceEffect::Toast {
+                        MiscOp::ClearPackageCache => effects.push(SettingsEffect::Toast {
                             kind: ToastKind::Success,
                             key: "settings:toast:package cache cleared",
                             values: Values::new(),
                         }),
                         MiscOp::InstallVccProtocol | MiscOp::OpenLocation => {}
                         MiscOp::PickUnityHub(outcome) => {
-                            effects.push(SettingsSurfaceEffect::Toast {
+                            effects.push(SettingsEffect::Toast {
                                 kind: if outcome == PickOutcome::Success {
                                     ToastKind::Success
                                 } else {
@@ -882,25 +883,25 @@ impl SettingsScreen {
                                 },
                                 values: Values::new(),
                             });
-                            effects.push(SettingsSurfaceEffect::Reload);
+                            effects.push(SettingsEffect::Reload);
                             // The old `onSettled` also re-runs the hub update.
                             reload_hub = true;
                         }
                         MiscOp::PickProjectDefaultPath => {
-                            effects.push(SettingsSurfaceEffect::Toast {
+                            effects.push(SettingsEffect::Toast {
                                 kind: ToastKind::Success,
                                 key: "settings:toast:default project path updated",
                                 values: Values::new(),
                             });
-                            effects.push(SettingsSurfaceEffect::Reload);
+                            effects.push(SettingsEffect::Reload);
                         }
                         MiscOp::PickProjectBackupPath => {
-                            effects.push(SettingsSurfaceEffect::Toast {
+                            effects.push(SettingsEffect::Toast {
                                 kind: ToastKind::Success,
                                 key: "settings:toast:backup path updated",
                                 values: Values::new(),
                             });
-                            effects.push(SettingsSurfaceEffect::Reload);
+                            effects.push(SettingsEffect::Reload);
                         }
                         MiscOp::AddUnity(outcome) => {
                             let (kind, key) = match outcome {
@@ -914,15 +915,15 @@ impl SettingsScreen {
                                     (ToastKind::Error, "settings:toast:unity already added")
                                 }
                             };
-                            effects.push(SettingsSurfaceEffect::Toast {
+                            effects.push(SettingsEffect::Toast {
                                 kind,
                                 key,
                                 values: Values::new(),
                             });
-                            effects.push(SettingsSurfaceEffect::Reload);
+                            effects.push(SettingsEffect::Reload);
                         }
                     },
-                    Err(err) => effects.push(SettingsSurfaceEffect::Thrown(err)),
+                    Err(err) => effects.push(SettingsEffect::Thrown(err)),
                 }
                 finished.push(index);
             }
@@ -936,91 +937,24 @@ impl SettingsScreen {
 
         effects
     }
-}
 
-impl SettingsSurface for SettingsScreen {
-    fn load(&mut self) {
-        // Keep the current page and scroll position during a refresh.
-        if self.load.data().is_none() {
-            self.load = SettingsLoad::Loading;
-        }
-        self.start_load();
+    pub(crate) fn refresh_from_config(&mut self, config: &alcom_core::config::GuiConfig) {
+        self.language.clone_from(&config.language);
+        self.theme.clone_from(&config.theme);
+        self.load();
     }
 
-    fn wake_after_task(&self) -> impl FnOnce() + Send + 'static {
+    pub(crate) fn wake_after_task(&self) -> impl FnOnce() + Send + 'static {
         let changed = self.changed.clone();
         move || changed.notify_one()
     }
 
-    fn write_field(
-        &mut self,
-        previous: PreviousSetting,
-        future: impl std::future::Future<Output = Result<(), RustError>> + Send + 'static,
-    ) {
-        // Persist rapid edits in click order, even if the runtime schedules
-        // the last click first.
-        let prior = self.last_write.take();
-        let (tx, rx) = unbounded_channel();
-        self.last_write = Some(
-            spawn_task_with_wake(
-                &self.env.tokio,
-                &tx,
-                &CancelToken::new(),
-                async move {
-                    if let Some(prior) = prior {
-                        let _ = prior.await;
-                    }
-                    future.await
-                },
-                self.wake_after_task(),
-            )
-            .into_join_handle(),
-        );
-        self.writes.push_back(PendingWrite { previous, rx });
-    }
-
-    fn env(&self) -> &AppEnv {
+    pub(crate) fn env(&self) -> &AppEnv {
         &self.env
     }
 
-    fn global(&self) -> &SettingsGlobal {
+    pub(crate) fn global(&self) -> &SettingsGlobal {
         &self.global
-    }
-
-    fn language(&self) -> &str {
-        &self.language
-    }
-
-    fn theme(&self) -> &str {
-        &self.theme
-    }
-
-    fn language_mut(&mut self) -> &mut String {
-        &mut self.language
-    }
-
-    fn theme_mut(&mut self) -> &mut String {
-        &mut self.theme
-    }
-
-    fn load_mut(&mut self) -> &mut SettingsLoad {
-        &mut self.load
-    }
-
-    fn load_op_mut(&mut self) -> &mut Option<TrackedOperation> {
-        &mut self.load_op
-    }
-
-    fn load_rx_mut(&mut self) -> &mut Option<UnboundedReceiver<TaskEvent<(), SettingsData>>> {
-        &mut self.load_rx
-    }
-
-    fn effects_mut(&mut self) -> &mut Vec<SettingsSurfaceEffect> {
-        &mut self.effects
-    }
-
-    fn writes_mut(&mut self) -> &mut VecDeque<PendingWrite> {
-        &mut self.writes
     }
 }
 

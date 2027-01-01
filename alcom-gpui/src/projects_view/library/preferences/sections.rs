@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use crate::settings_surface::{backup_path_warning_keys, project_path_warning_keys};
+use crate::settings::form::{backup_path_warning_keys, project_path_warning_keys};
 
 enum Content {
     Previews,
@@ -625,7 +625,7 @@ impl Page {
         d: &SettingsData,
         cx: &mut Context<ProjectsView>,
     ) -> [Row; 2] {
-        let formats = crate::settings_surface::BACKUP_FORMATS;
+        let formats = crate::settings::form::BACKUP_FORMATS;
         let format = self.select(
             "settings.archive_format",
             Choice::backup(d),

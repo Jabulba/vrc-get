@@ -19,8 +19,8 @@ use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake, task_resul
 use crate::projects::listing::compare_unity_version_string;
 use crate::settings::SettingsScreen;
 #[cfg(test)]
-use crate::settings_surface::SettingsData;
-use crate::settings_surface::{SettingsGlobal, SettingsSurface, SettingsSurfaceEffect};
+use crate::settings::form::SettingsData;
+use crate::settings::form::{SettingsEffect, SettingsGlobal};
 
 /// One wizard page — the old `SetupPages` enum (`config.rs`), same variant
 /// names and flag values.
@@ -344,36 +344,28 @@ impl SetupScreen {
         }
     }
 
-    /// Queues a thrown error for the root view (the old
-    /// `toastThrownError`).
-    pub fn throw(&mut self, err: RustError) {
-        self.settings
-            .effects_mut()
-            .push(SettingsSurfaceEffect::Thrown(err));
-    }
-
-    pub fn drain(&mut self) -> Vec<SettingsSurfaceEffect> {
+    pub fn drain(&mut self) -> Vec<SettingsEffect> {
         let mut effects = self.settings.drain();
         if self.rechecking_unity
             && !self.settings.updating_unity_paths()
             && !self.settings.refreshing()
             && !effects
                 .iter()
-                .any(|effect| matches!(effect, SettingsSurfaceEffect::Reload))
+                .any(|effect| matches!(effect, SettingsEffect::Reload))
         {
             self.rechecking_unity = false;
             self.not_found_unity = !self.recommended_installed()
                 && !effects
                     .iter()
-                    .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)));
+                    .any(|effect| matches!(effect, SettingsEffect::Thrown(_)));
         }
         if let Some(rx) = &mut self.saving
             && let Some(result) = task_result(rx, "The Setup writer stopped before saving progress")
         {
             self.saving = None;
             match (result, self.nav.page) {
-                (Err(err), _) => effects.push(SettingsSurfaceEffect::Thrown(err)),
-                (Ok(()), None) => effects.push(SettingsSurfaceEffect::Close),
+                (Err(err), _) => effects.push(SettingsEffect::Thrown(err)),
+                (Ok(()), None) => effects.push(SettingsEffect::Close),
                 (Ok(()), Some(page)) => {
                     self.nav.flags |= page.as_flag();
                     self.nav.page = self.nav.next_page();

@@ -220,7 +220,7 @@ fn covers(view: &mut ProjectsView) {
     }
 }
 
-fn settings_data(view: &ProjectsView) -> (crate::settings_surface::SettingsGlobal, SettingsData) {
+fn settings_data(view: &ProjectsView) -> (crate::settings::form::SettingsGlobal, SettingsData) {
     let mut global = crate::settings::tests::linux_global();
     global.version = view.app_version.clone();
     let data = SettingsData {

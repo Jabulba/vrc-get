@@ -9,9 +9,7 @@
 
 //! Settings and setup share the same data, optimistic writes and picker results.
 
-pub const BACKUP_FORMATS: [&str; 4] = ["default", "zip-store", "zip-fast", "zip-best"];
-
-use std::collections::VecDeque;
+use super::SettingsScreen;
 use std::path::PathBuf;
 
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
@@ -19,12 +17,11 @@ use alcom_core::error::RustError;
 use alcom_core::operations::settings::{TauriEnvironmentSettings, TauriSyncWithLitedbMode};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::app::AppEnv;
-use crate::background::{
-    CancelToken, TaskEvent, TrackedOperation, spawn_task_with_wake, task_result,
-};
+use crate::background::{CancelToken, TaskEvent, spawn_task_with_wake, task_result};
 use crate::i18n::Values;
 use crate::widgets::toast::ToastKind;
+
+pub const BACKUP_FORMATS: [&str; 4] = ["default", "zip-store", "zip-fast", "zip-best"];
 
 /// The environment settings surface the screen shows: the old
 /// `environmentGetSettings` query's payload.
@@ -66,11 +63,8 @@ impl SettingsLoad {
     }
 }
 
-/// One effect a gui-config screen asks [`crate::projects_view::ProjectsView`]
-/// to apply: the old mutations' invalidations and global side effects.
-pub enum SettingsSurfaceEffect {
-    /// Raise a toast: the locale key and its interpolation values, the old
-    /// `toastSuccess(tc(key))`.
+/// Settings and Setup ask the window to apply these changes.
+pub enum SettingsEffect {
     Toast {
         /// The toast kind.
         kind: ToastKind,
@@ -79,31 +73,13 @@ pub enum SettingsSurfaceEffect {
         /// The key's interpolation values.
         values: Values,
     },
-    /// Surface a thrown core error (the old `toastThrownError`).
     Thrown(RustError),
-    /// Re-run the settings query (the old `invalidateQueries`).
     Reload,
-    /// Apply the UI language immediately (the old `i18next.changeLanguage`)
-    /// and persist it; the root view owns the language state.
     Language(String),
-    /// Apply the UI theme immediately (the old
-    /// `document.documentElement.setAttribute("class", …)`) and persist it.
     Theme(String),
-    /// Apply the compact density immediately (the old root
-    /// `data-compact` attribute, set on success by the "Compact GUI
-    /// Elements" switch) and persist it.
     Compact(bool),
-    /// Navigate to the licenses child route (the old
-    /// `<Link to={"/settings/licenses"}>`).
-    Licenses,
-    /// Close the wizard (the finish page's Next: the old
-    /// `navigate({ to: "/projects" })`); the setup wizard raises it from
-    /// its finish view, the settings screen never does.
+    /// Return to Projects after saving the last Setup step.
     Close,
-    /// Open the native file/folder picker the path rows and the add-unity
-    /// button use (the old `environmentPick*` commands' tauri dialogs); the
-    /// root view passes the result to the shared form's picker handler.
-    Pick(PickKind),
 }
 
 /// The picker the path rows and the add-unity button open.
@@ -183,19 +159,6 @@ pub fn backup_path_warning_keys(
         keys.push("settings:warning:in-app-data");
     }
     keys
-}
-
-/// The sync-mode warnings the old `ProjectSyncModeWarning` shows.
-pub fn sync_mode_warning_keys(mode: TauriSyncWithLitedbMode) -> Vec<&'static str> {
-    match mode {
-        TauriSyncWithLitedbMode::ProjectsUnion => {
-            vec!["settings:projects:sync-mode:warning:ProjectsUnion"]
-        }
-        TauriSyncWithLitedbMode::TrustLitedb => {
-            vec!["settings:projects:sync-mode:warning:TrustLitedb"]
-        }
-        TauriSyncWithLitedbMode::AskForUser => Vec::new(),
-    }
 }
 
 /// The global info fields the settings screen consumes (the old
@@ -281,7 +244,7 @@ pub fn app_data_dir() -> String {
 /// The rollback value identifies its own setting and retains the type
 /// used by the form. No config serialization is needed to undo a write.
 #[derive(Debug, Clone)]
-pub enum PreviousSetting {
+pub(super) enum PreviousSetting {
     Language(String),
     Theme(String),
     GuiAnimation(bool),
@@ -298,54 +261,18 @@ pub enum PreviousSetting {
     Libxml2MissingAction(Libxml2MissingAction),
 }
 
-pub struct PendingWrite {
+pub(super) struct PendingWrite {
     pub previous: PreviousSetting,
     pub rx: UnboundedReceiver<TaskEvent<(), ()>>,
 }
 
-/// The shared gui-config screen machine (ticket #038 Card 3): the state
-/// accessors are required (the screens' fields stay private to their
-/// modules); everything else is a default on top of them.
-pub trait SettingsSurface {
-    // Required: the one-line state accessors.
-
-    /// The app environment the operations run against.
-    fn env(&self) -> &AppEnv;
-    /// The global info the screen reads.
-    fn global(&self) -> &SettingsGlobal;
-    /// The mirrored gui-config language.
-    fn language(&self) -> &str;
-    /// The mirrored gui-config theme.
-    fn theme(&self) -> &str;
-    /// The language mirror, mutably.
-    fn language_mut(&mut self) -> &mut String;
-    /// The theme mirror, mutably.
-    fn theme_mut(&mut self) -> &mut String;
-    /// The settings query's load state, mutably.
-    fn load_mut(&mut self) -> &mut SettingsLoad;
-    /// The load's tracked operation, mutably.
-    fn load_op_mut(&mut self) -> &mut Option<TrackedOperation>;
-    /// The load's completion queue, mutably.
-    fn load_rx_mut(&mut self) -> &mut Option<UnboundedReceiver<TaskEvent<(), SettingsData>>>;
-    /// The effect pool, mutably.
-    fn effects_mut(&mut self) -> &mut Vec<SettingsSurfaceEffect>;
-    /// The in-flight write pool, mutably.
-    fn writes_mut(&mut self) -> &mut VecDeque<PendingWrite>;
-    /// Called after a worker enqueues its final result.
-    fn wake_after_task(&self) -> impl FnOnce() + Send + 'static {
-        || {}
-    }
-
-    // Defaults: the shared machine.
-
-    /// Runs the settings query (the old `environmentGetSettings`).
-    fn load(&mut self) {
-        *self.load_mut() = SettingsLoad::Loading;
-        self.start_load();
-    }
-
-    fn start_load(&mut self) {
-        let env = self.env().clone();
+impl SettingsScreen {
+    pub(crate) fn load(&mut self) {
+        // Keep the current page and scroll position during a refresh.
+        if self.load.data().is_none() {
+            self.load = SettingsLoad::Loading;
+        }
+        let env = self.env.clone();
         let (tx, rx) = unbounded_channel();
         let cancel = CancelToken::new();
         let future = async move {
@@ -353,48 +280,65 @@ pub trait SettingsSurface {
                 .await
         };
         let task = spawn_task_with_wake(&env.tokio, &tx, &cancel, future, self.wake_after_task());
-        *self.load_op_mut() = Some(task);
-        *self.load_rx_mut() = Some(rx);
+        self.load_op = Some(task);
+        self.load_rx = Some(rx);
     }
 
-    /// Drains the load's completion queue into the load state, throwing on
-    /// failure (the old mutation's `onError`).
-    fn drain_load(&mut self, effects: &mut Vec<SettingsSurfaceEffect>) {
-        let Some(rx) = self.load_rx_mut() else {
+    pub(super) fn drain_load(&mut self, effects: &mut Vec<SettingsEffect>) {
+        let Some(rx) = &mut self.load_rx else {
             return;
         };
         let Some(result) = task_result(rx, "The settings loader stopped before finishing") else {
             return;
         };
-        *self.load_rx_mut() = None;
-        *self.load_op_mut() = None;
-        *self.load_mut() = match result {
+        self.load_rx = None;
+        self.load_op = None;
+        self.load = match result {
             Ok(data) => SettingsLoad::Loaded(Box::new(data)),
             Err(err) => {
                 let message = crate::thrown_error::message(&err);
-                effects.push(SettingsSurfaceEffect::Thrown(err));
+                effects.push(SettingsEffect::Thrown(err));
                 SettingsLoad::Failed(message)
             }
         };
     }
 
-    /// Queue the save after earlier edits to this form.
-    fn write_field(
+    pub(super) fn write_field(
         &mut self,
         previous: PreviousSetting,
-        future: impl Future<Output = Result<(), RustError>> + Send + 'static,
-    );
+        future: impl std::future::Future<Output = Result<(), RustError>> + Send + 'static,
+    ) {
+        // Persist rapid edits in click order, even if the runtime schedules
+        // the last click first.
+        let prior = self.last_write.take();
+        let (tx, rx) = unbounded_channel();
+        self.last_write = Some(
+            spawn_task_with_wake(
+                &self.env.tokio,
+                &tx,
+                &CancelToken::new(),
+                async move {
+                    if let Some(prior) = prior {
+                        let _ = prior.await;
+                    }
+                    future.await
+                },
+                self.wake_after_task(),
+            )
+            .into_join_handle(),
+        );
+        self.writes.push_back(PendingWrite { previous, rx });
+    }
 
     /// The language selector's change: apply immediately, persist, and roll
     /// back with a thrown toast on failure (the old mutation).
-    fn set_language(&mut self, code: String) {
-        if code == *self.language() {
+    pub(crate) fn set_language(&mut self, code: String) {
+        if code == self.language {
             return;
         }
-        let previous = std::mem::replace(self.language_mut(), code.clone());
-        self.effects_mut()
-            .push(SettingsSurfaceEffect::Language(code.clone()));
-        let config = self.env().config.clone();
+        let previous = std::mem::replace(&mut self.language, code.clone());
+        self.effects.push(SettingsEffect::Language(code.clone()));
+        let config = self.env.config.clone();
         let future = async move {
             let mut guard = config.load_mut().await?;
             guard.language = code;
@@ -406,14 +350,13 @@ pub trait SettingsSurface {
 
     /// The theme selector's change: apply immediately, persist, and roll
     /// back with a thrown toast on failure (the old mutation).
-    fn set_theme(&mut self, mode: String) {
-        if mode == *self.theme() {
+    pub(crate) fn set_theme(&mut self, mode: String) {
+        if mode == self.theme {
             return;
         }
-        let previous = std::mem::replace(self.theme_mut(), mode.clone());
-        self.effects_mut()
-            .push(SettingsSurfaceEffect::Theme(mode.clone()));
-        let config = self.env().config.clone();
+        let previous = std::mem::replace(&mut self.theme, mode.clone());
+        self.effects.push(SettingsEffect::Theme(mode.clone()));
+        let config = self.env.config.clone();
         let future = async move {
             let mut guard = config.load_mut().await?;
             guard.theme = mode;
@@ -424,9 +367,9 @@ pub trait SettingsSurface {
     }
 
     /// The native workspace reads this flag when animating switches.
-    fn set_gui_animation(&mut self, value: bool) {
-        let config = self.env().config.clone();
-        let Some(data) = self.load_mut().data_mut() else {
+    pub(crate) fn set_gui_animation(&mut self, value: bool) {
+        let config = self.env.config.clone();
+        let Some(data) = self.load.data_mut() else {
             return;
         };
         let previous = data.gui_animation;
@@ -440,20 +383,15 @@ pub trait SettingsSurface {
         self.write_field(PreviousSetting::GuiAnimation(previous), future);
     }
 
-    /// The compact-mode checkbox: optimistic field update + persist. The
-    /// effect also flips the view's density theme (the old UI sets the root
-    /// `data-compact` attribute on success — settings
-    /// `common-setting-parts.tsx:222-227`; GPUI applies optimistically like
-    /// the Language/Theme effects and restores on write failure).
-    fn set_gui_compact(&mut self, value: bool) {
-        let config = self.env().config.clone();
-        let Some(data) = self.load_mut().data_mut() else {
+    /// Apply compact mode immediately and restore the previous density on failure.
+    pub(crate) fn set_gui_compact(&mut self, value: bool) {
+        let config = self.env.config.clone();
+        let Some(data) = self.load.data_mut() else {
             return;
         };
         let previous = data.gui_compact;
         data.gui_compact = value;
-        self.effects_mut()
-            .push(SettingsSurfaceEffect::Compact(value));
+        self.effects.push(SettingsEffect::Compact(value));
         let future = async move {
             let mut guard = config.load_mut().await?;
             guard.gui_compact = value;
@@ -464,9 +402,9 @@ pub trait SettingsSurface {
     }
 
     /// The VCC-protocol checkbox.
-    fn set_use_alcom_for_vcc_protocol(&mut self, value: bool) {
-        let config = self.env().config.clone();
-        let Some(data) = self.load_mut().data_mut() else {
+    pub(crate) fn set_use_alcom_for_vcc_protocol(&mut self, value: bool) {
+        let config = self.env.config.clone();
+        let Some(data) = self.load.data_mut() else {
             return;
         };
         let previous = data.use_alcom_for_vcc_protocol;
@@ -478,9 +416,9 @@ pub trait SettingsSurface {
     }
 
     /// The backup-format selector.
-    fn set_backup_format(&mut self, format: String) {
-        let config = self.env().config.clone();
-        let Some(data) = self.load_mut().data_mut() else {
+    pub(crate) fn set_backup_format(&mut self, format: String) {
+        let config = self.env.config.clone();
+        let Some(data) = self.load.data_mut() else {
             return;
         };
         let previous = data.backup_format.clone();
@@ -491,51 +429,45 @@ pub trait SettingsSurface {
         self.write_field(PreviousSetting::BackupFormat(previous), future);
     }
 
-    /// Drains the write pool: a failure rolls the optimistic value back
-    /// (the old mutation's `onError`) and throws.
-    fn drain_writes(&mut self, effects: &mut Vec<SettingsSurfaceEffect>) {
+    pub(super) fn drain_writes(&mut self, effects: &mut Vec<SettingsEffect>) {
         // Writes are serialized. An earlier failure carries its rollback
         // value forward when a newer edit to the same field is pending.
-        while let Some(first) = self.writes_mut().front_mut() {
+        while let Some(first) = self.writes.front_mut() {
             let Some(result) =
                 task_result(&mut first.rx, "The settings writer stopped before saving")
             else {
                 break;
             };
-            let previous = self.writes_mut().pop_front().unwrap().previous;
+            let previous = self.writes.pop_front().unwrap().previous;
             if let Err(err) = result {
-                if let Some(next) = self.writes_mut().iter_mut().find(|next| {
+                if let Some(next) = self.writes.iter_mut().find(|next| {
                     std::mem::discriminant(&next.previous) == std::mem::discriminant(&previous)
                 }) {
                     next.previous = previous;
                 } else {
                     self.rollback_write(previous, effects);
                 }
-                effects.push(SettingsSurfaceEffect::Thrown(err));
+                effects.push(SettingsEffect::Thrown(err));
             }
         }
     }
 
-    fn rollback_write(
-        &mut self,
-        previous: PreviousSetting,
-        effects: &mut Vec<SettingsSurfaceEffect>,
-    ) {
+    fn rollback_write(&mut self, previous: PreviousSetting, effects: &mut Vec<SettingsEffect>) {
         use PreviousSetting::*;
         match previous {
             Language(code) => {
-                *self.language_mut() = code.clone();
-                effects.push(SettingsSurfaceEffect::Language(code));
+                self.language = code.clone();
+                effects.push(SettingsEffect::Language(code));
             }
             Theme(mode) => {
-                *self.theme_mut() = mode.clone();
-                effects.push(SettingsSurfaceEffect::Theme(mode));
+                self.theme = mode.clone();
+                effects.push(SettingsEffect::Theme(mode));
             }
             setting => {
                 if let GuiCompact(value) = setting {
-                    effects.push(SettingsSurfaceEffect::Compact(value));
+                    effects.push(SettingsEffect::Compact(value));
                 }
-                let Some(data) = self.load_mut().data_mut() else {
+                let Some(data) = self.load.data_mut() else {
                     return;
                 };
                 match setting {
@@ -557,10 +489,5 @@ pub trait SettingsSurface {
                 }
             }
         }
-    }
-
-    /// Raises the picker effect for `kind`.
-    fn pick(&mut self, kind: PickKind) {
-        self.effects_mut().push(SettingsSurfaceEffect::Pick(kind));
     }
 }

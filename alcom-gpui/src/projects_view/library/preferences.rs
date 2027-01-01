@@ -11,7 +11,7 @@ mod tests;
 mod wizard;
 
 use super::*;
-use crate::settings_surface::SettingsLoad;
+use crate::settings::form::SettingsLoad;
 use alcom_core::config::{Libxml2MissingAction, UnityHubAccessMethod};
 use alcom_core::operations::settings::TauriSyncWithLitedbMode as SyncMode;
 use controls::{Choice, Menu, Row};

@@ -22,9 +22,7 @@ use vrc_get_vpm::io::DefaultEnvironmentIo;
 
 use super::*;
 use crate::app::AppEnv;
-use crate::settings_surface::{
-    backup_path_warning_keys, project_path_warning_keys, sync_mode_warning_keys,
-};
+use crate::settings::form::{backup_path_warning_keys, project_path_warning_keys};
 
 /// The global info a Linux test run sees (the old fixture's shape).
 pub(crate) fn linux_global() -> SettingsGlobal {
@@ -172,19 +170,6 @@ fn backup_path_warning_is_windows_in_app_data_only() {
         vec!["settings:warning:in-app-data"]
     );
     assert!(backup_path_warning_keys("/appdata/x", false, "/appdata").is_empty());
-}
-
-#[test]
-fn sync_mode_warnings_match_the_old_component() {
-    assert_eq!(
-        sync_mode_warning_keys(TauriSyncWithLitedbMode::ProjectsUnion),
-        vec!["settings:projects:sync-mode:warning:ProjectsUnion"]
-    );
-    assert_eq!(
-        sync_mode_warning_keys(TauriSyncWithLitedbMode::TrustLitedb),
-        vec!["settings:projects:sync-mode:warning:TrustLitedb"]
-    );
-    assert!(sync_mode_warning_keys(TauriSyncWithLitedbMode::AskForUser).is_empty());
 }
 
 #[test]
@@ -382,7 +367,7 @@ fn settings_round_trip_is_visible_after_reload() {
                 !screen
                     .drain()
                     .iter()
-                    .any(|e| matches!(e, SettingsSurfaceEffect::Reload))
+                    .any(|e| matches!(e, SettingsEffect::Reload))
             );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -406,8 +391,8 @@ fn settings_round_trip_is_visible_after_reload() {
     screen.set_libxml2_missing_action(Libxml2MissingAction::Ignore);
     screen.set_language("ja".to_string());
     screen.set_theme("dark".to_string());
-    assert_eq!(screen.language(), "ja");
-    assert_eq!(screen.theme(), "dark");
+    assert_eq!(screen.language, "ja");
+    assert_eq!(screen.theme, "dark");
     settle_writes(&mut screen, &runtime);
 
     // The optimistic values survived: no rollback happened.
@@ -577,7 +562,7 @@ fn failed_language_write_restores_the_mirror_and_throws() {
     let mut screen = screen_with(env, empty_data());
     // The selector applies the language immediately; simulate the applied
     // mirror and an in-flight write whose task failed.
-    *screen.language_mut() = "ja".to_string();
+    screen.language = "ja".to_string();
     let (tx, rx) = unbounded_channel();
     tx.send(TaskEvent::Finished(Err(RustError::from(
         "write failed".to_string(),
@@ -588,17 +573,17 @@ fn failed_language_write_restores_the_mirror_and_throws() {
         rx,
     });
     let effects = screen.drain();
-    assert_eq!(screen.language(), "en");
+    assert_eq!(screen.language, "en");
     assert!(screen.writes.is_empty());
     assert!(
         effects
             .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Language(code) if code == "en"))
+            .any(|effect| matches!(effect, SettingsEffect::Language(code) if code == "en"))
     );
     assert!(
         effects
             .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)))
+            .any(|effect| matches!(effect, SettingsEffect::Thrown(_)))
     );
 }
 
@@ -629,7 +614,7 @@ fn failed_backup_format_write_restores_the_data_field() {
     assert!(
         effects
             .iter()
-            .any(|effect| matches!(effect, SettingsSurfaceEffect::Thrown(_)))
+            .any(|effect| matches!(effect, SettingsEffect::Thrown(_)))
     );
 }
 
@@ -712,7 +697,7 @@ fn reload_joins_the_running_singleton_update() {
         tokio::time::timeout(Duration::from_secs(10), async {
             while screen.updating_unity_paths() {
                 for effect in screen.drain() {
-                    saw_reload |= matches!(effect, SettingsSurfaceEffect::Reload);
+                    saw_reload |= matches!(effect, SettingsEffect::Reload);
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -755,7 +740,7 @@ fn a_refresh_started_before_a_change_cannot_replace_the_new_value() {
 fn failed_edits_roll_back_to_the_last_saved_value() {
     let (env, _dir, _runtime) = test_env();
     let mut screen = screen_with(env, empty_data());
-    *screen.language_mut() = "ja".into();
+    screen.language = "ja".into();
     let pending = ["en", "de"].map(|previous| {
         let (tx, rx) = unbounded_channel();
         screen.writes.push_back(PendingWrite {
@@ -770,10 +755,10 @@ fn failed_edits_roll_back_to_the_last_saved_value() {
     let failed = || TaskEvent::Finished(Err(RustError::from("write failed".to_string())));
     pending[0].send(failed()).unwrap();
     screen.drain();
-    assert_eq!(screen.language(), "ja");
+    assert_eq!(screen.language, "ja");
     pending[1].send(failed()).unwrap();
     screen.drain();
-    assert_eq!(screen.language(), "en");
+    assert_eq!(screen.language, "en");
     assert!(screen.writes.is_empty());
 }
 
@@ -837,7 +822,7 @@ fn interrupted_dialog_save_keeps_the_draft_and_allows_retry() {
 
     assert!(matches!(
         screen.drain().as_slice(),
-        [SettingsSurfaceEffect::Thrown(_)]
+        [SettingsEffect::Thrown(_)]
     ));
     assert!(screen.dialog.is_some());
     assert!(!screen.saving_dialog());
@@ -856,7 +841,7 @@ fn interrupted_tasks_release_settings_and_editor_controls() {
     screen.load_rx = Some(unbounded_channel().1);
     assert!(matches!(
         screen.drain().as_slice(),
-        [SettingsSurfaceEffect::Thrown(_)]
+        [SettingsEffect::Thrown(_)]
     ));
     assert!(!screen.refreshing());
     assert!(matches!(screen.load, SettingsLoad::Failed(_)));

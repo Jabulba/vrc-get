@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn development_does_not_offer_system_registration() {
-        let global = crate::settings_surface::global_info("test");
+        let global = crate::settings::form::global_info("test");
         assert!(!global.should_install_deep_link);
     }
 
