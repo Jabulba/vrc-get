@@ -429,6 +429,25 @@ async fn drag_and_keyboard_reorder_the_vpm_sources(cx: &mut TestAppContext) {
         })
     };
     drive_until(cx, "initial sources", |cx| first(cx, "one"));
+    // The actions menu uses arrows for navigation. Only the grip moves rows directly.
+    let row = point(px(446.), px(239.));
+    cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down down down");
+    cx.run_until_parked();
+    assert!(
+        first(cx, "one"),
+        "navigating the menu changed the repository order"
+    );
+    // The first row can't move up. Skip that disabled entry in both directions.
+    cx.simulate_keystrokes("up");
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.window_handle());
+    crate::widgets::test_support::simulate_key_press(window, "enter", cx);
+    assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "one");
+    assert!(first(cx, "one"));
+
     let from = point(px(290.), px(239.));
     let to = point(px(446.), px(324.));
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());

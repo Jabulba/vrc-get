@@ -130,8 +130,17 @@ fn tab(event: &KeyDownEvent, scope: Option<&FocusHandle>, window: &mut Window, c
     if key.key != "tab" || mods.control || mods.platform || mods.alt || mods.function {
         return;
     }
+    move_focus(scope, mods.shift, window, cx);
+}
+
+pub(super) fn move_focus(
+    scope: Option<&FocusHandle>,
+    backward: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window.prevent_default();
-    let advance = if mods.shift {
+    let advance = if backward {
         Window::focus_prev
     } else {
         Window::focus_next

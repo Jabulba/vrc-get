@@ -212,8 +212,18 @@ impl ProjectsView {
                         this.packages.as_mut().unwrap().sources.menu = None;
                         cx.notify();
                     }
-                    "up" => this.source_action(Action::Up, window, cx),
-                    "down" => this.source_action(Action::Down, window, cx),
+                    "up" | "down" => {
+                        let Some(menu) =
+                            this.packages.as_ref().and_then(|s| s.sources.menu.as_ref())
+                        else {
+                            return;
+                        };
+                        let up = e.keystroke.key == "up";
+                        if !menu.moves_only {
+                            return navigation::move_focus(Some(&menu.focus), up, window, cx);
+                        }
+                        this.source_action(if up { Action::Up } else { Action::Down }, window, cx);
+                    }
                     _ => return,
                 }
                 cx.stop_propagation();
