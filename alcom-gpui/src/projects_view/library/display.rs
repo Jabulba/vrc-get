@@ -129,8 +129,7 @@ impl ProjectsView {
                     .bg(if covers { c.on_accent } else { c.sub }),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.library.prefs.hide_covers = covers;
-                this.store_preferences(cx);
+                this.edit_library_preferences(cx, move |prefs| prefs.hide_covers = covers);
                 cx.notify();
             }));
         let themes = tabs().children(
@@ -183,8 +182,7 @@ impl ProjectsView {
                             }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.library.prefs.accent = accent;
-                        this.store_preferences(cx);
+                        this.edit_library_preferences(cx, move |prefs| prefs.accent = accent);
                         cx.notify();
                     }))
             }),
@@ -258,13 +256,15 @@ impl ProjectsView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.theme_state.set_compact(false);
                     this.theme_state.set_mode(ThemeMode::Dark);
-                    this.library.prefs.accent = LibraryAccent::Mint;
-                    this.library.prefs.hide_covers = false;
-                    let prefs = this.library.prefs.clone();
+                    let reset = |prefs: &mut ProjectLibrary| {
+                        prefs.accent = LibraryAccent::Mint;
+                        prefs.hide_covers = false;
+                    };
+                    reset(&mut this.library.prefs);
                     this.write_preferences(cx, move |config| {
                         config.gui_compact = false;
                         config.theme = ThemeMode::Dark.as_str().into();
-                        config.gpui.project_library = Some(prefs);
+                        reset(config.gpui.project_library.get_or_insert_default());
                     });
                     cx.notify();
                 })),

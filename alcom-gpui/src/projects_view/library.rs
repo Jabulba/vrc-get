@@ -246,10 +246,9 @@ impl ProjectsView {
 
     fn set_layout(&mut self, layout: LibraryView, cx: &mut Context<Self>) {
         if self.library.prefs.view != layout {
-            self.library.prefs.view = layout;
+            self.edit_library_preferences(cx, move |prefs| prefs.view = layout);
             self.library.scroll = UniformListScrollHandle::new();
             self.library.strip_scroll = ScrollHandle::new();
-            self.store_preferences(cx);
         }
         cx.notify();
     }
@@ -266,9 +265,16 @@ impl ProjectsView {
         }
     }
 
-    fn store_preferences(&mut self, cx: &mut Context<Self>) {
-        let prefs = self.library.prefs.clone();
-        self.write_preferences(cx, move |config| config.gpui.project_library = Some(prefs));
+    /// Apply the same edit here and to the latest preferences under the profile lock.
+    fn edit_library_preferences(
+        &mut self,
+        cx: &mut Context<Self>,
+        edit: impl Fn(&mut ProjectLibrary) + Send + 'static,
+    ) {
+        edit(&mut self.library.prefs);
+        self.write_preferences(cx, move |config| {
+            edit(config.gpui.project_library.get_or_insert_default());
+        });
     }
 
     fn apply_library_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
@@ -284,15 +290,16 @@ impl ProjectsView {
     fn set_cover(&mut self, path: String, cover: Option<PathBuf>, cx: &mut Context<Self>) {
         // A user can pick the same path after editing the file in place.
         self.library.cover_revision += 1;
-        self.library.prefs.covers.shift_remove(&path);
-        if let Some(cover) = cover {
-            self.library
-                .prefs
-                .covers
-                .insert(path, cover.to_string_lossy().into_owned());
-            self.library.prefs.hide_covers = false;
-        }
-        self.store_preferences(cx);
+        self.edit_library_preferences(cx, move |prefs| {
+            if let Some(cover) = &cover {
+                prefs
+                    .covers
+                    .insert(path.clone(), cover.to_string_lossy().into_owned());
+                prefs.hide_covers = false;
+            } else {
+                prefs.covers.shift_remove(&path);
+            }
+        });
         cx.notify();
     }
 

@@ -131,13 +131,13 @@ impl ProjectsView {
                 screen.set_theme(ThemeMode::Dark.as_str().into());
                 screen.set_gui_compact(false);
                 screen.set_gui_animation(true);
-                let covers = std::mem::take(&mut self.library.prefs.covers);
-                self.library.prefs = ProjectLibrary {
-                    covers,
-                    ..Default::default()
-                };
+                self.edit_library_preferences(cx, |prefs| {
+                    *prefs = ProjectLibrary {
+                        covers: std::mem::take(&mut prefs.covers),
+                        ..Default::default()
+                    };
+                });
                 self.library.reset_scroll();
-                self.store_preferences(cx);
                 self.push_toast(
                     ToastKind::Success,
                     self.language.ui("settings.appearance_reset"),

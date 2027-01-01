@@ -328,8 +328,10 @@ async fn picker_validates_and_persists_a_local_cover(cx: &mut TestAppContext) {
     std::fs::write(&invalid, b"not an image").unwrap();
     let view = cx.new(|_| library_view(env.clone()));
     view.update(cx, |v, cx| {
-        v.library.prefs.collapsed = true;
-        v.library.prefs.hide_covers = true;
+        v.edit_library_preferences(cx, |prefs| {
+            prefs.collapsed = true;
+            prefs.hide_covers = true;
+        });
         v.set_layout(LibraryView::List, cx);
     });
     drive_until(cx, "the list preference", |_| {
@@ -496,6 +498,46 @@ async fn display_panel_reflows_and_drawer_preserves_desktop_preferences(cx: &mut
     });
 }
 #[gpui::test]
+async fn independent_library_edits_preserve_other_projects_and_layout(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, runtime) = test_env();
+    let load = || runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap();
+    let mut other = env.clone();
+    other.config = std::sync::Arc::new(load());
+    let first = cx.new(|_| library_view(env.clone()));
+    let (second, cx) = cx.add_window_view(|_, _| library_view(other));
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    let flush = |view: &gpui::Entity<ProjectsView>, cx: &mut TestAppContext| {
+        let done = view.update(cx, |v, _| v.preference_write.take().unwrap());
+        runtime.block_on(done).unwrap();
+        load().get().gpui.project_library.clone().unwrap()
+    };
+
+    first.update(cx, |v, cx| {
+        v.set_cover("a".into(), Some("a.png".into()), cx)
+    });
+    flush(&first, cx);
+    second.update(cx, |v, cx| v.set_layout(LibraryView::Split, cx));
+    assert_eq!(flush(&second, cx).covers["a"], "a.png");
+    cx.simulate_click(point(px(1386.), px(116.)), Modifiers::default());
+    cx.run_until_parked();
+    let reset = cx.debug_bounds("reset-display").unwrap().center();
+    cx.simulate_click(reset, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(flush(&second, cx).covers["a"], "a.png");
+    second.update(cx, |v, cx| {
+        v.set_cover("b".into(), Some("b.png".into()), cx)
+    });
+    flush(&second, cx);
+    first.update(cx, |v, cx| v.set_cover("a".into(), None, cx));
+    let saved = flush(&first, cx);
+    assert_eq!(saved.view, LibraryView::Split);
+    assert!(!saved.covers.contains_key("a"));
+    assert_eq!(saved.covers["b"], "b.png");
+}
+
+#[gpui::test]
 async fn rapid_preference_writes_preserve_other_fields_and_the_latest_choice(
     cx: &mut TestAppContext,
 ) {
@@ -513,8 +555,8 @@ async fn rapid_preference_writes_preserve_other_fields_and_the_latest_choice(
             v.set_sorting_key(SortingKey::Name, cx);
         }
         v.apply_library_theme(ThemeMode::Light, cx);
-        v.library.prefs.accent = LibraryAccent::Lilac;
-        v.library.prefs.collapsed = true;
+        v.edit_library_preferences(cx, |prefs| prefs.accent = LibraryAccent::Lilac);
+        v.edit_library_preferences(cx, |prefs| prefs.collapsed = true);
         v.set_layout(LibraryView::Split, cx);
         v.preference_write.take().unwrap()
     });

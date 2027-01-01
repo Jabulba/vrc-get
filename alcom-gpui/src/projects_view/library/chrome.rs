@@ -170,8 +170,8 @@ impl ProjectsView {
                 if s.mobile {
                     this.library.menu = None;
                 } else {
-                    this.library.prefs.collapsed = !this.library.prefs.collapsed;
-                    this.store_preferences(cx);
+                    let collapsed = !this.library.prefs.collapsed;
+                    this.edit_library_preferences(cx, move |prefs| prefs.collapsed = collapsed);
                 }
                 cx.notify();
             }));

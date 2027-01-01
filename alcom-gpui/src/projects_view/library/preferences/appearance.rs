@@ -349,8 +349,7 @@ impl Page {
                                 }),
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            v.library.prefs.accent = color;
-                            v.store_preferences(cx);
+                            v.edit_library_preferences(cx, move |prefs| prefs.accent = color);
                             cx.notify();
                         }))
                 }),
@@ -393,8 +392,7 @@ impl Page {
                         prefs.collapsed,
                         cx,
                         |v, on, cx| {
-                            v.library.prefs.collapsed = on;
-                            v.store_preferences(cx);
+                            v.edit_library_preferences(cx, move |prefs| prefs.collapsed = on);
                         },
                     ),
                 )
@@ -430,8 +428,7 @@ impl Page {
             !prefs.hide_covers,
             cx,
             |v, on, cx| {
-                v.library.prefs.hide_covers = !on;
-                v.store_preferences(cx);
+                v.edit_library_preferences(cx, move |prefs| prefs.hide_covers = !on);
             },
         )
     }
