@@ -113,14 +113,16 @@ pub(super) fn cases() -> Vec<Case> {
             let target = "2022.3.22f1";
             versions.unity_paths = vec![("/opt/Unity".into(), target.into(), false)];
             m.project_path = "/home/creator/Projects/WindmillIsles".into();
-            m.migration = Some(crate::manage::migration_flow::MigrationFlow::new(
+            let mut flow = crate::manage::migration_flow::MigrationFlow::new(
                 target.into(),
                 "2019.4.31f1".into(),
                 true,
                 true,
                 &versions,
                 m.project_path.clone(),
-            ));
+            );
+            flow.copy_preview = Some("/home/creator/Projects/WindmillIsles-Migrated".into());
+            m.migration = Some(flow);
             v.manage = Some(m);
         })
         .in_language(Es),

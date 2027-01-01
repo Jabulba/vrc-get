@@ -501,7 +501,11 @@ pub async fn migrate_project_to_vpm_with_packages(
     Ok(())
 }
 
-async fn sync_migrated_project(io: &DefaultEnvironmentIo, path: &Path) -> Result<(), RustError> {
+/// Refresh the migrated project's metadata without waiting for the next library scan.
+pub async fn sync_migrated_project(
+    io: &DefaultEnvironmentIo,
+    path: &Path,
+) -> Result<(), RustError> {
     if let Some(info) =
         ValidRealProjectInformation::load_from_fs(io, path.to_string_lossy().into_owned()).await?
     {

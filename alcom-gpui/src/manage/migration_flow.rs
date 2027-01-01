@@ -136,6 +136,9 @@ pub struct MigrationFlow {
     pub data: ChangeUnityData,
     /// The project's original path.
     pub project_path: String,
+    /// The available folder shown before copying. The copy operation claims
+    /// its own destination in case another process takes the previewed name.
+    pub copy_preview: Option<String>,
     /// The path the migration runs against: the original for an in-place
     /// migration, the `-Migrated` copy's path after a copy.
     pub migrate_project_path: String,
@@ -207,6 +210,7 @@ impl MigrationFlow {
             may_use_china_variant,
             data,
             project_path,
+            copy_preview: None,
             migrate_project_path,
             found,
             backup_type: None,

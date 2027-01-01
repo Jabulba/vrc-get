@@ -443,6 +443,27 @@ fn package_row(
         .when(open, |d| d.child(details(m, row, c, col, s)))
 }
 
+fn package_warning(row: &PackageRowInfo, lang: Language) -> Option<&'static str> {
+    if row.installed.as_ref().is_some_and(|p| p.yanked) {
+        Some(lang.ui("packages.yanked"))
+    } else if row.visible_sources.is_empty() {
+        Some(if row.sources.is_empty() {
+            lang.ui("common.unavailable")
+        } else {
+            lang.ui("packages.source_off")
+        })
+    } else if row.latest.pkg().is_none()
+        && !row
+            .installed
+            .as_ref()
+            .is_some_and(|pkg| pkg.unity_compatible)
+    {
+        Some(lang.ui("packages.incompatible"))
+    } else {
+        None
+    }
+}
+
 fn version_picker(
     m: &ManageScreen,
     row: &PackageRowInfo,
@@ -577,29 +598,16 @@ fn actions(
             }));
         group = group.child(button);
     } else {
-        let (status, warning) = if row.installed.as_ref().is_some_and(|p| p.yanked) {
-            (c.language.ui("packages.yanked"), true)
-        } else if row.visible_sources.is_empty() {
-            (
-                if row.sources.is_empty() {
-                    c.language.ui("common.unavailable")
-                } else {
-                    c.language.ui("packages.source_off")
-                },
-                true,
-            )
-        } else if row.latest.pkg().is_none() {
-            (c.language.ui("packages.incompatible"), true)
-        } else {
-            (c.language.ui("common.installed"), false)
-        };
+        let warning = package_warning(row, c.language);
+        let status = warning.unwrap_or_else(|| c.language.ui("common.installed"));
         group = group.child(
             line()
+                .debug_selector(|| format!("package-status-{}-{status}", row.id))
                 .justify_center()
                 .w(px(width))
                 .gap(px(5.))
-                .when(warning, |d| d.text_color(c.warning))
-                .when(!warning && s.inner > 510., |d| {
+                .when(warning.is_some(), |d| d.text_color(c.warning))
+                .when(warning.is_none() && s.inner > 510., |d| {
                     d.child(mark(Icon::Check, 15., c.accent))
                 })
                 .child(div().line_height(px(16.)).line_clamp(2).child(status)),

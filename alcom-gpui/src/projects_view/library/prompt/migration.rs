@@ -89,6 +89,11 @@ impl Prompt {
                     .when_some(destination.filter(|_| selected), |d, path| {
                         d.child(
                             div()
+                                .debug_selector(|| {
+                                    let name =
+                                        std::path::Path::new(&path).file_name().unwrap_or_default();
+                                    format!("migration-folder-{}", name.to_string_lossy())
+                                })
                                 .text_size(px(12.5))
                                 .text_color(prompt.c.accent)
                                 .child(path),
@@ -136,7 +141,7 @@ impl Prompt {
                     self.migration_choice(
                         choice,
                         selected == choice,
-                        (choice == Copy).then(|| format!("{}-Migrated", flow.project_path)),
+                        flow.copy_preview.clone().filter(|_| choice == Copy),
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(flow) = v.manage.as_mut().and_then(|m| m.migration.as_mut())

@@ -292,6 +292,8 @@ pub enum ManageEffect {
     Toast { kind: ToastKind, title: String },
     /// Re-run the four queries (the old mutation's invalidation).
     Reload,
+    /// Unity exited after importing this project, which may be a new copy.
+    UnityMigrationFinished { project_path: String },
     /// The dependency check found a missing dependency: open the fix-up
     /// dialog (`MissingUnityDependencyDialog`) above the manage screen —
     /// the old `confirmUnityDependencies` call in `-unity-migration.tsx:129`.
@@ -1305,14 +1307,36 @@ impl ManageScreen {
         let current_version = data.details.unity_str.clone();
         let is_vrc = is_vrc_project(&data.details);
         let unity_versions = &data.unity_versions;
-        self.migration = Some(MigrationFlow::new(
+        let flow = MigrationFlow::new(
             target_version,
             current_version,
             may_use_china_variant,
             is_vrc,
             unity_versions,
             self.project_path.clone(),
-        ));
+        );
+        if confirm_dialog_kind(&flow.data) == super::migration::ConfirmDialogKind::Migration {
+            let attempt = flow.attempt.clone();
+            let source = std::path::PathBuf::from(&self.project_path);
+            let preview = self.env.tokio.spawn(async move {
+                alcom_core::operations::projects::preview_migration_folder(&source).await
+            });
+            cx.spawn(async move |view, cx| {
+                let Ok(Some(folder)) = preview.await else {
+                    return;
+                };
+                let _ = view.update(cx, |v, cx| {
+                    if let Some(flow) = v.manage.as_mut().and_then(|m| m.migration.as_mut())
+                        && Arc::ptr_eq(&attempt, &flow.attempt)
+                    {
+                        flow.copy_preview = Some(folder.to_string_lossy().into_owned());
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        self.migration = Some(flow);
         cx.notify();
     }
 
@@ -1451,9 +1475,9 @@ impl ManageScreen {
                     },
                     title,
                 });
-                // The old `navigate(manage, newPath)` for the copy case is the
-                // projects view's; the reload reflects the settled state.
-                effects.push(ManageEffect::Reload);
+                effects.push(ManageEffect::UnityMigrationFinished {
+                    project_path: taken.migrate_project_path,
+                });
             }
         }
         effects
@@ -2468,6 +2492,7 @@ mod tests {
     fn installed(version: TauriVersion) -> InstalledInfo {
         InstalledInfo {
             version,
+            unity_compatible: true,
             yanked: false,
         }
     }

@@ -63,7 +63,7 @@ use alcom_core::error::RustError;
 use alcom_core::logging::{LogEntry, LogLevel};
 use alcom_core::operations::project::{
     clear_display_name, get_custom_unity_args, get_unity_path, set_custom_unity_args,
-    set_display_name, set_unity_path,
+    set_display_name, set_unity_path, sync_migrated_project,
 };
 use alcom_core::operations::projects::{
     AddProjectsOutcome, ProjectListListener, TauriCopyProjectProgress, TauriCreateProjectResult,
@@ -1084,6 +1084,10 @@ impl ProjectsView {
     /// Starts a refresh: reads the project list through the core operations
     /// on the tokio runtime and installs the result into the view.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_projects(None, cx);
+    }
+
+    fn refresh_projects(&mut self, migrated: Option<String>, cx: &mut Context<Self>) {
         self.start_listener_drain(cx);
         self.library.invalidate_details();
         // The old UI keeps the loaded list visible while a refetch runs —
@@ -1097,6 +1101,11 @@ impl ProjectsView {
         let env = self.env.clone();
         let listener = self.listener.clone();
         let task = self.queue_project_list_job(async move {
+            // A copy is registered before Unity rewrites ProjectVersion.txt.
+            // Open Unity uses this list, and the normal scan can skip a minute.
+            if let Some(path) = migrated {
+                sync_migrated_project(&env.io, Path::new(&path)).await?;
+            }
             get_projects(&env.settings, &env.io, listener).await
         });
         self.refresh_task = Some(cx.spawn(async move |view, cx| {
@@ -4095,6 +4104,16 @@ impl Render for ProjectsView {
                 ManageEffect::Reload => {
                     if let Some(manage) = self.manage.as_mut() {
                         manage.load(cx);
+                    }
+                }
+                ManageEffect::UnityMigrationFinished { project_path } => {
+                    self.refresh_projects(Some(project_path.clone()), cx);
+                    if let Some(manage) = &mut self.manage
+                        && manage.project_path == project_path
+                    {
+                        manage.load(cx);
+                    } else {
+                        self.open_manage(project_path, cx);
                     }
                 }
                 ManageEffect::OpenDependencyDialog {

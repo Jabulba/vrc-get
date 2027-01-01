@@ -108,6 +108,8 @@ pub struct UrlInfo {
 pub struct InstalledInfo {
     /// The version installed in the project.
     pub version: TauriVersion,
+    /// Check the installed manifest even when prereleases are hidden.
+    pub unity_compatible: bool,
     /// Whether the installed version is yanked: its own manifest says so,
     /// or the repository cache yanks the same version.
     pub yanked: bool,
@@ -391,6 +393,7 @@ pub fn combine_packages_and_project_details(
             row.keywords = keywords;
             row.installed = Some(InstalledInfo {
                 version: pkg.version.clone(),
+                unity_compatible: compatible_with_unity(pkg, project.unity),
                 yanked: pkg.is_yanked
                     || yanked_versions
                         .contains(&(pkg.name.clone(), to_version_string(&pkg.version))),

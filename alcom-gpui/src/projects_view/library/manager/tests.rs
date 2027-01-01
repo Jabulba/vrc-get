@@ -182,6 +182,56 @@ fn selection_survives_search_tabs_and_source_changes_without_widening() {
 }
 
 #[gpui::test]
+async fn hiding_prereleases_keeps_the_installed_unity_six_sdk_compatible(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        let mut m = catalog(env);
+        let data = m.load.data_mut().unwrap();
+        let mut stable = package("com.vrchat.base", 3, 10, "");
+        stable.base.unity = Some((2022, 3));
+        let mut beta = package("com.vrchat.base", 3, 11, "beta.3");
+        beta.base.unity = Some((6000, 0));
+        let mut old = package("com.vrchat.avatars", 3, 10, "");
+        old.base.unity = Some((2022, 3));
+        data.details.unity = (6000, 0);
+        data.details.unity_str = "6000.0.67f1".into();
+        data.details.installed_packages = [&beta, &old]
+            .into_iter()
+            .map(|p| (p.base.name.clone(), p.base.clone()))
+            .collect();
+        data.packages = vec![stable, beta, old];
+        m.set_show_prerelease(false);
+        v.manage = Some(m);
+        v
+    });
+    cx.simulate_resize(size(px(1240.), px(681.)));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("package-status-com.vrchat.base-Incompatible")
+            .is_none()
+    );
+    assert!(
+        cx.debug_bounds("package-status-com.vrchat.base-Installed")
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds("package-status-com.vrchat.avatars-Incompatible")
+            .is_some()
+    );
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert!(
+            m.rows.iter().all(|r| r.latest.pkg().is_none()),
+            "The filter still hides prereleases"
+        );
+    });
+}
+
+#[gpui::test]
 async fn large_catalog_keeps_sdk_matches_in_order_and_selects_a_single_versioned_package(
     cx: &mut TestAppContext,
 ) {
@@ -664,6 +714,145 @@ async fn cancelled_migration_backup_cannot_complete_a_retry(cx: &mut TestAppCont
         m.cancel_migration(cx);
     });
     drop(held);
+}
+
+#[gpui::test]
+async fn unity_migration_previews_the_next_free_folder(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, _runtime) = test_env();
+    let source = create_test_project(dir.path(), "Beacon");
+    std::fs::create_dir(dir.path().join("Beacon-Migrated")).unwrap();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        let mut m = catalog(env);
+        m.project_path = source.to_string_lossy().into_owned();
+        m.load.data_mut().unwrap().unity_versions.unity_paths =
+            vec![("/opt/editor".into(), "6000.0.67f1".into(), false)];
+        v.manage = Some(m);
+        v
+    });
+    view.update(cx, |v, cx| {
+        v.manage
+            .as_mut()
+            .unwrap()
+            .start_migration("6000.0.67f1".into(), true, v.language, cx);
+    });
+    drive_until(cx, "migration destination", |cx| {
+        view.read_with(cx, |v, _| {
+            v.manage
+                .as_ref()
+                .unwrap()
+                .migration
+                .as_ref()
+                .unwrap()
+                .copy_preview
+                .is_some()
+        })
+    });
+    assert!(
+        cx.debug_bounds("migration-folder-Beacon-Migrated")
+            .is_none()
+    );
+    assert!(
+        cx.debug_bounds("migration-folder-Beacon-Migrated-1")
+            .is_some()
+    );
+    assert!(!dir.path().join("Beacon-Migrated-1").exists());
+}
+
+#[gpui::test]
+async fn successful_unity_migration_opens_the_migrated_copy(cx: &mut TestAppContext) {
+    use crate::background::TaskEvent;
+    use crate::manage::{
+        migration::{MigrationFinalizeOutcome, ProjectBackupType},
+        migration_flow::{MigrationFlow, MigrationPhase},
+    };
+    use std::path::Path;
+
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let source = create_test_project(dir.path(), "Beacon");
+    let copy = create_test_project(dir.path(), "Beacon-Migrated-1");
+    runtime.block_on(async {
+        let mut settings = env.settings.load_mut(&env.io).await.unwrap();
+        settings.set_ignore_official_repository(true);
+        settings.set_ignore_curated_repository(true);
+        settings.require_save();
+        settings.save().await.unwrap();
+        alcom_core::operations::projects::add_projects_from_paths(
+            &env.settings,
+            &env.io,
+            vec![
+                source.to_str().unwrap().into(),
+                copy.to_str().unwrap().into(),
+            ],
+        )
+        .await
+        .unwrap();
+    });
+    // GPUI registers the copy as a 2022 project before Unity imports it.
+    std::fs::write(
+        copy.join("ProjectSettings/ProjectVersion.txt"),
+        "m_EditorVersion: 6000.0.67f1\nm_EditorVersionWithRevision: 6000.0.67f1 (78a1c2bbeb6a)\n",
+    )
+    .unwrap();
+    // Resume at the editor's exit so the test can run without Unity installed.
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        let mut m = catalog(env);
+        m.project_path = source.to_string_lossy().into_owned();
+        let mut flow = MigrationFlow::new(
+            "6000.0.67f1".into(),
+            "2022.3.6f1".into(),
+            true,
+            true,
+            &m.load.data().unwrap().unity_versions,
+            m.project_path.clone(),
+        );
+        flow.backup_type = Some(ProjectBackupType::Copy);
+        flow.migrate_project_path = copy.to_string_lossy().into_owned();
+        flow.phase = MigrationPhase::CallingUnity {
+            output: Default::default(),
+            queue: vec![TaskEvent::Finished(Ok(
+                MigrationFinalizeOutcome::FinishedSuccessfully,
+            ))],
+        };
+        m.migration = Some(flow);
+        v.manage = Some(m);
+        v
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let m = v.manage.as_ref().unwrap();
+        assert!(m.migration.is_none());
+        assert_eq!(Path::new(&m.project_path), copy);
+    });
+    drive_until(cx, "the copy in Manage and the project list", |cx| {
+        view.read_with(cx, |v, _| {
+            !v.loading() && v.manage.as_ref().unwrap().load.data().is_some()
+        })
+    });
+    view.read_with(cx, |v, _| {
+        let data = v.manage.as_ref().unwrap().load.data().unwrap();
+        assert_eq!(data.details.unity_str, "6000.0.67f1");
+        let ProjectListState::Loaded(list) = &v.state else {
+            panic!("The library did not refresh after migration");
+        };
+        for (path, expected) in [(source, "2022.3.6f1"), (copy, "6000.0.67f1")] {
+            let project = list
+                .projects()
+                .iter()
+                .find(|p| Path::new(p.path()) == path)
+                .unwrap();
+            assert_eq!(
+                project.unity(),
+                expected,
+                "Open Unity uses the library version"
+            );
+        }
+    });
 }
 
 #[gpui::test]

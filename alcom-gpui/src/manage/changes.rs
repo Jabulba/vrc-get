@@ -837,6 +837,7 @@ mod tests {
             visible_sources: vec![],
             installed: installed.map(|version| super::super::rows::InstalledInfo {
                 version,
+                unity_compatible: true,
                 yanked: false,
             }),
             latest: latest.clone(),
