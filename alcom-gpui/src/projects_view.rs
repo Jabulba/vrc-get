@@ -4643,17 +4643,18 @@ mod tests {
         what: &str,
         done: impl Fn(&mut TestAppContext) -> bool,
     ) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        // Tokio can finish between GPUI polls. Check short tasks promptly
+        // and back off while waiting for slower filesystem operations.
+        let mut delay = Duration::from_millis(1);
         loop {
             cx.run_until_parked();
             if done(cx) {
                 return;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{what} never happened"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(Instant::now() < deadline, "{what} never happened");
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_millis(20));
         }
     }
 
