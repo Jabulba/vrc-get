@@ -28,7 +28,6 @@ use alcom_core::operations::packages::{
 };
 use alcom_core::operations::projects::TauriProjectCreationInformation;
 use alcom_core::state::TemplatesState;
-use alcom_core::templates::{TauriImportDuplicated, TauriImportTemplateResult};
 use gpui::{FocusHandle, Pixels, Point};
 use indexmap::IndexMap;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -223,30 +222,12 @@ pub struct RemoveRepoDialog {
     pub id: String,
 }
 
-/// The remove-template confirmation (the old `RemoveTemplateConfirmDialog`).
-pub struct RemoveTemplateDialog {
-    /// The template's display name.
-    pub display_name: String,
-    /// The template's id.
-    pub id: String,
-}
-
 /// The remove-user-package confirmation (the old inline `<Dialog>`).
 pub struct RemoveUserPackageDialog {
     /// The package's display name.
     pub display_name: String,
     /// The package's path.
     pub path: String,
-}
-
-/// The import-override dialog's state (the old `AskOverride`).
-pub struct ImportOverrideDialog {
-    /// The duplicates the import reported.
-    pub duplicates: Vec<TauriImportDuplicated>,
-    /// The checked override rows (all checked on open).
-    pub checked: Vec<usize>,
-    /// The imported count the follow-up toast adds to.
-    pub imported: usize,
 }
 
 /// The screen's dialog stack (one at a time, like the old single dialogs).
@@ -257,12 +238,8 @@ pub enum PackagesDialog {
     Import(ImportDialog),
     /// The remove-repository confirmation.
     RemoveRepo(RemoveRepoDialog),
-    /// The remove-template confirmation.
-    RemoveTemplate(RemoveTemplateDialog),
     /// The remove-user-package confirmation.
     RemoveUserPackage(RemoveUserPackageDialog),
-    /// The template import's override dialog.
-    ImportOverride(ImportOverrideDialog),
 }
 
 /// One effect the screen asks [`crate::projects_view::ProjectsView`] to
@@ -294,16 +271,8 @@ pub enum PickKind {
     ExportRepositories,
     /// Save a snapshot of the redacted list the user reviewed.
     SavePreview(String),
-    /// `environmentImportTemplate`: one or more `.alcomtemplate` files.
-    ImportTemplates,
     /// `environmentAddUserPackageWithPicker`: one or more package folders.
     AddUserPackages,
-    /// The template export's save dialog, seeded with the prepared display
-    /// name.
-    ExportTemplate {
-        /// The template's display name (the suggested file name's stem).
-        display_name: String,
-    },
 }
 
 /// The url and header pairs an add-repository download request carries,
@@ -392,16 +361,6 @@ pub struct PackagesScreen {
     /// The favorite list to restore on a failed favorite write (the old
     /// mutation's `onError` cache restore).
     favorite_rollback: Option<Vec<String>>,
-    /// The template export's copy task.
-    export_template: Option<Slot<(), ()>>,
-    /// The template export's prepared context (id, resolved source path).
-    export_template_ctx: Option<(String, PathBuf)>,
-    /// The template import's task.
-    import_template: Option<Slot<(), TauriImportTemplateResult>>,
-    /// The template import override's task.
-    import_override: Option<Slot<(), usize>>,
-    /// The template import's imported base for the override toast.
-    override_imported_base: Option<usize>,
     /// The repositories load's task.
     repos_load: Option<Slot<(), TauriRepositoriesInfo>>,
     /// The user-packages load's task.
@@ -461,11 +420,6 @@ impl PackagesScreen {
             remove_template: None,
             favorite: None,
             favorite_rollback: None,
-            export_template: None,
-            export_template_ctx: None,
-            import_template: None,
-            import_override: None,
-            override_imported_base: None,
             repos_load: None,
             user_packages_load: None,
             creation_load: None,
@@ -993,98 +947,14 @@ impl PackagesScreen {
         self.favorite = Some(self.spawn_op(future));
     }
 
-    /// Opens the remove-template confirmation (the old
-    /// `RemoveTemplateConfirmDialog`).
-    pub fn open_remove_template(&mut self, display_name: String, id: String) {
-        self.dialog = Some(PackagesDialog::RemoveTemplate(RemoveTemplateDialog {
-            display_name,
-            id,
-        }));
-    }
-
-    /// The remove-template confirmation's delete (the old `deleteButton` +
-    /// `removeTemplate`): success toasts, the failure throws, the `finally`
-    /// invalidates either way.
-    pub fn confirm_remove_template(&mut self) {
-        let Some(PackagesDialog::RemoveTemplate(dialog)) = self.dialog.take() else {
-            return;
-        };
+    /// The template dialog has already confirmed removal of this ID.
+    pub(crate) fn remove_template(&mut self, id: String) {
         let templates = Arc::clone(&self.templates);
         let env = self.env.clone();
         let future = async move {
-            alcom_core::operations::templates::remove_template(&templates, &env.io, &dialog.id)
-                .await
+            alcom_core::operations::templates::remove_template(&templates, &env.io, &id).await
         };
         self.remove_template = Some(self.spawn_op(future));
-    }
-
-    /// The template export menu item (the old `environmentExportTemplate`):
-    /// prepare the export, then the save dialog runs on the view.
-    pub fn start_export_template(&mut self, id: String) {
-        let prepared = alcom_core::operations::templates::prepare_template_export(
-            &self.templates,
-            &self.env.io,
-            &id,
-        );
-        match prepared {
-            Ok((display_name, source_path)) => {
-                self.export_template_ctx = Some((id, source_path));
-                self.push_effect(PackagesEffect::Pick(PickKind::ExportTemplate {
-                    display_name,
-                }));
-            }
-            Err(err) => self.push_effect(PackagesEffect::Thrown(err)),
-        }
-    }
-
-    /// The import-template menu item (the old `importTemplates`): the file
-    /// picker runs on the view.
-    pub fn start_import_templates(&mut self) {
-        self.push_effect(PackagesEffect::Pick(PickKind::ImportTemplates));
-    }
-
-    /// Toggles one override row's checkbox (the old `AskOverride`'s
-    /// per-row `Checkbox`).
-    pub fn toggle_override(&mut self, index: usize) {
-        let Some(PackagesDialog::ImportOverride(dialog)) = self.dialog.as_mut() else {
-            return;
-        };
-        match dialog.checked.iter().position(|x| *x == index) {
-            Some(position) => {
-                dialog.checked.remove(position);
-            }
-            None => dialog.checked.push(index),
-        }
-    }
-
-    /// The override dialog's button (the old `AskOverride`'s close +
-    /// `processResult`'s tail): an empty selection skips the backend and
-    /// toasts the imported count; otherwise the override runs and the
-    /// toast adds its count.
-    pub fn confirm_import_override(&mut self) {
-        let Some(PackagesDialog::ImportOverride(dialog)) = self.dialog.take() else {
-            return;
-        };
-        let checked: Vec<TauriImportDuplicated> = dialog
-            .checked
-            .iter()
-            .filter_map(|index| dialog.duplicates.get(*index).cloned())
-            .collect();
-        self.override_imported_base = Some(dialog.imported);
-        if checked.is_empty() {
-            // The old `overrides.length === 0` branch: skip the backend.
-            self.push_toast(
-                ToastKind::Success,
-                "templates:toast:imported n templates",
-                Values::new().count(dialog.imported as i64),
-            );
-            return;
-        }
-        let env = self.env.clone();
-        let future = async move {
-            alcom_core::operations::templates::import_template_override(&env.io, checked).await
-        };
-        self.import_override = Some(self.spawn_op(future));
     }
 
     /// The vcc template's open-folder menu item (the old `openTemplate`):
@@ -1100,14 +970,6 @@ impl PackagesScreen {
             log::error!("failed to open {source_path}: {err}");
             self.push_effect(PackagesEffect::Thrown(RustError::from(err)));
         }
-    }
-
-    /// The template editor seam (the old `TemplateEditor` dialog): the
-    /// ticket's scope carries the list, favorites, import and export; the
-    /// editor needs the autocomplete combobox kit. The clicks are logged
-    /// (the ticket report routes the follow-up).
-    pub fn template_editor_seam(&mut self, action: &'static str, id: &str) {
-        log::info!("template editor seam: {action} {id} (ticket #017 residual)");
     }
 
     // ------------------------------------------------------------------
@@ -1170,18 +1032,6 @@ impl PackagesScreen {
                 };
                 self.export_repos = Some(self.spawn_op(future));
             }
-            PickKind::ImportTemplates => {
-                if paths.is_empty() {
-                    return;
-                }
-                let env = self.env.clone();
-                let future = async move {
-                    // `import_templates` reports per-file problems in its
-                    // result; only an unrecoverable failure throws.
-                    Ok(alcom_core::templates::import_templates(&env.io, &paths).await)
-                };
-                self.import_template = Some(self.spawn_op(future));
-            }
             PickKind::AddUserPackages => {
                 if paths.is_empty() {
                     // The old `NoFolderSelected`: no-op.
@@ -1199,19 +1049,6 @@ impl PackagesScreen {
                             .collect(),
                     );
                 }
-            }
-            PickKind::ExportTemplate { .. } => {
-                let Some(path) = paths.into_iter().next() else {
-                    return;
-                };
-                let Some((id, source)) = self.export_template_ctx.take() else {
-                    return;
-                };
-                let future = async move {
-                    alcom_core::operations::templates::export_template_file(&source, &path, &id)
-                        .await
-                };
-                self.export_template = Some(self.spawn_op(future));
             }
         }
     }
@@ -1518,56 +1355,6 @@ impl PackagesScreen {
                 }
                 effects.push(PackagesEffect::Thrown(err));
             }
-            _ => {}
-        }
-
-        // The template export's copy: silent on success, throws on failure.
-        if let Drained::Finished(Err(err)) = poll_slot(&mut self.export_template) {
-            effects.push(PackagesEffect::Thrown(err));
-        }
-
-        // The template import (the old `processResult`): the invalidate
-        // runs first; without duplicates the toast follows, with them the
-        // override dialog opens.
-        match poll_slot(&mut self.import_template) {
-            Drained::Finished(Ok(result)) => {
-                self.reload_tab(PackagesTab::Templates);
-                if result.duplicates.is_empty() {
-                    self.push_toast(
-                        ToastKind::Success,
-                        "templates:toast:imported n templates",
-                        Values::new().count(result.imported as i64),
-                    );
-                } else {
-                    let imported = result.imported;
-                    let checked = (0..result.duplicates.len()).collect();
-                    self.dialog = Some(PackagesDialog::ImportOverride(ImportOverrideDialog {
-                        duplicates: result.duplicates,
-                        checked,
-                        imported,
-                    }));
-                }
-            }
-            Drained::Finished(Err(err)) => effects.push(PackagesEffect::Thrown(err)),
-            _ => {}
-        }
-
-        // The override run: the settle invalidates and toasts the total
-        // (the old `processResult`'s tail).
-        match poll_slot(&mut self.import_override) {
-            Drained::Finished(Ok(overridden)) => {
-                self.reload_tab(PackagesTab::Templates);
-                if let Some(base) = self.override_imported_base.take() {
-                    self.push_toast(
-                        ToastKind::Success,
-                        "templates:toast:imported n templates",
-                        Values::new().count(templates::imported_count_after_override(
-                            base, overridden,
-                        ) as i64),
-                    );
-                }
-            }
-            Drained::Finished(Err(err)) => effects.push(PackagesEffect::Thrown(err)),
             _ => {}
         }
 

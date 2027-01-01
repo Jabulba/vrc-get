@@ -470,8 +470,29 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
             .block_on(data::prepare_export(files, Language::En))
             .is_err()
     );
+    let dest = root.join("export.alcomtemplate");
+    let save = cx.debug_bounds("save-template-file").unwrap().center();
+    cx.simulate_click(save, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_new_path_selection(|_| Some(dest.clone()));
+    settle(cx);
+    assert_eq!(fs::read(dest).unwrap(), replacement.as_bytes());
+    assert!(!view.read_with(cx, |v, _| v.template_modal_open()));
+
+    // The template menu must still ask before removing a file.
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.row_menu(LIGHTING, point(px(200.), px(150.)), w, cx)
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("up enter");
+    view.read_with(cx, |v, _| {
+        assert!(matches!(&v.library.templates.modal, Some(Modal::Remove(id)) if id == LIGHTING));
+    });
     cx.simulate_keystrokes("escape");
     assert!(!view.read_with(cx, |v, _| v.template_modal_open()));
+    assert_eq!(fs::read(original).unwrap(), replacement.as_bytes());
 }
 #[gpui::test]
 async fn choose_base_package_and_local_files(cx: &mut TestAppContext) {

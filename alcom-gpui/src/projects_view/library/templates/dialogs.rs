@@ -395,6 +395,7 @@ impl ProjectsView {
                         Tone::Primary,
                         s.control,
                     )
+                    .debug_selector(|| "save-template-file".into())
                     .on_click(cx.listener(|v, _, _, cx| v.save_export(cx))),
                 );
             }
@@ -409,11 +410,10 @@ impl ProjectsView {
                     .collect::<Vec<_>>();
                 modal.title = c.language.ui("templates.remove_template_title");
                 modal.width = 464.;
-                let name = item.info.display_name.clone();
                 let id = id.clone();
                 let question = c.language.message(
                     "templates.remove_named",
-                    Values::new().var("name", name.to_string()),
+                    Values::new().var("name", item.info.display_name.to_string()),
                 );
                 modal.body = column()
                     .gap(px(14.))
@@ -437,9 +437,7 @@ impl ProjectsView {
                     )
                     .on_click(cx.listener(move |v, _, w, cx| {
                         v.dismiss_template(w, cx);
-                        let screen = v.packages.as_mut().unwrap();
-                        screen.open_remove_template(name.clone(), id.clone());
-                        screen.confirm_remove_template();
+                        v.packages.as_mut().unwrap().remove_template(id.clone());
                         if v.library.templates.expanded.as_ref() == Some(&id) {
                             v.library.templates.expanded = None;
                         }

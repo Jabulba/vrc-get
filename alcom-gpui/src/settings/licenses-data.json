@@ -2365,11 +2365,6 @@
           "name": "itertools",
           "version": "0.16.0",
           "url": "https://crates.io/crates/itertools/0.16.0"
-        },
-        {
-          "name": "serde_with",
-          "version": "3.25.0",
-          "url": "https://crates.io/crates/serde_with/3.25.0"
         }
       ]
     },

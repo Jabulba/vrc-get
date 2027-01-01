@@ -14,8 +14,6 @@ use futures::*;
 use indexmap::IndexMap;
 use indexmap::map::Entry;
 use log::{info, warn};
-use serde::{Deserialize, Serialize};
-use serde_with::serde_as;
 use std::collections::{HashMap, HashSet};
 use std::mem::forget;
 use std::path::{Path, PathBuf};
@@ -916,107 +914,4 @@ pub async fn save_template_file(
     file.write_all(template).await?;
     file.flush().await?;
     Ok(path)
-}
-
-/// Result of importing `.alcomtemplate` files.
-#[derive(Serialize, Deserialize, Clone)]
-pub struct TauriImportTemplateResult {
-    pub imported: usize,
-    pub duplicates: Vec<TauriImportDuplicated>,
-}
-
-#[serde_as]
-#[derive(Serialize, Deserialize, Clone)]
-pub struct TauriImportDuplicated {
-    pub id: String,
-    pub existing_path: PathBuf,
-    pub existing_name: String,
-    pub existing_update_date: Option<jiff::Timestamp>,
-    pub importing_name: String,
-    pub importing_update_date: Option<jiff::Timestamp>,
-    #[serde_as(as = "serde_with::base64::Base64")]
-    pub data: Vec<u8>,
-}
-
-/// Imports the `.alcomtemplate` files at `templates` into the template directory.
-///
-/// Templates whose id already exists are reported as duplicates instead of being saved;
-/// the caller decides whether to overwrite them.
-pub async fn import_templates(
-    io: &DefaultEnvironmentIo,
-    templates: &[PathBuf],
-) -> TauriImportTemplateResult {
-    let mut imported = 0;
-
-    let mut installed_ids = load_alcom_templates(io)
-        .await
-        .into_iter()
-        .filter_map(|x| x.1.id.clone().map(|id| (id, x)))
-        .collect::<HashMap<_, _>>();
-
-    let mut duplicates = Vec::new();
-
-    for template in templates {
-        let json = match tokio::fs::read(&template).await {
-            Ok(json) => json,
-            Err(e) => {
-                log::error!(
-                    "failed to load file: {}: {e}",
-                    template.file_name().unwrap().to_string_lossy()
-                );
-                continue;
-            }
-        };
-        let parsed = match parse_alcom_template(&json) {
-            Ok(parsed) => parsed,
-            Err(e) => {
-                log::error!(
-                    "Invalid template: {}: {e}",
-                    template.file_name().unwrap().to_string_lossy()
-                );
-                continue;
-            }
-        };
-
-        info!(
-            "importing template {template}",
-            template = template.display()
-        );
-
-        if let Some(id) = &parsed.id
-            && let Some((existing_path, existing)) = installed_ids.get(id)
-        {
-            info!(
-                "template {id} is duplicated with {existing_path}",
-                existing_path = existing_path.display()
-            );
-            duplicates.push(TauriImportDuplicated {
-                id: parsed.id.clone().unwrap(),
-                existing_path: existing_path.clone(),
-                existing_name: existing.display_name.clone(),
-                existing_update_date: existing.update_date,
-                importing_name: parsed.display_name.clone(),
-                importing_update_date: parsed.update_date,
-                data: json,
-            });
-            continue;
-        }
-
-        match save_template_file(io, &parsed.display_name, &json).await {
-            Ok(path) => installed_ids.insert(parsed.id.clone().unwrap(), (path, parsed)),
-            Err(e) => {
-                log::error!(
-                    "Failed to save imported template: {}: {e}",
-                    template.file_name().unwrap().to_string_lossy()
-                );
-                continue;
-            }
-        };
-        imported += 1;
-    }
-
-    TauriImportTemplateResult {
-        imported,
-        duplicates,
-    }
 }

@@ -756,23 +756,11 @@ impl ProjectsView {
         }
     }
 
-    /// The packages screen's native pickers (the old tauri dialog
-    /// commands): the two imports pick files, the user-package add picks
-    /// folders, and the two exports run the save dialog seeded with their
-    /// default file names. A cancelled pick is a no-op (the old
-    /// `NoFilePicked`/`NoFolderSelected`); the outcome handling
-    /// (including the logged picker failure — ticket #042) is
-    /// [`Self::handle_packages_pick`].
+    /// Pick repository files or user package folders. Templates have their own review dialog.
     fn pick_packages(&mut self, kind: crate::packages::PickKind, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
         let options = match kind {
             crate::packages::PickKind::ImportRepositories => PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: true,
-                prompt: None,
-            },
-            crate::packages::PickKind::ImportTemplates => PathPromptOptions {
                 files: true,
                 directories: false,
                 multiple: true,
@@ -785,22 +773,12 @@ impl ProjectsView {
                 prompt: None,
             },
             crate::packages::PickKind::ExportRepositories
-            | crate::packages::PickKind::SavePreview(_)
-            | crate::packages::PickKind::ExportTemplate { .. } => {
-                let suggested = match &kind {
-                    crate::packages::PickKind::ExportRepositories
-                    | crate::packages::PickKind::SavePreview(_) => {
-                        Some("repositories.alcomrepositories".to_string())
-                    }
-                    crate::packages::PickKind::ExportTemplate { display_name } => {
-                        Some(format!("{display_name}.alcomtemplate"))
-                    }
-                    _ => None,
-                };
+            | crate::packages::PickKind::SavePreview(_) => {
                 let directory = self.env.io.resolve(Path::new(""));
                 cx.spawn(async move |_view, cx| {
-                    let picked =
-                        cx.update(|app| app.prompt_for_new_path(&directory, suggested.as_deref()));
+                    let picked = cx.update(|app| {
+                        app.prompt_for_new_path(&directory, Some("repositories.alcomrepositories"))
+                    });
                     // The save dialog answers a single path; the shared
                     // parse takes the open-dialog shape, so the selection
                     // wraps into it. The outcome handling is
@@ -859,9 +837,7 @@ impl ProjectsView {
                     crate::packages::PickKind::ImportRepositories => "import-repositories",
                     crate::packages::PickKind::ExportRepositories
                     | crate::packages::PickKind::SavePreview(_) => "export-repositories",
-                    crate::packages::PickKind::ImportTemplates => "import-templates",
                     crate::packages::PickKind::AddUserPackages => "add-user-packages",
-                    crate::packages::PickKind::ExportTemplate { .. } => "export-template",
                 };
                 log::error!("the {name} picker failed: {err}");
             }

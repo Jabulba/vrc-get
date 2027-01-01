@@ -7,53 +7,20 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Operations over the project-template state.
-//!
-//! The `.alcomtemplate` reading/writing and the import logic live in
-//! [`crate::templates`]; these functions add the state-aware operations the
-//! UIs drive. The file pickers stay in the GUIs: `prepare_template_export`
-//! returns the display name and resolved source path so the GUI can show a
-//! dialog and then copy with [`export_template_file`].
+//! Save, remove and locate templates in the native app's template cache.
+//! GPUI reviews imports and exports in `packages::templates::editor`.
 
 use crate::error::RustError;
 use crate::state::{GuiConfigState, TemplatesState};
 use crate::templates::{
-    AlcomTemplate, TauriImportDuplicated, new_user_template_id, save_template_file,
-    serialize_alcom_template,
+    AlcomTemplate, new_user_template_id, save_template_file, serialize_alcom_template,
 };
 use crate::utils::trash_delete;
-use indexmap::IndexMap;
 use log::{error, info};
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::str::FromStr;
 use vrc_get_vpm::io::{DefaultEnvironmentIo, IoTrait};
 use vrc_get_vpm::version::VersionRange;
-
-#[derive(Deserialize, Serialize, Debug)]
-pub struct TauriAlcomTemplate {
-    pub display_name: String,
-    pub base: String,
-    pub unity_version: Option<String>,
-    pub vpm_dependencies: IndexMap<String, String>,
-    pub unity_packages: Vec<String>,
-}
-
-impl From<&AlcomTemplate> for TauriAlcomTemplate {
-    fn from(value: &AlcomTemplate) -> Self {
-        Self {
-            display_name: value.display_name.clone(),
-            base: value.base.clone(),
-            unity_version: (value.unity_version.as_ref()).map(|x| x.to_string()),
-            vpm_dependencies: (value.vpm_dependencies.iter())
-                .map(|(pkg, range)| (pkg.clone(), range.to_string()))
-                .collect(),
-            unity_packages: (value.unity_packages.iter())
-                .map(|x| x.to_string_lossy().into_owned())
-                .collect(),
-        }
-    }
-}
 
 /// Finds the template to export by `id` and returns its display name (for the
 /// file dialog's default name) and the resolved source path.
@@ -80,64 +47,6 @@ pub fn prepare_template_export(
         template.display_name.clone(),
         io.resolve(template.source_path.as_ref().unwrap()),
     ))
-}
-
-/// Copies the prepared template file to `dest`.
-pub async fn export_template_file(source: &Path, dest: &Path, id: &str) -> Result<(), RustError> {
-    info!(
-        "exporting template {id} to {dest}",
-        id = id,
-        dest = dest.display()
-    );
-
-    tokio::fs::copy(source, dest).await?;
-
-    Ok(())
-}
-
-/// Returns the [`TauriAlcomTemplate`] for the template with `id`.
-pub fn get_alcom_template(
-    templates: &TemplatesState,
-    id: &str,
-) -> Result<TauriAlcomTemplate, RustError> {
-    match templates
-        .get()
-        .as_ref()
-        .and_then(|x| x.iter().find(|x| x.id == id))
-        .and_then(|x| x.alcom_template.as_ref())
-    {
-        None => Err(RustError::unrecoverable_str(
-            "Template with such id not found (this is bug)",
-        )),
-        Some(template) => Ok(template.into()),
-    }
-}
-
-/// Saves a template, overwriting the existing file when `id` is given or
-/// creating a new file otherwise.
-#[allow(clippy::too_many_arguments)]
-pub async fn save_template(
-    templates: &TemplatesState,
-    io: &DefaultEnvironmentIo,
-    id: Option<String>,
-    base: String,
-    name: String,
-    unity_range: String,
-    vpm_packages: Vec<(String, String)>,
-    unity_packages: Vec<String>,
-) -> Result<(), RustError> {
-    save_template_with_id(
-        templates,
-        io,
-        id,
-        base,
-        name,
-        unity_range,
-        vpm_packages,
-        unity_packages,
-    )
-    .await
-    .map(|_| ())
 }
 
 /// Save and return the ID so the editor can reveal the new template even
@@ -237,44 +146,6 @@ pub async fn remove_template(
     }
 }
 
-/// Overwrites the existing template files with the imported data, returning
-/// how many files were written.
-pub async fn import_template_override(
-    io: &DefaultEnvironmentIo,
-    import_override: Vec<TauriImportDuplicated>,
-) -> Result<usize, RustError> {
-    let mut imported = 0;
-
-    for duplicate in import_override {
-        info!(
-            "overriding template {id} at {existing_path}",
-            id = duplicate.id,
-            existing_path = duplicate.existing_path.display(),
-        );
-        match io
-            .write_sync(&duplicate.existing_path, &duplicate.data)
-            .await
-        {
-            Ok(()) => {
-                imported += 1;
-            }
-            Err(e) => {
-                log::error!(
-                    "Failed to save imported template: {}: {e}",
-                    duplicate
-                        .existing_path
-                        .file_name()
-                        .unwrap()
-                        .to_string_lossy()
-                );
-                continue;
-            }
-        };
-    }
-
-    Ok(imported)
-}
-
 /// Adds or removes a template id from the favorite-templates list of the GUI config.
 ///
 /// Adding an already-favorite id is a no-op; removing a non-favorite id is a
@@ -301,6 +172,7 @@ mod tests {
     use super::*;
     use crate::operations::test_util::temp_env;
     use crate::templates::ProjectTemplateInfo;
+    use indexmap::IndexMap;
 
     fn test_template(id: &str, source_path: Option<PathBuf>) -> ProjectTemplateInfo {
         ProjectTemplateInfo {
@@ -327,7 +199,7 @@ mod tests {
         let (dir, io) = temp_env();
         let templates = TemplatesState::new();
 
-        save_template(
+        let id = save_template_with_id(
             &templates,
             &io,
             None,
@@ -344,7 +216,10 @@ mod tests {
         let written = dir
             .path()
             .join("vrc-get/templates/Test Template.alcomtemplate");
-        assert!(written.exists(), "template file was not written");
+        let stored = crate::templates::load_template(&io, &written)
+            .await
+            .unwrap();
+        assert_eq!(stored.id.as_deref(), Some(id.as_str()));
     }
 
     #[tokio::test]
@@ -352,7 +227,7 @@ mod tests {
         let (_dir, io) = temp_env();
         let templates = TemplatesState::new();
 
-        let err = save_template(
+        let err = save_template_with_id(
             &templates,
             &io,
             None,
@@ -370,33 +245,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn get_alcom_template_returns_dto_for_known_id() {
-        let templates = TemplatesState::new();
-        templates.save(vec![test_template("com.example.template", None)]);
-
-        let dto = get_alcom_template(&templates, "com.example.template").unwrap();
-        assert_eq!(dto.display_name, "Template com.example.template");
-        assert_eq!(dto.base, "com.anatawa12.vrc-get.vrchat.avatars");
-        assert!(dto.unity_version.is_none());
-        assert!(dto.vpm_dependencies.is_empty());
-        assert!(dto.unity_packages.is_empty());
-    }
-
-    #[test]
-    fn get_alcom_template_errors_for_unknown_id() {
-        let templates = TemplatesState::new();
-        templates.save(vec![test_template("com.example.template", None)]);
-
-        let err = get_alcom_template(&templates, "com.example.missing").unwrap_err();
-        assert!(
-            matches!(err, RustError::Unrecoverable { ref message } if message == "Template with such id not found (this is bug)"),
-            "unexpected error: {err:?}"
-        );
-    }
-
     #[tokio::test]
-    async fn prepare_and_export_template_copies_the_source_file() {
+    async fn prepare_template_export_resolves_the_reviewed_source() {
         let (dir, io) = temp_env();
         let templates = TemplatesState::new();
 
@@ -421,12 +271,6 @@ mod tests {
             source,
             dir.path().join("vrc-get/templates/test.alcomtemplate")
         );
-
-        let dest = dir.path().join("exported.alcomtemplate");
-        export_template_file(&source, &dest, "com.example.template")
-            .await
-            .unwrap();
-        assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"template-bytes");
     }
 
     #[tokio::test]
@@ -438,28 +282,6 @@ mod tests {
 
         assert!(prepare_template_export(&templates, &io, "com.example.missing").is_err());
         assert!(prepare_template_export(&templates, &io, "com.example.builtin").is_err());
-    }
-
-    #[tokio::test]
-    async fn import_template_override_writes_the_files() {
-        let (dir, io) = temp_env();
-
-        let existing = dir.path().join("existing.alcomtemplate");
-        let duplicate = TauriImportDuplicated {
-            id: "com.example.template".to_string(),
-            existing_path: existing.clone(),
-            existing_name: "Existing".to_string(),
-            existing_update_date: None,
-            importing_name: "Importing".to_string(),
-            importing_update_date: None,
-            data: b"new-bytes".to_vec(),
-        };
-
-        let imported = import_template_override(&io, vec![duplicate])
-            .await
-            .unwrap();
-        assert_eq!(imported, 1);
-        assert_eq!(tokio::fs::read(&existing).await.unwrap(), b"new-bytes");
     }
 
     #[tokio::test]

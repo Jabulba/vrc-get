@@ -7,18 +7,12 @@
  * file, You can obtain one at http://mozilla.org/MPL-2.0.
  */
 
-//! The templates tab's behaviour contracts, ported from
-//! `vrc-get-gui/app/_main/packages/templates/index.tsx` and
-//! `vrc-get-gui/lib/project-template.ts` + `lib/import-templates.tsx`: the
-//! category/display-id/name resolution, the category-and-favorite ordering,
-//! the favorite toggle's list algebra, the per-category row actions, and
-//! the template import's duplicate-override flow.
+//! Template categories, display IDs, ordering and favorites.
 
 pub(crate) mod catalog;
 pub(crate) mod editor;
 
 use alcom_core::operations::projects::TauriProjectTemplateInfo;
-use alcom_core::templates::TauriImportDuplicated;
 
 /// The template categories of the old UI (`ProjectTemplateCategory`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,19 +32,12 @@ pub const UNNAMED_TEMPLATE_PREFIX: &str = "com.anatawa12.vrc-get.user.";
 /// The builtin template id prefix.
 pub const BUILTIN_TEMPLATE_PREFIX: &str = "com.anatawa12.vrc-get.";
 
-/// The avatars/worlds/blank builtin template ids and their name keys.
+/// The built-in avatars template ID.
 pub const AVATARS_TEMPLATE_ID: &str = "com.anatawa12.vrc-get.vrchat.avatars";
-/// The avatars template id's key.
+/// The built-in worlds template ID.
 pub const WORLDS_TEMPLATE_ID: &str = "com.anatawa12.vrc-get.vrchat.worlds";
 /// The blank template id.
 pub const BLANK_TEMPLATE_ID: &str = "com.anatawa12.vrc-get.blank";
-/// The avatars template's name key.
-pub const AVATARS_NAME_KEY: &str = "projects:template-name:avatars";
-/// The worlds template's name key.
-pub const WORLDS_NAME_KEY: &str = "projects:template-name:worlds";
-/// The blank template's name key.
-pub const BLANK_NAME_KEY: &str = "projects:template-name:blank";
-
 /// The old `projectTemplateCategory`: the prefix cascade.
 pub fn template_category(id: &str) -> TemplateCategory {
     if id.starts_with(VCC_TEMPLATE_PREFIX) {
@@ -72,26 +59,6 @@ pub fn template_display_id(id: &str) -> Option<&str> {
     } else {
         Some(id)
     }
-}
-
-/// The old `projectTemplateName`'s key for the three named builtin
-/// templates; `None` falls back to the template's display name.
-pub fn template_name_key(id: &str) -> Option<&'static str> {
-    match id {
-        AVATARS_TEMPLATE_ID => Some(AVATARS_NAME_KEY),
-        WORLDS_TEMPLATE_ID => Some(WORLDS_NAME_KEY),
-        BLANK_TEMPLATE_ID => Some(BLANK_NAME_KEY),
-        _ => None,
-    }
-}
-
-/// Parses the template's RFC3339 `update_date` into epoch milliseconds —
-/// the old UI hands the string to `new Date(...)` and renders the result.
-pub fn update_date_millis(update_date: Option<&str>) -> Option<i64> {
-    use std::str::FromStr;
-    let timestamp = jiff::Timestamp::from_str(update_date?).ok()?;
-    let nanos = i64::from(timestamp.subsec_nanosecond());
-    Some(timestamp.as_second().saturating_mul(1000) + nanos.div_euclid(1_000_000))
 }
 
 /// The old `templatesOrdered`: the categories in the old UI's order, each
@@ -138,114 +105,9 @@ pub fn favorite_list_after(favorites: &[String], id: &str, favorite: bool) -> Ve
     }
 }
 
-/// Whether the favorite star is disabled (VCC templates cannot be
-/// favorited).
-pub fn favorite_disabled(category: TemplateCategory) -> bool {
-    category == TemplateCategory::Vcc
-}
-
-/// Whether the remove button is enabled (ALCOM templates only).
-pub fn remove_enabled(category: TemplateCategory) -> bool {
-    category == TemplateCategory::Alcom
-}
-
-/// The category column's label key.
-pub fn category_label_key(category: TemplateCategory) -> &'static str {
-    match category {
-        TemplateCategory::Builtin => "templates:category:builtin",
-        TemplateCategory::Alcom => "templates:category:alcom",
-        TemplateCategory::Vcc => "templates:category:vcc",
-    }
-}
-
-/// One entry of the row's ellipsis menu (the old
-/// `TemplateDropdownMenu`'s per-category body).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TemplateMenuItem {
-    /// `Edit Template` — the editor dialog is a logged seam (ticket #017
-    /// scope: list, favorites, import/export).
-    Edit,
-    /// `Duplicate Template` — the editor dialog is a logged seam.
-    Duplicate,
-    /// `Export Template` — disabled while the template carries unity
-    /// packages (the old emulated-disabled item with its tooltip).
-    Export,
-    /// `Open Template Directory` (VCC templates).
-    OpenVcc,
-}
-
-/// The ellipsis menu's items per category: builtin renders a disabled
-/// trigger (no menu); ALCOM renders edit/duplicate/export; VCC renders
-/// open-template-directory. The export item's emulated-disabled state
-/// comes from [`export_disabled`].
-pub fn template_menu_items(category: TemplateCategory) -> Vec<TemplateMenuItem> {
-    match category {
-        TemplateCategory::Builtin => Vec::new(),
-        TemplateCategory::Alcom => vec![
-            TemplateMenuItem::Edit,
-            TemplateMenuItem::Duplicate,
-            TemplateMenuItem::Export,
-        ],
-        TemplateCategory::Vcc => vec![TemplateMenuItem::OpenVcc],
-    }
-}
-
-/// Whether the export menu item is emulated-disabled (a template with
-/// unity packages cannot be exported: not portable).
-pub fn export_disabled(has_unitypackage: bool) -> bool {
-    has_unitypackage
-}
-
-/// The toast count after the override dialog (the old
-/// `overridden + result.imported`).
-pub fn imported_count_after_override(imported: usize, overridden: usize) -> usize {
-    imported + overridden
-}
-
-/// One row of the override dialog (the old `AskOverride`'s list item).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OverrideRow {
-    /// The locale key of the name line: plain or with-name-change.
-    pub name_key: &'static str,
-    /// The name line's values.
-    pub values: Vec<(&'static str, String)>,
-    /// The update-information line's values (`old_update`/`new_update`).
-    pub info_values: Vec<(&'static str, String)>,
-}
-
-/// The unknown-date placeholder used for a missing update date.
-pub const UNKNOWN_DATE_KEY: &str = "general:unknown date";
-
-/// Builds one override dialog row from a duplicate (the old row's two
-/// `<span>` lines). `date_format` renders the update dates
-/// (`dateToString` or the unknown-date placeholder).
-pub fn override_row(
-    duplicate: &TauriImportDuplicated,
-    date_format: impl Fn(Option<jiff::Timestamp>) -> String,
-) -> OverrideRow {
-    let name_key = if duplicate.existing_name == duplicate.importing_name {
-        "templates:dialog:template name"
-    } else {
-        "templates:dialog:template name with name change"
-    };
-    let mut values = vec![("name", duplicate.existing_name.clone())];
-    if name_key != "templates:dialog:template name" {
-        values.push(("new_name", duplicate.importing_name.clone()));
-    }
-    OverrideRow {
-        name_key,
-        values,
-        info_values: vec![
-            ("old_update", date_format(duplicate.existing_update_date)),
-            ("new_update", date_format(duplicate.importing_update_date)),
-        ],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::str::FromStr;
 
     fn template(id: &str) -> TauriProjectTemplateInfo {
         TauriProjectTemplateInfo {
@@ -296,17 +158,6 @@ mod tests {
             template_display_id(&(VCC_TEMPLATE_PREFIX.to_string() + "x")),
             None
         );
-    }
-
-    #[test]
-    fn name_keys_cover_the_three_named_builtins() {
-        assert_eq!(
-            template_name_key(AVATARS_TEMPLATE_ID),
-            Some(AVATARS_NAME_KEY)
-        );
-        assert_eq!(template_name_key(WORLDS_TEMPLATE_ID), Some(WORLDS_NAME_KEY));
-        assert_eq!(template_name_key(BLANK_TEMPLATE_ID), Some(BLANK_NAME_KEY));
-        assert_eq!(template_name_key("blank-world"), None);
     }
 
     #[test]
@@ -362,82 +213,5 @@ mod tests {
             favorite_list_after(&favorites, "a", false),
             Vec::<String>::new()
         );
-    }
-
-    #[test]
-    fn row_actions_gate_on_the_category() {
-        assert!(favorite_disabled(TemplateCategory::Vcc));
-        assert!(!favorite_disabled(TemplateCategory::Alcom));
-        assert!(remove_enabled(TemplateCategory::Alcom));
-        assert!(!remove_enabled(TemplateCategory::Builtin));
-        assert!(!remove_enabled(TemplateCategory::Vcc));
-        assert_eq!(
-            template_menu_items(TemplateCategory::Builtin),
-            Vec::<TemplateMenuItem>::new()
-        );
-        assert_eq!(
-            template_menu_items(TemplateCategory::Alcom),
-            vec![
-                TemplateMenuItem::Edit,
-                TemplateMenuItem::Duplicate,
-                TemplateMenuItem::Export
-            ]
-        );
-        assert_eq!(
-            template_menu_items(TemplateCategory::Vcc),
-            vec![TemplateMenuItem::OpenVcc]
-        );
-        assert!(export_disabled(true));
-        assert!(!export_disabled(false));
-    }
-
-    #[test]
-    fn import_toast_count_after_override() {
-        assert_eq!(imported_count_after_override(3, 2), 5);
-    }
-
-    #[test]
-    fn override_rows_carry_the_name_and_update_lines() {
-        let duplicate = TauriImportDuplicated {
-            id: "x".into(),
-            existing_path: "/tmp/x".into(),
-            existing_name: "Old".into(),
-            existing_update_date: Some(jiff::Timestamp::from_str("2026-01-01T00:00:00Z").unwrap()),
-            importing_name: "New".into(),
-            importing_update_date: None,
-            data: Vec::new(),
-        };
-        let row = override_row(&duplicate, |date| {
-            date.map(|x| x.to_string())
-                .unwrap_or_else(|| "unknown".into())
-        });
-        assert_eq!(
-            row.name_key,
-            "templates:dialog:template name with name change"
-        );
-        assert_eq!(row.values[0], ("name", "Old".to_string()));
-        assert_eq!(row.values[1], ("new_name", "New".to_string()));
-        assert_eq!(
-            row.info_values[0],
-            (
-                "old_update",
-                jiff::Timestamp::from_str("2026-01-01T00:00:00Z")
-                    .unwrap()
-                    .to_string()
-            )
-        );
-        assert_eq!(row.info_values[1], ("new_update", "unknown".to_string()));
-
-        let same = TauriImportDuplicated {
-            existing_name: "Same".into(),
-            importing_name: "Same".into(),
-            ..duplicate.clone()
-        };
-        let row = override_row(&same, |date| {
-            date.map(|x| x.to_string())
-                .unwrap_or_else(|| "unknown".into())
-        });
-        assert_eq!(row.name_key, "templates:dialog:template name");
-        assert_eq!(row.values.len(), 1);
     }
 }
