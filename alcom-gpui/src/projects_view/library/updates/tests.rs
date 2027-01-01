@@ -193,6 +193,42 @@ async fn settings_checks_use_the_selected_channel_and_reset_the_reminder(cx: &mu
 }
 
 #[gpui::test]
+async fn expired_offer_requires_a_fresh_check_without_downloading(cx: &mut TestAppContext) {
+    let (env, dir, _rt) = test_env();
+    let server = MockUpdateServer::start();
+    serve_release(&server, "2.5.0");
+    let (view, cx) = open(cx, &env, dir.path(), &server);
+    // Simulate a dialog that outlived the check that populated its install slot.
+    view.update(cx, |v, cx| {
+        v.seed_update_dialog_for_capture(offer(UpdaterStatus::Updatable));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "update-install");
+    drive_until(cx, "expired offer", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(
+                v.update_dialog,
+                Some(UpdateFlow::InstallFailed {
+                    problem: InstallProblem::Expired,
+                    ..
+                })
+            )
+        })
+    });
+    assert!(server.requests().is_empty());
+    assert!(cx.debug_bounds("update-install").is_none());
+    assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+    click(cx, "update-retry");
+    drive_until(cx, "fresh confirmation", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(&v.update_dialog, Some(UpdateFlow::Confirming(u)) if u.latest_version == "2.5.0")
+        })
+    });
+    assert!(server.requests().iter().all(|r| r.path() != "/payload"));
+}
+
+#[gpui::test]
 async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestAppContext) {
     if expected_test_status() != UpdaterStatus::Updatable {
         return;
@@ -221,6 +257,7 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
                 )
             })
         });
+        assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
         assert_eq!(
             server
                 .requests()
@@ -259,6 +296,8 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
         })
     });
     assert!(env.config.get().gpui.pending_update_version.is_none());
+    assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+    assert!(cx.debug_bounds("update-install").is_none());
     click(cx, "update-close");
     assert!(cx.debug_bounds("update-reminder").is_some());
 }

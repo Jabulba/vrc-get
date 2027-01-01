@@ -284,7 +284,8 @@ async fn stale_and_empty_slots_refuse_the_install() {
     // counter itself is process-global.
     assert!(second.slot_version > first.slot_version);
 
-    let sink = FlowProgressSink::new(UpdateFlow::Idle);
+    let dialog = UpdateFlow::open(first.clone());
+    let sink = FlowProgressSink::new(dialog.clone());
     let installer = RecordingInstaller::default();
 
     // The stale dialog's install is refused...
@@ -302,6 +303,9 @@ async fn stale_and_empty_slots_refuse_the_install() {
         .await
         .expect_err("the consumed slot must report empty");
     assert!(matches!(error, InstallError::NoUpdateResponse));
+    assert!(installer.calls().is_empty());
+    assert!(sink.events().is_empty());
+    assert_eq!(sink.flow(), dialog);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +342,7 @@ async fn full_install_flow_downloads_verifies_and_reaches_relaunch() {
         CheckOutcome::NoUpdate
     ));
     if cfg!(windows) {
+        assert!(UpdateFlow::open(update.clone()).start_download().is_none());
         // The registry-based install-mode detection never matches the
         // sandbox: no download phase on Windows (core suite, same gate).
         return;
@@ -347,6 +352,7 @@ async fn full_install_flow_downloads_verifies_and_reaches_relaunch() {
     let flow = UpdateFlow::open(update)
         .start_download()
         .expect("confirming starts the download");
+    assert_eq!(flow.progress().unwrap().downloaded, 0);
     let sink = FlowProgressSink::new(flow);
     let installer = RecordingInstaller::default();
 
@@ -601,12 +607,7 @@ async fn disabled_install_is_refused_before_consulting_a_release_slot() {
         .install_and_upgrade(1, &progress, &installer)
         .await
         .unwrap_err();
-    assert!(matches!(
-        alcom_gpui::updater::surface_install_failure(error),
-        alcom_gpui::updater::InstallFailure::ExplicitToast(
-            "App updates are disabled in this build."
-        )
-    ));
+    assert!(matches!(error, InstallError::Disabled));
     assert!(progress.events().is_empty());
     assert!(installer.calls().is_empty());
 }

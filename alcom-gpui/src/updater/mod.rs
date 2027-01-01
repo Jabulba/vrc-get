@@ -13,9 +13,6 @@
 //! restart confirmation. It stages a result only while the check is active.
 //! Transport errors can retry the same version. Other failures require a
 //! fresh confirmation. Background checks are silent and leave the slot alone.
-//!
-//! The public commands retain the shipping GUI's
-//! status, release note, progress and error mapping for parity callers.
 
 pub mod service;
 
@@ -23,70 +20,12 @@ use alcom_core::updater::UpdaterStatus;
 use indexmap::IndexMap;
 
 pub use service::{
-    BACKGROUND_CHECK_INTERVAL, CheckOutcome, InstallError, InstallFailure, UpdaterService,
-    run_background_checks, surface_install_failure,
+    BACKGROUND_CHECK_INTERVAL, CheckOutcome, InstallError, UpdaterService, run_background_checks,
 };
 
 /// The ALCOM website the "Open Download Page" button opens
 /// (`CheckForUpdateMessage.tsx`: `utilOpenUrl("https://an12.net/alcom/")`).
 pub const ALCOM_WEBSITE_URL: &str = "https://an12.net/alcom/";
-
-/// The changelog placeholder when the release provides no notes. The
-/// shipping GUI hardcodes this English literal (it is not an i18n key);
-/// parity keeps it verbatim.
-pub const NO_DESCRIPTION_PROVIDED: &str = "no description is provided";
-
-/// The user-visible error text every updater failure surfaces as: the
-/// shipping GUI's `From<updater::Error> for RustError` conversion masks the
-/// detail behind this string (logging it with `gui_toast = false`) and the
-/// log-toast mechanism toasts it.
-pub const FAILED_TO_LOAD_LATEST_RELEASE: &str = "failed to load the latest release";
-
-/// The user-visible error text when the install slot no longer holds the
-/// update the dialog was opened for (`util_install_and_upgrade`).
-pub const UPDATE_DATA_VERSION_MISMATCH: &str = "Update data version mismatch";
-
-/// The user-visible error text when the install slot is empty.
-pub const NO_UPDATE_RESPONSE: &str = "No update response found";
-
-/// The i18n keys of the updater UX. Every key exists in the nine shipped
-/// locale files (byte-locked; the keys are reused verbatim, none added).
-pub mod keys {
-    /// `check update:toast:no updates` — the manual check's up-to-date toast.
-    pub const NO_UPDATES: &str = "check update:toast:no updates";
-    /// `check update:dialog:title` — the dialog title ("ALCOM Updates").
-    pub const DIALOG_TITLE: &str = "check update:dialog:title";
-    /// `check update:dialog:new version description` — Updatable status.
-    pub const STATUS_UPDATABLE: &str = "check update:dialog:new version description";
-    /// `check update:dialog:new version no platform description` — NoPlatform.
-    pub const STATUS_NO_PLATFORM: &str = "check update:dialog:new version no platform description";
-    /// `check update:dialog:new version not updatable description` — NotUpdatable.
-    pub const STATUS_NOT_UPDATABLE: &str =
-        "check update:dialog:new version not updatable description";
-    /// `check update:dialog:new version updater disabled base description`.
-    pub const STATUS_UPDATER_DISABLED_BASE: &str =
-        "check update:dialog:new version updater disabled base description";
-    /// `check update:dialog:new version updater how to upgrade fallback` —
-    /// the fallback of the externally localized disabled message.
-    pub const UPDATER_DISABLED_FALLBACK: &str =
-        "check update:dialog:new version updater how to upgrade fallback";
-    /// `check update:dialog:current version` (the key carries the colon).
-    pub const CURRENT_VERSION: &str = "check update:dialog:current version";
-    /// `check update:dialog:latest version` (the key carries the colon).
-    pub const LATEST_VERSION: &str = "check update:dialog:latest version";
-    /// `check update:dialog:changelog`.
-    pub const CHANGELOG: &str = "check update:dialog:changelog";
-    /// `check update:dialog:dismiss`.
-    pub const DISMISS: &str = "check update:dialog:dismiss";
-    /// `check update:dialog:open download page`.
-    pub const OPEN_DOWNLOAD_PAGE: &str = "check update:dialog:open download page";
-    /// `check update:dialog:update` ("Download & Update!").
-    pub const UPDATE: &str = "check update:dialog:update";
-    /// `check update:dialog:downloading...`.
-    pub const DOWNLOADING: &str = "check update:dialog:downloading...";
-    /// `check update:dialog:relaunching...`.
-    pub const RELAUNCHING: &str = "check update:dialog:relaunching...";
-}
 
 /// The update the check found, in the shape the dialog consumes: the
 /// shipping GUI's `CheckForUpdateResponse` fields.
@@ -120,17 +59,6 @@ impl AvailableUpdate {
             updater_disabled_messages: updater_disabled_messages(),
             slot_version,
         }
-    }
-}
-
-/// The shipping GUI's status-message mapping
-/// (`CheckForUpdateMessage.tsx`'s `switch (response.updater_status)`).
-pub fn status_message_key(status: UpdaterStatus) -> &'static str {
-    match status {
-        UpdaterStatus::Updatable => keys::STATUS_UPDATABLE,
-        UpdaterStatus::NoPlatform => keys::STATUS_NO_PLATFORM,
-        UpdaterStatus::NotUpdatable => keys::STATUS_NOT_UPDATABLE,
-        UpdaterStatus::UpdaterDisabled => keys::STATUS_UPDATER_DISABLED_BASE,
     }
 }
 
@@ -501,26 +429,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_message_and_button_mapping_matches_old_ui() {
-        // CheckForUpdateMessage.tsx: message per status, Dismiss always,
-        // Update iff Updatable, download page iff neither of the other two.
-        assert_eq!(
-            status_message_key(UpdaterStatus::Updatable),
-            "check update:dialog:new version description"
-        );
-        assert_eq!(
-            status_message_key(UpdaterStatus::NoPlatform),
-            "check update:dialog:new version no platform description"
-        );
-        assert_eq!(
-            status_message_key(UpdaterStatus::NotUpdatable),
-            "check update:dialog:new version not updatable description"
-        );
-        assert_eq!(
-            status_message_key(UpdaterStatus::UpdaterDisabled),
-            "check update:dialog:new version updater disabled base description"
-        );
-
+    fn download_controls_match_installation_status() {
         assert!(shows_download_button(UpdaterStatus::Updatable));
         assert!(!shows_download_button(UpdaterStatus::NoPlatform));
         assert!(!shows_download_button(UpdaterStatus::NotUpdatable));

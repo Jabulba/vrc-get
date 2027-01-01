@@ -7,35 +7,14 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The updater orchestration: the check, background-check, and install
-//! services plus the background polling loop.
-//!
-//! The shipping GUI's three updater commands map one-to-one onto the
-//! service methods (see `vrc-get-gui/src/commands/util.rs` and its
-//! `src/updater.rs` Tauri glue):
-//!
-//! - [`UpdaterService::check_for_update`] — the manual and startup check
-//!   (the two call sites differ only in whether an up-to-date result toasts,
-//!   which is the host's decision); stores the result in the versioned
-//!   [`UpdaterState`] slot and returns the [`CheckOutcome`].
-//! - [`UpdaterService::check_for_update_background`] — the silent periodic
-//!   check: never reports failures to the user and never touches the slot,
-//!   so an open dialog stays valid.
-//! - [`UpdaterService::install_and_upgrade`] — takes the slot, refuses a
-//!   stale dialog (version mismatch), and runs the core's verified
-//!   download + install through the injectable progress/installer seams.
-//!
-//! Failures are *not* toasted here: the service returns the error shapes,
-//! and the host surfaces them through the shipping GUI's log-toast
-//! mechanism — the `RustError` conversion in `alcom_core::error` logs the
-//! detail with the toast flag off and the masked
-//! [`super::FAILED_TO_LOAD_LATEST_RELEASE`], which the log mechanism toasts.
+//! Foreground checks store a versioned offer. Background checks leave it
+//! alone. The window decides how to present failures and whether to retry.
+//! Installation consumes the offer and verifies the download before use.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alcom_core::error::RustError;
 use alcom_core::state::{GuiConfigState, UpdaterState};
 use alcom_core::updater::{self, UpdateInstaller, UpdateProgressSink};
 use url::Url;
@@ -64,11 +43,7 @@ pub enum CheckOutcome {
     Update(AvailableUpdate),
 }
 
-/// Why an install failed. The user-visible text of each shape is the one
-/// the shipping GUI's `util_install_and_upgrade` surfaces: the slot
-/// problems verbatim ([`super::NO_UPDATE_RESPONSE`],
-/// [`super::UPDATE_DATA_VERSION_MISMATCH`]) and the updater error masked
-/// behind [`super::FAILED_TO_LOAD_LATEST_RELEASE`].
+/// The reason a confirmed offer could not be installed.
 #[derive(Debug)]
 pub enum InstallError {
     /// This build has no application update feed.
@@ -78,44 +53,8 @@ pub enum InstallError {
     /// The slot no longer holds the update the dialog was opened for
     /// (another check replaced it).
     VersionMismatch,
-    /// The verified download or the install procedure failed; the detail is
-    /// logged with the toast flag off by the core, and the user only ever
-    /// sees [`super::FAILED_TO_LOAD_LATEST_RELEASE`].
+    /// The download, verification or installation failed.
     Updater(updater::Error),
-}
-
-/// How the host surfaces an install failure — the single conversion point
-/// that keeps the old GUI's exactly-one-toast-per-failure contract (the
-/// #038 amendment's double-toast trap): each shape is routed once, and
-/// the masked shape's toast rides the [`RustError`] conversion's own log
-/// side effect instead of an explicit toast on top.
-#[derive(Debug)]
-pub enum InstallFailure {
-    /// The slot problem's verbatim text, pushed as an explicit error toast.
-    /// The old GUI reached the toast through `unrecoverable_str`'s default-flag
-    /// log (`util.rs:190,194`); the new service does not log slot problems,
-    /// so the host toasts the constant itself.
-    ExplicitToast(&'static str),
-    /// The updater error, converted once via [`RustError::from`] — the
-    /// conversion logs the detail with the toast flag off and the masked
-    /// [`super::FAILED_TO_LOAD_LATEST_RELEASE`] with the default flag, so the
-    /// log pipeline toasts exactly the masked line and nothing else.
-    Masked(RustError),
-}
-
-/// Folds an [`InstallError`] into its user-visible surfacing — the shipping
-/// GUI's `util_install_and_upgrade` error paths (`util.rs:188-203`).
-pub fn surface_install_failure(error: InstallError) -> InstallFailure {
-    match error {
-        InstallError::Disabled => {
-            InstallFailure::ExplicitToast("App updates are disabled in this build.")
-        }
-        InstallError::NoUpdateResponse => InstallFailure::ExplicitToast(super::NO_UPDATE_RESPONSE),
-        InstallError::VersionMismatch => {
-            InstallFailure::ExplicitToast(super::UPDATE_DATA_VERSION_MISMATCH)
-        }
-        InstallError::Updater(error) => InstallFailure::Masked(RustError::from(error)),
-    }
 }
 
 // This fork has no release feed or signing key yet. Never inherit the
