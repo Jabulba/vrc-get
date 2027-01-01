@@ -58,20 +58,6 @@ pub fn project_type_kind(project_type: &TauriProjectType) -> ProjectTypeKind {
     }
 }
 
-/// Whether the row shows the destructive "Legacy" marker — the old UI's
-/// `LegacyProjectTypes` set in `-project-row.tsx`.
-pub fn is_legacy_type(project_type: &TauriProjectType) -> bool {
-    matches!(
-        project_type,
-        TauriProjectType::LegacySdk2
-            | TauriProjectType::LegacyWorlds
-            | TauriProjectType::LegacyAvatars
-            | TauriProjectType::UpmWorlds
-            | TauriProjectType::UpmAvatars
-            | TauriProjectType::UpmStarter
-    )
-}
-
 /// The package action for a project, shared by the library views and menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PackageAction {
@@ -283,35 +269,9 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
-/// Splits epoch milliseconds into UTC day and second-of-day components.
-fn utc_components(millis: i64) -> (i64, i64, i64, i64) {
-    let days = millis.div_euclid(MS_PER_DAY);
-    let second_of_day = millis.rem_euclid(MS_PER_DAY) / 1000;
-    let (year, month, day) = civil_from_days(days);
-    (year, month, day, second_of_day)
-}
-
-/// Formats epoch milliseconds as `YYYY-MM-DD` — `dayToString` in
-/// `vrc-get-gui/lib/dateToString.ts`.
-///
-/// The old UI formats in the host's local zone; the committed parity
-/// artifacts were captured in UTC, so this formats in UTC. (Residual: a
-/// local-zone port needs a timezone database the dependency tree lacks.)
 pub fn day_string(millis: i64) -> String {
-    let (year, month, day, _) = utc_components(millis);
+    let (year, month, day) = civil_from_days(millis.div_euclid(MS_PER_DAY));
     format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// Formats epoch milliseconds as `YYYY-MM-DD HH:MM:SS` — `dateToString` in
-/// `vrc-get-gui/lib/dateToString.ts`, UTC like [`day_string`].
-pub fn date_string(millis: i64) -> String {
-    let (year, month, day, second_of_day) = utc_components(millis);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        second_of_day / 3600,
-        (second_of_day / 60) % 60,
-        second_of_day % 60
-    )
 }
 
 /// Formats a last-modified timestamp as a `(i18n key, count)` pair —
@@ -428,15 +388,6 @@ impl Sorting {
     }
 }
 
-/// Whether a config string is a sorting value — `isSorting` in
-/// `-projects-list-card.tsx`.
-pub fn is_sorting(value: &str) -> bool {
-    match value.strip_suffix("Reversed") {
-        Some(base) => SortingKey::from_config(base).is_some(),
-        None => SortingKey::from_config(value).is_some(),
-    }
-}
-
 /// Parses a config sorting string; an unknown value falls back to
 /// `lastModified`, the old UI's default.
 pub fn parse_sorting(value: &str) -> Sorting {
@@ -529,32 +480,9 @@ fn sort_name(project: &TauriProject) -> &str {
     project.display_name().unwrap_or(project.name())
 }
 
-/// Filters and orders projects the way `sortSearchProjects` in
-/// `-projects-list-card.tsx` does: the search filter runs first, then a
-/// last-modified-descending pass, then the selected sort — every sorting
-/// string has its own directional comparator (`createdAt`/`lastModified`
-/// base descending, `name`/`type`/`unity` base ascending, the `Reversed`
-/// variants flip) — and favorites float to the top.
-pub fn sort_search_projects<'a>(
-    projects: &'a [TauriProject],
-    search: &str,
-    sorting: Sorting,
-) -> Vec<&'a TauriProject> {
-    project_order(projects, sorting, |p| matches_search(p, search))
-        .into_iter()
-        .map(|index| &projects[index])
-        .collect()
-}
-
 /// Indices let GPUI defer row construction until layout without copying projects.
-pub(crate) fn project_order(
-    projects: &[TauriProject],
-    sorting: Sorting,
-    include: impl Fn(&TauriProject) -> bool,
-) -> Vec<usize> {
-    let mut result: Vec<usize> = (0..projects.len())
-        .filter(|&i| include(&projects[i]))
-        .collect();
+pub(crate) fn project_order(projects: &[TauriProject], sorting: Sorting) -> Vec<usize> {
+    let mut result: Vec<usize> = (0..projects.len()).collect();
 
     // The old UI's first pass: last modified descending.
     result.sort_by_key(|&i| std::cmp::Reverse(projects[i].last_modified()));
@@ -694,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn project_type_kind_and_legacy_flag_mirror_the_old_ui() {
+    fn project_type_kind_and_display_labels() {
         // ProjectDisplayType + LegacyProjectTypes in -project-row.tsx.
         assert_eq!(
             project_type_kind(&ptype("Avatars")),
@@ -733,17 +661,6 @@ mod tests {
             project_type_kind(&ptype("VpmStarter")),
             ProjectTypeKind::Unknown
         );
-
-        assert!(!is_legacy_type(&ptype("Avatars")));
-        assert!(!is_legacy_type(&ptype("Worlds")));
-        assert!(is_legacy_type(&ptype("LegacySdk2")));
-        assert!(is_legacy_type(&ptype("LegacyWorlds")));
-        assert!(is_legacy_type(&ptype("LegacyAvatars")));
-        assert!(is_legacy_type(&ptype("UpmWorlds")));
-        assert!(is_legacy_type(&ptype("UpmAvatars")));
-        assert!(is_legacy_type(&ptype("UpmStarter")));
-        assert!(!is_legacy_type(&ptype("Unknown")));
-        assert!(!is_legacy_type(&ptype("VpmStarter")));
 
         // The row label key per kind: `projects:type:{kind}`.
         assert_eq!(
@@ -860,18 +777,14 @@ mod tests {
     }
 
     #[test]
-    fn day_and_date_strings_format_utc_components() {
-        // dayToString / dateToString on the fixture timestamps; the old UI's
-        // committed artifacts were captured in UTC, so UTC is the reference
-        // zone for parity.
+    fn day_strings_format_utc_dates() {
         assert_eq!(day_string(1_749_043_200_000), "2025-06-04");
         assert_eq!(day_string(1_746_364_800_000), "2025-05-04");
         assert_eq!(day_string(1_600_000_000_000), "2020-09-13");
         assert_eq!(day_string(1_781_481_600_000), "2026-06-15");
-        assert_eq!(date_string(1_749_043_200_000), "2025-06-04 13:20:00");
-        assert_eq!(date_string(1_600_000_000_000), "2020-09-13 12:26:40");
         // Zero-padded single-digit components.
         assert_eq!(day_string(946_684_800_000), "2000-01-01");
+        assert_eq!(day_string(-1), "1969-12-31");
     }
 
     #[test]
@@ -943,8 +856,6 @@ mod tests {
             parse_sorting("nonsense"),
             Sorting::new(SortingKey::LastModified, false)
         );
-        assert!(is_sorting("createdAtReversed"));
-        assert!(!is_sorting("nonsense"));
 
         // Header click: same key reverses, reversed key returns, other key
         // selects ascending.
@@ -993,74 +904,27 @@ mod tests {
     fn search_matches_name_or_display_name_case_insensitively() {
         let projects = fixture_projects();
         assert!(matches_search(&projects[1], "cool"));
-        assert!(matches_search(&projects[1], "myworld"));
+        assert!(matches_search(&projects[1], "MY"));
         assert!(matches_search(&projects[0], "avatar"));
         assert!(!matches_search(&projects[2], "avatar"));
         assert!(matches_search(&projects[0], ""));
     }
 
     #[test]
-    fn sort_search_pipeline_orders_the_fixture_like_the_old_ui() {
+    fn project_order_sorts_by_the_selected_column_and_keeps_favorites_first() {
         let projects = fixture_projects();
-        let default = parse_sorting("lastModified");
-
-        // Default: last modified descending (AvatarWorld 12h, MyWorld 2d,
-        // SDK2World 1y) — the committed populated baselines' row order.
-        let names: Vec<&str> = sort_search_projects(&projects, "", default)
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["AvatarWorld", "MyWorld", "SDK2World"]);
-
-        // Created at sorts DESCENDING in the old UI (`createdAt` case);
-        // the Reversed variant is its own ascending comparator.
-        let names: Vec<&str> = sort_search_projects(&projects, "", parse_sorting("createdAt"))
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["AvatarWorld", "MyWorld", "SDK2World"]);
-        let names: Vec<&str> =
-            sort_search_projects(&projects, "", parse_sorting("createdAtReversed"))
-                .iter()
-                .map(|p| p.name())
-                .collect();
-        assert_eq!(names, ["SDK2World", "MyWorld", "AvatarWorld"]);
-
-        // Name ascending uses the display name when set: "AvatarWorld",
-        // "My Cool World", "SDK2World".
-        let names: Vec<&str> = sort_search_projects(&projects, "", parse_sorting("name"))
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["AvatarWorld", "MyWorld", "SDK2World"]);
-
-        // Type ascending: avatars before worlds before legacy sdk2.
-        let names: Vec<&str> = sort_search_projects(&projects, "", parse_sorting("type"))
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["AvatarWorld", "MyWorld", "SDK2World"]);
-
-        // Unity ascending: 2019 before 2022.
-        let names: Vec<&str> = sort_search_projects(&projects, "", parse_sorting("unity"))
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["SDK2World", "AvatarWorld", "MyWorld"]);
-
-        // The search filter runs before sorting and keeps the sort order;
-        // every fixture project name contains "world".
-        let names: Vec<&str> = sort_search_projects(&projects, "world", default)
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["AvatarWorld", "MyWorld", "SDK2World"]);
-        // Display names are searched too, case-insensitively.
-        let names: Vec<&str> = sort_search_projects(&projects, "MY", default)
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["MyWorld"]);
+        for key in ["lastModified", "createdAt", "name", "type"] {
+            assert_eq!(
+                project_order(&projects, parse_sorting(key)),
+                [0, 1, 2],
+                "{key}"
+            );
+        }
+        assert_eq!(
+            project_order(&projects, parse_sorting("createdAtReversed")),
+            [2, 1, 0]
+        );
+        assert_eq!(project_order(&projects, parse_sorting("unity")), [2, 0, 1]);
 
         // Favorites float to the top, stable within their group.
         let mut favorited = fixture_projects();
@@ -1077,10 +941,9 @@ mod tests {
             "is_exists": true,
             "is_valid": true,
         }));
-        let names: Vec<&str> = sort_search_projects(&favorited, "", default)
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        assert_eq!(names, ["SDK2World", "AvatarWorld", "MyWorld"]);
+        assert_eq!(
+            project_order(&favorited, parse_sorting("lastModified")),
+            [2, 0, 1]
+        );
     }
 }

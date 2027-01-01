@@ -153,7 +153,7 @@ impl ProjectsView {
         let sorted = self
             .library
             .sorted
-            .get_or_init(|| listing::project_order(source, self.sorting, |_| true).into());
+            .get_or_init(|| listing::project_order(source, self.sorting).into());
         let query = self.search_query.trim().to_lowercase();
         if query.is_empty() && !self.library.favorites && self.library.filter == Filter::All {
             return sorted.clone();

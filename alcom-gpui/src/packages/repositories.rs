@@ -96,17 +96,6 @@ pub fn search_matches(id: &str, url: Option<&str>, display_name: &str, query: &s
         || display_name.to_lowercase().contains(&query)
 }
 
-/// The indices of the user repositories the search shows, in load order
-/// (the old table's per-row `return null` filter).
-pub fn visible_user_repos(repos: &[TauriUserRepository], query: &str) -> Vec<usize> {
-    (0..repos.len())
-        .filter(|index| {
-            let repo = &repos[*index];
-            search_matches(&repo.id, repo.url.as_deref(), &repo.display_name, query)
-        })
-        .collect()
-}
-
 /// The reorder payload the old `reorderMutation` sends: after
 /// dnd-kit's `arrayMove` on the displayed order, every list id maps back
 /// to its repository's `{index, id}` pair in the new display order.
@@ -417,34 +406,17 @@ mod tests {
 
     #[test]
     fn search_matches_id_url_and_name_case_insensitively() {
-        let repos = vec![
-            repo(
-                0,
+        for query in ["", "VRCGET", "base", "OFFICIAL"] {
+            assert!(search_matches(
                 "com.vrchat.base",
-                Some("https://vrcget.vrchat.com/base"),
-                "VRChat Base",
-            ),
-            repo(
-                1,
-                "anatawa12",
-                Some("https://vpm.anatawa12.com/vpm.json"),
-                "a12",
-            ),
-        ];
-        // empty query shows everything
-        assert_eq!(visible_user_repos(&repos, ""), vec![0, 1]);
-        // id, url and name all match case-insensitively
-        assert_eq!(visible_user_repos(&repos, "VRCGET"), vec![0]);
-        assert_eq!(visible_user_repos(&repos, "anatawa"), vec![1]);
-        assert_eq!(visible_user_repos(&repos, "base"), vec![0]);
-        assert_eq!(visible_user_repos(&repos, "A12"), vec![1]);
-        // a URL-less repository still matches on id and name
-        let url_less = vec![repo(0, "local", None, "Local Repo")];
-        assert_eq!(visible_user_repos(&url_less, "local"), vec![0]);
-        assert_eq!(visible_user_repos(&url_less, "repo"), vec![0]);
-        assert!(visible_user_repos(&url_less, "https").is_empty());
-        // no match
-        assert!(visible_user_repos(&repos, "zzz").is_empty());
+                Some("https://vrcget.vrchat.com"),
+                "Official",
+                query
+            ));
+        }
+        assert!(search_matches("local", None, "My Repo", "LOCAL"));
+        assert!(search_matches("local", None, "My Repo", "repo"));
+        assert!(!search_matches("local", None, "My Repo", "https"));
     }
 
     #[test]
