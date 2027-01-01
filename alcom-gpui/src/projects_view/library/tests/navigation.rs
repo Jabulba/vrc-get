@@ -193,6 +193,7 @@ async fn keyboard_navigation_reaches_offscreen_projects_and_opens_their_actions(
             assert!(matches!(&v.open_menu,Some((p,Some(_))) if p=="/projects/100"))
         });
         cx.simulate_keystrokes("escape");
+        view.read_with(cx, |v, _| assert!(v.open_menu.is_none()));
         cx.simulate_keystrokes("home");
         view.read_with(cx, |v, _| {
             assert_eq!(v.library.selected.as_deref(), Some("/projects/0"))

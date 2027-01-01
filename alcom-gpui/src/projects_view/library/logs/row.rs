@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use crate::logs::{entry_key, message_first_line, message_is_long};
+use crate::logs::{message_first_line, message_is_long, timestamp};
 use gpui::{HighlightStyle, StyledText};
 
 #[derive(Clone, Copy)]
@@ -135,7 +135,7 @@ impl ProjectsView {
         let stacked = s.inner <= 660.;
         let meta_size = if stacked { 12. } else { 13. };
         let time = entry.time();
-        let stamp = entry_key(entry);
+        let stamp = timestamp(entry);
         let target = entry.target().to_string();
         let time = div()
             .id(("log-time", i))

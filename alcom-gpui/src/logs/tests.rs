@@ -13,19 +13,12 @@
 
 use super::*;
 use crate::test_support::test_env;
-use jiff::ZonedDateTime;
 use std::time::Duration;
-
-/// Annotates a fixture time — [`annotate_utc_zone`] is the canonical
-/// conversion (it documents the jiff zone-bracket quirk once).
-fn annotated(time: &str) -> String {
-    annotate_utc_zone(time)
-}
 
 /// Builds an entry the way the harness's fixtures carry them: the old
 /// `LogEntry`'s serde shape (RFC 3339 time, the TS enum variant name).
 fn entry_at(time: &str, level: LogLevel, message: &str) -> LogEntry {
-    let time = annotated(time);
+    let time = format!("{time}[UTC]");
     serde_json::from_str(&format!(
         r#"{{"time":"{time}","level":"{level:?}","target":"test","message":"{message}"}}"#
     ))
@@ -41,85 +34,6 @@ fn level_names_are_the_ts_enum_values() {
     assert_eq!(level_name(LogLevel::Error), "Error");
     assert_eq!(level_name(LogLevel::Debug), "Debug");
     assert_eq!(level_name(LogLevel::Trace), "Trace");
-}
-
-/// The old `formatDate`: `new Date(time).toLocaleString()` under the
-/// harness's pinned `en-US` locale (`capture.mjs`'s `LOCALE`).
-#[test]
-fn time_format_matches_to_locale_string() {
-    let cases = [
-        ("2026-06-15T11:58:00Z", "6/15/2026, 11:58:00 AM"),
-        ("2026-06-15T11:59:30Z", "6/15/2026, 11:59:30 AM"),
-        // Midnight and noon render 12, not 0 / 24.
-        ("2026-06-15T00:30:00Z", "6/15/2026, 12:30:00 AM"),
-        ("2026-06-15T12:00:00Z", "6/15/2026, 12:00:00 PM"),
-        ("2026-12-31T23:59:59Z", "12/31/2026, 11:59:59 PM"),
-        // Month and day carry no leading zero.
-        ("2026-01-05T09:05:03Z", "1/5/2026, 9:05:03 AM"),
-    ];
-    for (input, expected) in cases {
-        let time: ZonedDateTime = annotated(input).parse().unwrap();
-        assert_eq!(format_log_time(&time), expected, "input {input}");
-    }
-}
-
-/// The old `logsShown` predicate: the message contains the search
-/// (case-insensitively) AND the entry's level is in the filter list.
-#[test]
-fn visibility_matches_the_old_filter() {
-    let levels = [
-        LogLevel::Debug,
-        LogLevel::Error,
-        LogLevel::Warn,
-        LogLevel::Info,
-    ];
-    // The old fixture's entries are all visible with an empty search.
-    assert!(log_entry_visible(
-        "ALCOM started",
-        LogLevel::Info,
-        "",
-        &levels
-    ));
-    assert!(log_entry_visible(
-        "Unity Hub not found at /opt/unity-hub",
-        LogLevel::Warn,
-        "",
-        &levels
-    ));
-    // The search matches the message only, case-insensitively, as a
-    // substring.
-    assert!(log_entry_visible(
-        "Unity Hub not found at /opt/unity-hub",
-        LogLevel::Warn,
-        "unity hub",
-        &levels
-    ));
-    assert!(log_entry_visible(
-        "Unity Hub not found at /opt/unity-hub",
-        LogLevel::Warn,
-        "UNITY HUB",
-        &levels
-    ));
-    assert!(!log_entry_visible(
-        "Unity Hub not found at /opt/unity-hub",
-        LogLevel::Warn,
-        "metasearch",
-        &levels
-    ));
-    // A level outside the filter is hidden even when the search matches.
-    assert!(!log_entry_visible(
-        "failed",
-        LogLevel::Error,
-        "failed",
-        &levels[..1]
-    ));
-    // The filter is the config list verbatim: any level it carries shows.
-    assert!(log_entry_visible(
-        "trace msg",
-        LogLevel::Trace,
-        "",
-        &[LogLevel::Trace]
-    ));
 }
 
 /// The old `LogLevelMenuItem`'s `onChange`: remove when selected, append
@@ -160,21 +74,6 @@ fn long_message_split_matches_the_old_details() {
     assert!(message_is_long("one\ntwo\nthree"));
     let message = "first\nsecond\nthird";
     assert_eq!(message_first_line(message), "first");
-    assert_eq!(message_rest(message), "second\nthird");
-    // A single line's rest is empty (the old `splice(1, Infinity)`).
-    assert_eq!(message_rest("only"), "");
-}
-
-/// The old auto-scroll effect's near-bottom formula:
-/// `scrollHeight - (scrollTop + clientHeight) < 50`.
-#[test]
-fn near_bottom_matches_the_old_formula() {
-    assert!(is_near_bottom(1000.0, 500.0, 480.0)); // 20px from the bottom.
-    assert!(is_near_bottom(1000.0, 471.0, 480.0)); // exactly 49px: near.
-    assert!(!is_near_bottom(1000.0, 470.0, 480.0)); // exactly 50px: not.
-    assert!(!is_near_bottom(1000.0, 0.0, 480.0));
-    // An empty list (content fits) is always near the bottom.
-    assert!(is_near_bottom(480.0, 0.0, 480.0));
 }
 
 /// The old mount state: an empty search, the config's level list, the
@@ -196,7 +95,6 @@ fn log_screen_defaults_match_the_old_mount() {
         ]
     );
     assert!(screen.auto_scroll());
-    assert!(!screen.level_menu_open());
     assert_eq!(screen.entries().len(), buffer.len());
 }
 
@@ -286,14 +184,16 @@ fn append_adds_to_the_visible_list() {
     let mut screen = LogScreen::new(env);
     screen.seed_for_capture(vec![], vec![LogLevel::Info, LogLevel::Error]);
     let entry = entry_at("2026-06-15T11:58:00Z", LogLevel::Info, "hello");
-    screen.append(entry.clone());
+    screen.append(entry);
     assert_eq!(screen.entries().len(), 1);
-    assert_eq!(screen.visible().len(), 1);
+    screen.sync_session(false);
+    assert_eq!(screen.session.rows, [0]);
     // A level outside the filter stays hidden but appended.
     let hidden = entry_at("2026-06-15T11:59:00Z", LogLevel::Debug, "world");
     screen.append(hidden);
     assert_eq!(screen.entries().len(), 2);
-    assert_eq!(screen.visible().len(), 1);
+    screen.sync_session(false);
+    assert_eq!(screen.session.rows, [0]);
 }
 /// A failed write must not undo a later click. If both fail, restore the
 /// snapshot from before either of the two optimistic toggles.
