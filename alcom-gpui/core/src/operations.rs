@@ -45,6 +45,9 @@ pub async fn update_project_last_modified(io: &DefaultEnvironmentIo, project_dir
         io: &DefaultEnvironmentIo,
         project_dir: &Path,
     ) -> Result<(), ProjectManagementError> {
+        let _write = crate::state::database_write(io)
+            .await
+            .map_err(ProjectManagementError::LoadLitedb)?;
         let mut projects = ProjectManagement::start_no_migration(io).await?;
         projects
             .update_project_last_modified(&project_dir.to_string_lossy())

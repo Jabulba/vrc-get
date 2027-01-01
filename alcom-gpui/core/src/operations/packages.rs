@@ -398,11 +398,11 @@ pub async fn remove_repository(
 
     let removed = settings.remove_repo_at_index(index);
 
+    settings.save().await?;
+
     if let Some(repo) = &removed {
         io.remove_file(repo.local_path()).await.ok();
     }
-
-    settings.save().await?;
 
     packages.clear_cache();
 
@@ -928,6 +928,39 @@ mod tests {
             .unwrap();
         let user_packages = get_user_packages(&settings, &io).await.unwrap();
         assert!(user_packages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_from_a_stale_list_cannot_restore_a_deleted_repository() {
+        let (dir, io) = temp_env();
+        write_settings(
+            dir.path(),
+            serde_json::json!([
+                repo("a.json", Some("https://example.com/a"), None),
+                repo("b.json", Some("https://example.com/b"), None),
+            ]),
+        )
+        .await;
+        let settings = SettingsState::new();
+        let packages = PackagesState::new();
+        let config = GuiConfigState::new_load(&io).await.unwrap();
+        let list = get_repositories_info(&settings, &config, &io)
+            .await
+            .unwrap();
+        let [a, b] = list.user_repositories.as_slice() else {
+            panic!("expected two repositories")
+        };
+
+        remove_repository(&SettingsState::new(), &packages, &io, a.index, a.id.clone())
+            .await
+            .unwrap();
+        let result = remove_repository(&settings, &packages, &io, b.index, b.id.clone()).await;
+
+        let saved = get_repositories_info(&SettingsState::new(), &config, &io)
+            .await
+            .unwrap();
+        assert_eq!(saved.user_repositories[0].id, b.id);
+        assert!(result.is_err());
     }
 
     #[tokio::test]

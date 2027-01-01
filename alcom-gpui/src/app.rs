@@ -122,6 +122,7 @@ fn platform_keystroke(macos: &'static str, other: &'static str) -> &'static str 
 pub fn run(env: AppEnv, argv: Vec<String>, forwarded: Option<UnboundedReceiver<Vec<String>>>) {
     // The OS can deliver several URLs together, including file:// URLs,
     // before the root view is ready. Listening does not register a handler.
+    let alcom = env.tokio.block_on(alcom_core::state::watch_alcom());
     let app = gpui_platform::application();
     let (open, opened) = tokio::sync::mpsc::unbounded_channel();
     app.on_open_urls(move |urls| {
@@ -200,27 +201,8 @@ pub fn run(env: AppEnv, argv: Vec<String>, forwarded: Option<UnboundedReceiver<V
                 root_view.clone(),
                 pending_argv.clone(),
                 argv,
+                alcom,
             );
-
-            // Subscribe the sidebar before the delayed startup scan. Until
-            // the first result, an empty cache does not mean Unity is missing.
-            {
-                let env = env.clone();
-                env.tokio.spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    match env
-                        .unity_hub_update
-                        .update(&env.settings, &env.config, &env.io)
-                        .await
-                    {
-                        Ok(true) => log::info!("finished updating unity from unity hub"),
-                        Ok(false) => log::error!("Unity Hub not found"),
-                        Err(err) => {
-                            log::error!("failed to update unity from unity hub: {err}");
-                        }
-                    }
-                });
-            }
 
             // Both platform opens and second launches raise this window.
             for mut incoming in [forwarded, Some(opened)].into_iter().flatten() {
@@ -314,6 +296,7 @@ fn open_main_window(
     root_view: RootViewSlot,
     pending_argv: PendingArgvSlot,
     startup_args: Vec<String>,
+    alcom: tokio::sync::watch::Receiver<bool>,
 ) {
     // Restore the saved window geometry (ticket #019).
     let bounds = initial_window_bounds(&env, cx);
@@ -346,7 +329,9 @@ fn open_main_window(
                         let slot = slot.clone();
                         async move {
                             let snapshot = *slot.lock().unwrap();
-                            if let Some(snapshot) = snapshot {
+                            if let Some(snapshot) = snapshot
+                                && !alcom_core::state::alcom_running()
+                            {
                                 window_state::save_snapshot(&config, &snapshot).await;
                             }
                         }
@@ -373,12 +358,7 @@ fn open_main_window(
                     view.log_entry_event(entry, cx);
                 }
             });
-            // First load: the list renders through the core operations.
-            view.update(cx, |view, cx| {
-                view.watch_editor_installations(cx);
-                view.confirm_installed_update(cx);
-                view.refresh(cx);
-            });
+            view.update(cx, |view, cx| view.watch_profile(alcom, cx));
             // Deliver startup deep links now that the view exists.
             view.update(cx, |view, cx| view.deliver_cli_args(cx, startup_args));
             // Replay the forwarded batches parked while this window was

@@ -163,6 +163,8 @@
   "library.blue": "Синий",
   "library.change_cover": "Сменить обложку…",
   "library.choose_cover": "Выбрать обложку…",
+  "library.close_alcom": "Закройте ALCOM, чтобы продолжить",
+  "library.close_alcom_detail": "Оба приложения используют общие настройки и базу данных проектов. Когда вы закроете ALCOM, GPUI возобновит работу.",
   "library.close_dialog": "Закрыть диалог",
   "library.close_display_options": "Закрыть параметры отображения",
   "library.close_sidebar": "Закрыть боковую панель",

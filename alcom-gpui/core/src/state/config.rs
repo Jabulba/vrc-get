@@ -7,91 +7,143 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-use crate::config::GuiConfig;
+use super::profile::Snapshot;
+use crate::config::{GpuiPreferences, GuiConfig};
 use arc_swap::ArcSwap;
 use std::io;
 use std::ops::{Deref, DerefMut};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use vrc_get_vpm::io::{DefaultEnvironmentIo, IoTrait};
 
-struct GuiConfigStateInner {
-    config: GuiConfig,
-    path: PathBuf,
-}
+const SHARED: &str = "vrc-get/gui-config.json";
+const NATIVE: &str = "vrc-get/gpui-config.json";
+const LOCK: &str = "gpui-config.lock";
 
 pub struct GuiConfigState {
-    inner: ArcSwap<GuiConfigStateInner>,
+    inner: ArcSwap<GuiConfig>,
     io: DefaultEnvironmentIo,
     mut_lock: Mutex<()>,
 }
 
 impl GuiConfigState {
     pub async fn new_load(io: &DefaultEnvironmentIo) -> io::Result<Self> {
-        let loaded = load_async(io).await?;
+        let _file = super::profile::lock(io, LOCK).await?;
+        let shared = Snapshot::read(io, SHARED).await?;
+        let mut config = decode_shared(&shared).unwrap_or_else(|error| {
+            // Keep the original file intact if another app is rewriting it.
+            // Edits will retry the read and fail safely if it is still invalid.
+            log::error!("Cannot read gui-config.json: {error}");
+            GuiConfig::default()
+        });
+        // ALCOM drops unknown keys even on window resize. Import the old
+        // layout before the first edit, without rewriting ALCOM's file.
+        if let Some(native) = load_native(io).await? {
+            config.gpui = native;
+        } else if config.gpui != GpuiPreferences::default() {
+            save_native(io, &config.gpui).await?;
+        }
         Ok(Self {
-            inner: ArcSwap::new(Arc::new(loaded)),
+            inner: ArcSwap::from_pointee(config),
             io: io.clone(),
             mut_lock: Mutex::new(()),
         })
     }
 
     pub fn get(&self) -> GuiConfigRef {
-        GuiConfigRef::new(self.inner.load_full())
+        GuiConfigRef(self.inner.load_full())
+    }
+
+    pub async fn reload(&self) -> io::Result<()> {
+        let current = self.load_mut().await?;
+        self.inner.store(Arc::new(current.config));
+        Ok(())
     }
 
     pub async fn load_mut(&self) -> io::Result<GuiConfigMutRef<'_>> {
         let lock = self.mut_lock.lock().await;
-        let loaded = GuiConfigRef::new(self.inner.load_full());
+        let file = super::profile::lock(&self.io, LOCK).await?;
+        super::profile::check_available()?;
+        let shared = Snapshot::read(&self.io, SHARED).await?;
+        let mut config = decode_shared(&shared)?;
+        if let Some(native) = load_native(&self.io).await? {
+            config.gpui = native;
+        }
         Ok(GuiConfigMutRef {
-            config: loaded.state.config.clone(),
-            path: loaded.state.path.clone(),
-            io: &self.io,
-            _mut_lock_guard: lock,
-            cache: &self.inner,
+            original_shared: serde_json::to_vec_pretty(&config)?,
+            shared,
+            original_native: config.gpui.clone(),
+            config,
+            state: self,
+            _guard: lock,
+            _file: file,
         })
     }
 }
 
-pub struct GuiConfigRef {
-    state: Arc<GuiConfigStateInner>,
-}
-
-impl GuiConfigRef {
-    fn new(state: Arc<GuiConfigStateInner>) -> Self {
-        Self { state }
-    }
-}
+pub struct GuiConfigRef(Arc<GuiConfig>);
 
 impl Deref for GuiConfigRef {
     type Target = GuiConfig;
 
-    #[inline(always)]
     fn deref(&self) -> &GuiConfig {
-        &self.state.config
+        &self.0
     }
 }
 
 pub struct GuiConfigMutRef<'s> {
     config: GuiConfig,
-    path: PathBuf,
-    io: &'s DefaultEnvironmentIo,
-    _mut_lock_guard: MutexGuard<'s, ()>,
-    cache: &'s ArcSwap<GuiConfigStateInner>,
+    shared: Snapshot,
+    original_shared: Vec<u8>,
+    original_native: GpuiPreferences,
+    state: &'s GuiConfigState,
+    _guard: MutexGuard<'s, ()>,
+    _file: std::fs::File,
 }
 
 impl GuiConfigMutRef<'_> {
     pub async fn save(self) -> io::Result<()> {
-        let json = serde_json::to_string_pretty(&self.config)?;
-        tokio::fs::create_dir_all(self.path.parent().unwrap()).await?;
-        self.io.write_atomic(&self.path, json.as_bytes()).await?;
-        self.cache.swap(Arc::new(GuiConfigStateInner {
-            config: self.config,
-            path: self.path,
-        }));
+        super::profile::check_available()?;
+        let io = &self.state.io;
+        let shared = serde_json::to_vec_pretty(&self.config)?;
+        if shared != self.original_shared {
+            self.shared.verify().await?;
+            io.write_atomic(SHARED.as_ref(), &shared).await?;
+        }
+        if self.config.gpui != self.original_native {
+            save_native(io, &self.config.gpui).await?;
+        }
+        self.state.inner.store(Arc::new(self.config));
         Ok(())
     }
+}
+
+async fn load_native(io: &DefaultEnvironmentIo) -> io::Result<Option<GpuiPreferences>> {
+    let path = io.resolve(NATIVE.as_ref());
+    let bytes = match tokio::fs::read(&path).await {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(prefs) => Ok(Some(prefs)),
+        Err(error) => {
+            // Only GPUI writes this file and both callers hold the profile
+            // lock. Never move the shared file, which may still be in use.
+            let backup = path.with_extension(format!("json.bak.{}", uuid::Uuid::new_v4()));
+            tokio::fs::rename(&path, &backup).await?;
+            log::error!(
+                "Saved unreadable GPUI preferences to {}: {error}",
+                backup.display()
+            );
+            Ok(None)
+        }
+    }
+}
+
+async fn save_native(io: &DefaultEnvironmentIo, prefs: &GpuiPreferences) -> io::Result<()> {
+    io.write_atomic(NATIVE.as_ref(), &serde_json::to_vec_pretty(prefs)?)
+        .await
 }
 
 impl Deref for GuiConfigMutRef<'_> {
@@ -110,51 +162,11 @@ impl DerefMut for GuiConfigMutRef<'_> {
     }
 }
 
-async fn load_async(io: &DefaultEnvironmentIo) -> io::Result<GuiConfigStateInner> {
-    async fn load_fs(path: &Path) -> io::Result<GuiConfig> {
-        match tokio::fs::read(path).await {
-            // For some reasons emtpy file can be appear but it;'s
-            Ok(buffer) if buffer.is_empty() => Ok(Default::default()),
-            Ok(buffer) => {
-                let mut loaded = serde_json::from_slice::<GuiConfig>(&buffer)?;
-                loaded.fix_defaults();
-                Ok(loaded)
-            }
-            Err(ref e) if e.kind() == io::ErrorKind::NotFound => Ok(GuiConfig::default()),
-            Err(e) => Err(e),
-        }
-    }
-
-    async fn backup_old_config(path: &Path) -> io::Result<()> {
-        let mut i = 0;
-        loop {
-            let backup_path = path.with_extension(format!("json.bak.{i}"));
-            match tokio::fs::rename(path, &backup_path).await {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    i += 1;
-                }
-                Ok(()) => break Ok(()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => break Ok(()),
-                Err(e) => break Err(e),
-            }
-        }
-    }
-
-    let path = io.resolve("vrc-get/gui-config.json".as_ref());
-
-    let config = match load_fs(&path).await {
-        Ok(loaded) => loaded,
-        Err(e) => {
-            log::error!("Failed to load gui-config.json, using default config: {e}");
-
-            // backup old config if possible
-            if let Err(e) = backup_old_config(&path).await {
-                log::error!("Failed to backup old config: {e}");
-            }
-
-            GuiConfig::default()
-        }
+fn decode_shared(file: &Snapshot) -> io::Result<GuiConfig> {
+    let Some(bytes) = &file.contents else {
+        return Ok(GuiConfig::default());
     };
-
-    Ok(GuiConfigStateInner { config, path })
+    let mut config = serde_json::from_slice::<GuiConfig>(bytes)?;
+    config.fix_defaults();
+    Ok(config)
 }

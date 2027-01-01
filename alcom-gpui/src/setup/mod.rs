@@ -127,12 +127,12 @@ pub struct SetupNav {
 impl SetupNav {
     pub(crate) fn resume(config: &GuiConfig, links: bool) -> Option<Self> {
         let pages = SetupPage::pages(links);
-        let flags = config.setup_wizard_progress.unwrap_or_else(|| {
+        let flags = config.gpui.setup_wizard_progress.unwrap_or_else(|| {
             SetupPage::migrate_setup_process_progress(config.setup_process_progress)
         });
         let page = SetupPage::first_unfinished(&pages, flags);
         // The last Continue still leaves Review pending until Open projects.
-        if page.is_none() && config.setup_wizard_progress.is_none() {
+        if page.is_none() && config.gpui.setup_wizard_progress.is_none() {
             return None;
         }
         Some(Self { pages, page, flags })
@@ -328,7 +328,7 @@ impl SetupScreen {
             if let Some(flags) = progress {
                 guard.setup_process_progress |= flags;
             }
-            guard.setup_wizard_progress = progress;
+            guard.gpui.setup_wizard_progress = progress;
             guard.save().await?;
             Ok(())
         };

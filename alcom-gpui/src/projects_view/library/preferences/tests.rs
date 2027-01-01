@@ -59,7 +59,7 @@ async fn appearance_persists_and_reset_preserves_covers_and_language(cx: &mut Te
     }
     drive_until(cx, "save appearance", |_| {
         let config = env.config.get();
-        config.project_library.as_ref().is_some_and(|p| {
+        config.gpui.project_library.as_ref().is_some_and(|p| {
             p.accent == LibraryAccent::Blue
                 && p.collapsed
                 && p.hide_covers
@@ -87,7 +87,7 @@ async fn appearance_persists_and_reset_preserves_covers_and_language(cx: &mut Te
     click(cx, "confirm-setting");
     drive_until(cx, "restore defaults", |_| {
         let config = env.config.get();
-        config.project_library.as_ref().is_some_and(|p| {
+        config.gpui.project_library.as_ref().is_some_and(|p| {
             p.accent == LibraryAccent::Mint
                 && !p.collapsed
                 && !p.hide_covers
@@ -98,7 +98,7 @@ async fn appearance_persists_and_reset_preserves_covers_and_language(cx: &mut Te
     });
     let config = env.config.get();
     assert_eq!(
-        config.project_library.as_ref().unwrap().covers["example"],
+        config.gpui.project_library.as_ref().unwrap().covers["example"],
         "cover.png"
     );
     assert_eq!(config.language, "de");
@@ -503,7 +503,7 @@ async fn choosing_unity_cli_and_returning_to_discovery(cx: &mut TestAppContext) 
                 != path.to_str()
         })
     });
-    assert!(env.config.get().unity_cli_path.is_none());
+    assert!(env.config.get().gpui.unity_cli_path.is_none());
 }
 fn wait_for_setup(
     view: &Entity<ProjectsView>,
@@ -564,13 +564,13 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
         .unwrap();
     let saved = saved.get();
     assert_eq!(
-        saved.setup_wizard_progress,
+        saved.gpui.setup_wizard_progress,
         Some(Appearance.as_flag() | UnityHub.as_flag())
     );
     assert_eq!(saved.theme, "light");
     assert_eq!(saved.language, "de");
     assert!(saved.gui_compact);
-    let prefs = saved.project_library.as_ref().unwrap();
+    let prefs = saved.gpui.project_library.as_ref().unwrap();
     assert!(prefs.hide_covers && prefs.accent == LibraryAccent::Blue);
 
     // A new root must not run the old pre-editor migration mid-walkthrough.
@@ -621,7 +621,7 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
     }
     wait_for_setup(&view, cx, None);
     assert_eq!(env.config.get().backup_format, "zip-best");
-    assert!(env.config.get().setup_wizard_progress.is_some());
+    assert!(env.config.get().gpui.setup_wizard_progress.is_some());
     view.update(cx, |v, cx| {
         *v = ProjectsView::new(env.clone());
         cx.notify();
@@ -651,7 +651,7 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
     drive_until(cx, "open projects", |cx| {
         view.read_with(cx, |v, _| v.setup.is_none() && v.library_open())
     });
-    assert_eq!(env.config.get().setup_wizard_progress, None);
+    assert_eq!(env.config.get().gpui.setup_wizard_progress, None);
     assert!(ProjectsView::new(env).setup.is_none());
 }
 
@@ -696,7 +696,7 @@ async fn setup_links_follow_the_build_and_save_for_next_launch(cx: &mut TestAppC
     rt.block_on(async {
         let mut config = env.config.load_mut().await.unwrap();
         config.setup_process_progress = flags;
-        config.setup_wizard_progress = Some(flags);
+        config.gpui.setup_wizard_progress = Some(flags);
         config.use_alcom_for_vcc_protocol = false;
         config.save().await.unwrap();
     });

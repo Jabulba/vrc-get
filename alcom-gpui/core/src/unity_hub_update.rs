@@ -248,6 +248,7 @@ async fn update_impl(
     };
 
     {
+        let _write = crate::state::database_write(io).await?;
         let mut connection = VccDatabaseConnection::connect(io).await?;
 
         connection

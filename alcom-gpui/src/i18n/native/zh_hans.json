@@ -163,6 +163,8 @@
   "library.blue": "蓝色",
   "library.change_cover": "更换封面…",
   "library.choose_cover": "选择封面…",
+  "library.close_alcom": "请关闭 ALCOM 后继续",
+  "library.close_alcom_detail": "两个应用共用同一套设置和项目数据库。关闭 ALCOM 后，GPUI 会自动恢复运行。",
   "library.close_dialog": "关闭对话框",
   "library.close_display_options": "关闭显示选项",
   "library.close_sidebar": "关闭侧边栏",

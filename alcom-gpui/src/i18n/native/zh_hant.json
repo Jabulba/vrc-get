@@ -163,6 +163,8 @@
   "library.blue": "藍色",
   "library.change_cover": "變更封面…",
   "library.choose_cover": "選擇封面…",
+  "library.close_alcom": "請關閉 ALCOM 以繼續",
+  "library.close_alcom_detail": "兩個應用程式共用相同的設定和專案資料庫。關閉 ALCOM 後，GPUI 會自動恢復運作。",
   "library.close_dialog": "關閉對話方塊",
   "library.close_display_options": "關閉顯示選項",
   "library.close_sidebar": "關閉側邊欄",

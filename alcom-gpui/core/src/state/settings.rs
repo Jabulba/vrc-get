@@ -7,6 +7,7 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
+use super::profile::Snapshot;
 use arc_swap::ArcSwapOption;
 use std::backtrace::Backtrace;
 use std::io;
@@ -20,7 +21,6 @@ use tokio::sync::{Mutex, MutexGuard};
 use vrc_get_vpm::environment::Settings;
 use vrc_get_vpm::io::DefaultEnvironmentIo;
 
-#[derive(Clone)]
 struct SettingsInner {
     settings: Settings,
     loaded_at: Instant,
@@ -86,33 +86,44 @@ impl SettingsState {
         &'a self,
         io: &'a DefaultEnvironmentIo,
     ) -> io::Result<SettingMutRef<'a>> {
-        // since we're editing, do everything in the lock
-        let guard = self.load_lock.lock().await;
-
-        // if loaded one is new enough, we can use it
-        let inner = self.inner.load_full();
-        if let Some(inner) = inner.filter(|x| x.is_new()) {
-            self.inner.store(None); // remove the old one
-
-            let settings = Arc::try_unwrap(inner).unwrap_or_else(|arc| {
-                log::info!("Unwrapping settings arc failed, cloning...");
-                SettingsInner::clone(&arc)
-            });
-
-            return Ok(SettingMutRef::new(settings, &self.inner, io, guard));
-        }
-
-        // otherwise, if loaded one is old, load and use it
-
-        let loaded = SettingsInner::new(Settings::load(io).await?);
-
-        Ok(SettingMutRef::new(loaded, &self.inner, io, guard))
+        // Repository indices and project paths must be checked against the
+        // current files, even when our read cache is less than a second old.
+        let guard = self.write_guard(io).await?;
+        let (vcc, vrc_get) = tokio::try_join!(
+            Snapshot::read(io, "settings.json"),
+            Snapshot::read(io, "vrc-get/settings.json"),
+        )?;
+        Ok(SettingMutRef {
+            owned: SettingsInner::new(Settings::load(io).await?),
+            cache_slot: &self.inner,
+            guard,
+            io,
+            vcc,
+            vrc_get,
+            save_checker: UnsavedDropChecker::new(),
+        })
     }
 
-    pub async fn extern_mutation(&self) -> ExternMutationScope<'_> {
+    // ProjectManagement::start saves both settings.json and LiteDB, even
+    // during a refresh. Always acquire them in this order.
+    pub(crate) async fn project_edit(
+        &self,
+        io: &DefaultEnvironmentIo,
+    ) -> io::Result<impl Send + '_> {
+        let settings = self.write_guard(io).await?;
+        let database = super::profile::database_write(io).await?;
+        Ok((database, settings))
+    }
+
+    async fn write_guard(&self, io: &DefaultEnvironmentIo) -> io::Result<SettingsWriteGuard<'_>> {
         let guard = self.load_lock.lock().await;
+        let file = super::profile::lock(io, "gpui-settings.lock").await?;
+        super::profile::check_available()?;
         self.inner.store(None);
-        ExternMutationScope { guard }
+        Ok(SettingsWriteGuard {
+            _guard: guard,
+            _file: file,
+        })
     }
 }
 
@@ -142,31 +153,19 @@ impl Deref for SettingsRef<'_> {
 pub struct SettingMutRef<'s> {
     owned: SettingsInner,
     cache_slot: &'s ArcSwapOption<SettingsInner>,
-    guard: MutexGuard<'s, ()>,
+    guard: SettingsWriteGuard<'s>,
     io: &'s DefaultEnvironmentIo,
+    vcc: Snapshot,
+    vrc_get: Snapshot,
     save_checker: UnsavedDropChecker,
 }
 
-impl<'s> SettingMutRef<'s> {
-    fn new(
-        settings: SettingsInner,
-        inner: &'s ArcSwapOption<SettingsInner>,
-        io: &'s DefaultEnvironmentIo,
-        guard: MutexGuard<'s, ()>,
-    ) -> Self {
-        Self {
-            owned: settings,
-            cache_slot: inner,
-            guard,
-            io,
-            save_checker: UnsavedDropChecker::new(),
-        }
-    }
-
+impl SettingMutRef<'_> {
     pub async fn save(self) -> io::Result<()> {
         // We're doing the save, so we don't need to check for it
         forget(self.save_checker);
-        // first, save the settings
+        tokio::try_join!(self.vcc.verify(), self.vrc_get.verify())?;
+        super::profile::check_available()?;
         self.owned.settings.save(self.io).await?;
         // then, save to cache
         // since we've saved that, renew the loaded_at
@@ -210,15 +209,9 @@ impl DerefMut for SettingMutRef<'_> {
     }
 }
 
-pub struct ExternMutationScope<'s> {
-    guard: MutexGuard<'s, ()>,
-}
-
-impl ExternMutationScope<'_> {
-    pub fn finish(self) {
-        // We have cleared cache in extern_mutation so nothing to do here
-        drop(self.guard);
-    }
+struct SettingsWriteGuard<'s> {
+    _guard: MutexGuard<'s, ()>,
+    _file: std::fs::File,
 }
 
 struct UnsavedDropChecker {

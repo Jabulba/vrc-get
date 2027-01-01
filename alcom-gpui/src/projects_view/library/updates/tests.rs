@@ -258,7 +258,7 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
             )
         })
     });
-    assert!(env.config.get().pending_update_version.is_none());
+    assert!(env.config.get().gpui.pending_update_version.is_none());
     click(cx, "update-close");
     assert!(cx.debug_bounds("update-reminder").is_some());
 }
@@ -340,7 +340,7 @@ async fn startup_leaves_the_shared_update_marker_and_channel_untouched(cx: &mut 
     let version = env!("CARGO_PKG_VERSION");
     rt.block_on(async {
         let mut config = env.config.load_mut().await.unwrap();
-        config.pending_update_version = Some(version.into());
+        config.gpui.pending_update_version = Some(version.into());
         config.release_channel = "beta".into();
         config.save().await.unwrap();
     });
@@ -355,7 +355,7 @@ async fn startup_leaves_the_shared_update_marker_and_channel_untouched(cx: &mut 
     assert!(cx.debug_bounds("update-dialog").is_none());
     assert!(cx.debug_bounds("update-reminder").is_none());
     assert_eq!(
-        env.config.get().pending_update_version.as_deref(),
+        env.config.get().gpui.pending_update_version.as_deref(),
         Some(version)
     );
     assert_eq!(env.config.get().release_channel, "beta");
@@ -369,12 +369,12 @@ async fn completion_is_shown_once_and_only_for_the_installed_version(cx: &mut Te
     for (target, complete) in [("2.4.0", false), ("2.3.0", true)] {
         rt.block_on(async {
             let mut config = env.config.load_mut().await.unwrap();
-            config.pending_update_version = Some(target.into());
+            config.gpui.pending_update_version = Some(target.into());
             config.save().await.unwrap();
         });
         view.update(cx, |v, cx| v.confirm_installed_update(cx));
         drive_until(cx, "consume pending version", |_| {
-            env.config.get().pending_update_version.is_none()
+            env.config.get().gpui.pending_update_version.is_none()
         });
         assert_eq!(cx.debug_bounds("update-done").is_some(), complete);
         if complete {

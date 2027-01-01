@@ -37,18 +37,10 @@ pub struct GuiConfig {
     #[serde(default = "release_channel_default")]
     // "stable" or "beta"
     pub release_channel: String,
-    /// Written only after a successful native installation. The next launch
-    /// confirms it only when the running version matches.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pending_update_version: Option<String>,
     #[serde(default)]
     pub use_alcom_for_vcc_protocol: bool,
     #[serde(default)]
     pub setup_process_progress: u32,
-    /// Completed steps of an unfinished native walkthrough, including a replay.
-    /// Separate from the legacy flags so a Hub-only stop still needs an editor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub setup_wizard_progress: Option<u32>,
     #[serde(default)]
     pub default_unity_arguments: Option<Vec<String>>,
     #[serde(default)]
@@ -61,14 +53,8 @@ pub struct GuiConfig {
     pub gui_compact: bool,
     #[serde(default = "project_view_mode_default")]
     pub project_view_mode: String,
-    /// Native library preferences. Older clients still read List/Grid from project_view_mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_library: Option<ProjectLibrary>,
     #[serde(default, deserialize_with = "unity_hub_access_method")]
     pub unity_hub_access_method: UnityHubAccessMethod,
-    /// An explicit Unity CLI executable. Absence keeps PATH and platform discovery.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unity_cli_path: Option<String>,
     // last element is the most recent one
     // 8 paths are saved
     #[serde(default)]
@@ -85,6 +71,30 @@ pub struct GuiConfig {
     pub last_used_template: Option<String>,
     #[serde(default, deserialize_with = "libxml2_missing_action")]
     pub libxml2_missing_action: Libxml2MissingAction,
+    // Import preferences from older GPUI builds, but keep them out of ALCOM's file.
+    #[serde(flatten, skip_serializing)]
+    pub gpui: GpuiPreferences,
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuiPreferences {
+    /// Written only after a successful native installation. The next launch
+    /// confirms it only when the running version matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_update_version: Option<String>,
+    /// Completed steps of an unfinished native walkthrough, including a replay.
+    /// Separate from the legacy flags so a Hub-only stop still needs an editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_wizard_progress: Option<u32>,
+    /// Native library preferences. Older clients still read List/Grid from project_view_mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_library: Option<ProjectLibrary>,
+    /// An explicit Unity CLI executable. Absence keeps PATH and platform discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unity_cli_path: Option<String>,
 }
 
 /// Cover files are references chosen by the user, never files in a Unity project.
@@ -173,24 +183,22 @@ impl Default for GuiConfig {
             backup_format: backup_default(),
             project_sorting: project_sorting_default(),
             release_channel: release_channel_default(),
-            pending_update_version: None,
             use_alcom_for_vcc_protocol: false,
             setup_process_progress: 0,
-            setup_wizard_progress: None,
             default_unity_arguments: None,
             unity_environment_variables: IndexMap::new(),
             logs_level: log_level_default(),
             gui_animation: true,
             gui_compact: gui_compact_default(),
             project_view_mode: project_view_mode_default(),
-            project_library: None,
             unity_hub_access_method: UnityHubAccessMethod::default(),
-            unity_cli_path: None,
             recent_project_locations: Vec::new(),
             exclude_vpm_packages_from_backup: false,
             favorite_templates: vec![],
             last_used_template: None,
             libxml2_missing_action: Libxml2MissingAction::default(),
+            gpui: GpuiPreferences::default(),
+            other: Default::default(),
         }
     }
 }

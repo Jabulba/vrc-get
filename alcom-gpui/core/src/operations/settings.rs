@@ -274,6 +274,7 @@ pub async fn add_unity_installation(
     path: &str,
     unity_version: UnityVersion,
 ) -> Result<AddUnityInstallationOutcome, RustError> {
+    let _write = crate::state::database_write(io).await?;
     let mut connection = VccDatabaseConnection::connect(io).await?;
 
     for x in connection.get_unity_installations() {
@@ -300,7 +301,7 @@ pub(crate) async fn unity_cli_path(
     config: &GuiConfigState,
     io: &DefaultEnvironmentIo,
 ) -> std::io::Result<Option<String>> {
-    let path = config.get().unity_cli_path.clone();
+    let path = config.get().gpui.unity_cli_path.clone();
     if path.is_some() {
         return Ok(path);
     }
@@ -314,6 +315,7 @@ pub async fn remove_manual_unity(
     path: &str,
     version: &str,
 ) -> Result<(), RustError> {
+    let _write = crate::state::database_write(io).await?;
     let mut connection = VccDatabaseConnection::connect(io).await?;
     let editor = connection
         .get_unity_installations()
@@ -469,6 +471,155 @@ mod tests {
     use super::*;
     use crate::operations::test_util::temp_env;
     use vrc_get_vpm::version::UnityVersion;
+
+    #[tokio::test]
+    async fn a_late_preference_change_cannot_be_overwritten_by_a_window_save() {
+        let (dir, io) = temp_env();
+        let config = GuiConfigState::new_load(&io).await.unwrap();
+        let mut edit = config.load_mut().await.unwrap();
+        edit.window_size.width = 960;
+        let path = dir.path().join("vrc-get/gui-config.json");
+        std::fs::write(&path, r#"{"theme":"light","newOption":true}"#).unwrap();
+        assert_eq!(
+            edit.save().await.unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        set_backup_format(&config, "zip-store".into())
+            .await
+            .unwrap();
+        let reopened = GuiConfigState::new_load(&io).await.unwrap();
+        assert_eq!(reopened.get().theme, "light");
+        assert_eq!(reopened.get().other["newOption"], true);
+    }
+
+    #[tokio::test]
+    async fn external_edits_during_a_settings_save_are_kept_on_retry() {
+        let (dir, io) = temp_env();
+        let settings = SettingsState::new();
+        let mut draft = settings.load_mut(&io).await.unwrap();
+        draft.set_show_prerelease_packages(true);
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"projectBackupPath":"new-folder"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            draft.save().await.unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        set_show_prerelease_packages(&io, &settings, true)
+            .await
+            .unwrap();
+        let fresh = SettingsState::new();
+        let saved = fresh.load(&io).await.unwrap();
+        assert!(saved.show_prerelease_packages());
+        assert_eq!(saved.project_backup_path(), Some("new-folder"));
+    }
+
+    #[tokio::test]
+    async fn overlapping_preference_writes_keep_both_edits() {
+        let (_dir, io) = temp_env();
+        let first = GuiConfigState::new_load(&io).await.unwrap();
+        let second = GuiConfigState::new_load(&io).await.unwrap();
+        let (format, exclude) = tokio::join!(
+            set_backup_format(&first, "zip-store".into()),
+            set_exclude_vpm_packages_from_backup(&second, true),
+        );
+        format.unwrap();
+        exclude.unwrap();
+        let saved = GuiConfigState::new_load(&io).await.unwrap();
+        assert!(saved.get().exclude_vpm_packages_from_backup);
+        assert_eq!(saved.get().backup_format, "zip-store");
+    }
+
+    #[tokio::test]
+    async fn a_broken_native_file_does_not_prevent_startup_or_change_shared_preferences() {
+        let (dir, io) = temp_env();
+        let folder = dir.path().join("vrc-get");
+        std::fs::create_dir_all(&folder).unwrap();
+        let shared = folder.join("gui-config.json");
+        let native = folder.join("gpui-config.json");
+        let original = r#"{"theme":"light"}"#;
+        let broken = r#"{"projectLibrary":"#;
+        std::fs::write(&shared, original).unwrap();
+        std::fs::write(&native, broken).unwrap();
+
+        let state = GuiConfigState::new_load(&io).await.unwrap();
+        assert_eq!(state.get().theme, "light");
+        let mut edit = state.load_mut().await.unwrap();
+        edit.gpui.unity_cli_path = Some("/editors/cli".into());
+        edit.save().await.unwrap();
+        assert_eq!(std::fs::read_to_string(shared).unwrap(), original);
+        let saved = GuiConfigState::new_load(&io).await.unwrap();
+        assert_eq!(
+            saved.get().gpui.unity_cli_path.as_deref(),
+            Some("/editors/cli")
+        );
+        let backup = std::fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("gpui-config.json.bak.")
+            })
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(backup.path()).unwrap(), broken);
+    }
+
+    #[tokio::test]
+    async fn a_partial_shared_file_stays_in_place_until_the_other_writer_finishes() {
+        let (dir, io) = temp_env();
+        let path = dir.path().join("vrc-get/gui-config.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let partial = r#"{"theme":"#;
+        std::fs::write(&path, partial).unwrap();
+        let state = GuiConfigState::new_load(&io).await.unwrap();
+        assert!(set_backup_format(&state, "zip-store".into()).await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), partial);
+
+        std::fs::write(&path, r#"{"theme":"light"}"#).unwrap();
+        set_backup_format(&state, "zip-store".into()).await.unwrap();
+        assert_eq!(state.get().theme, "light");
+        assert_eq!(state.get().backup_format, "zip-store");
+    }
+
+    #[tokio::test]
+    async fn a_window_save_by_alcom_keeps_the_native_layout_and_cover_paths() {
+        let (dir, io) = temp_env();
+        let path = dir.path().join("vrc-get/gui-config.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Older GPUI builds stored these preferences in the shared file.
+        std::fs::write(
+            &path,
+            r#"{
+            "theme":"dark", "unityCliPath":"/editors/cli",
+            "projectLibrary":{"view":"Split","covers":{"Avatar":"sunset.png"}}
+        }"#,
+        )
+        .unwrap();
+        let config = GuiConfigState::new_load(&io).await.unwrap();
+
+        // ALCOM rewrites this file without the keys it doesn't recognize.
+        std::fs::write(
+            &path,
+            r#"{"theme":"light","windowSize":{"width":1100,"height":740}}"#,
+        )
+        .unwrap();
+        set_backup_format(&config, "zip-store".into())
+            .await
+            .unwrap();
+        let saved = GuiConfigState::new_load(&io).await.unwrap();
+        let saved = saved.get();
+        assert_eq!(saved.theme, "light");
+        assert_eq!(saved.backup_format, "zip-store");
+        let library = saved.gpui.project_library.as_ref().unwrap();
+        assert_eq!(library.view, crate::config::LibraryView::Split);
+        assert_eq!(library.covers["Avatar"], "sunset.png");
+        assert_eq!(saved.gpui.unity_cli_path.as_deref(), Some("/editors/cli"));
+    }
 
     #[tokio::test]
     async fn get_settings_reports_defaults_in_a_fresh_environment() {
@@ -763,14 +914,14 @@ mod tests {
         let selected = dir.path().join("My Unity CLI").to_str().unwrap().to_owned();
         {
             let mut guard = config.load_mut().await.unwrap();
-            guard.unity_cli_path = Some(selected.clone());
+            guard.gpui.unity_cli_path = Some(selected.clone());
             guard.save().await.unwrap();
         }
         let config = GuiConfigState::new_load(&io).await.unwrap();
         assert_eq!(unity_cli_path(&config, &io).await.unwrap(), Some(selected));
         {
             let mut guard = config.load_mut().await.unwrap();
-            guard.unity_cli_path = None;
+            guard.gpui.unity_cli_path = None;
             guard.save().await.unwrap();
         }
         assert_eq!(unity_cli_path(&config, &io).await.unwrap(), detected);

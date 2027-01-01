@@ -163,6 +163,8 @@
   "library.blue": "파란색",
   "library.change_cover": "표지 변경…",
   "library.choose_cover": "표지 선택…",
+  "library.close_alcom": "계속하려면 ALCOM을 닫으세요",
+  "library.close_alcom_detail": "두 앱이 같은 설정과 프로젝트 데이터베이스를 사용합니다. ALCOM을 닫으면 GPUI가 자동으로 다시 작동합니다.",
   "library.close_dialog": "대화 상자 닫기",
   "library.close_display_options": "표시 옵션 닫기",
   "library.close_sidebar": "사이드바 닫기",

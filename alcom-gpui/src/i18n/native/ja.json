@@ -163,6 +163,8 @@
   "library.blue": "ブルー",
   "library.change_cover": "カバー画像を変更…",
   "library.choose_cover": "カバー画像を選択…",
+  "library.close_alcom": "ALCOM を閉じてください",
+  "library.close_alcom_detail": "両方のアプリが同じ設定とプロジェクトデータベースを使います。ALCOM を閉じると、GPUI で作業を再開できます。",
   "library.close_dialog": "ダイアログを閉じる",
   "library.close_display_options": "表示オプションを閉じる",
   "library.close_sidebar": "サイドバーを閉じる",

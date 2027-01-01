@@ -50,14 +50,14 @@ impl ProjectsView {
             return;
         }
         let config = self.env.config.get();
-        let Some(version) = &config.pending_update_version else {
+        let Some(version) = &config.gpui.pending_update_version else {
             return;
         };
         if version == &self.app_version {
             self.updates.beta = config.release_channel == "beta";
             self.show_update(UpdateFlow::Complete, cx);
         }
-        self.write_preferences(cx, |c| c.pending_update_version = None);
+        self.write_preferences(cx, |c| c.gpui.pending_update_version = None);
     }
 
     fn show_update(&mut self, state: UpdateFlow, cx: &mut Context<Self>) {
@@ -248,7 +248,7 @@ impl ProjectsView {
             let saved = runtime
                 .spawn(async move {
                     let mut cfg = config.load_mut().await?;
-                    cfg.pending_update_version = Some(target);
+                    cfg.gpui.pending_update_version = Some(target);
                     cfg.save().await
                 })
                 .await;

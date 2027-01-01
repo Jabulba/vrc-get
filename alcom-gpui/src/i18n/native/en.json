@@ -163,6 +163,8 @@
   "library.blue": "Blue",
   "library.change_cover": "Change cover…",
   "library.choose_cover": "Choose cover…",
+  "library.close_alcom": "Close ALCOM to continue",
+  "library.close_alcom_detail": "Both apps use the same settings and project database. GPUI will resume when you close ALCOM.",
   "library.close_dialog": "Close dialog",
   "library.close_display_options": "Close display options",
   "library.close_sidebar": "Close sidebar",

@@ -14,6 +14,51 @@ fn reminder_dot(ink: gpui::Rgba, right: f32) -> Div {
 }
 
 impl ProjectsView {
+    pub(in crate::projects_view) fn profile_busy_notice(&self, window: &Window) -> Div {
+        let (c, _) = self.library_metrics(window);
+        let title = self.language.ui("library.close_alcom");
+        let detail = self.language.ui("library.close_alcom_detail");
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(24.))
+            .bg(c.base)
+            .child(
+                div()
+                    .id("profile-busy")
+                    .debug_selector(|| "profile-busy".into())
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("{title}. {detail}"))
+                    .w_full()
+                    .max_w(px(440.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .bg(c.card)
+                    .border_1()
+                    .border_color(c.border)
+                    .rounded(px(16.))
+                    .p(px(28.))
+                    .child(mark(Icon::LockKeyhole, 26., c.accent))
+                    .child(
+                        div()
+                            .text_color(c.text)
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_color(c.sub)
+                            .text_size(px(14.))
+                            .line_height(px(21.))
+                            .child(detail),
+                    ),
+            )
+    }
+
     pub(in crate::projects_view) fn library_metrics(&self, window: &Window) -> (Palette, Size) {
         let theme = self.theme_state.theme();
         (

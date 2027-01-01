@@ -163,6 +163,8 @@
   "library.blue": "Blau",
   "library.change_cover": "Titelbild ändern…",
   "library.choose_cover": "Titelbild auswählen…",
+  "library.close_alcom": "Schließe ALCOM, um fortzufahren",
+  "library.close_alcom_detail": "Beide Apps nutzen dieselben Einstellungen und dieselbe Projektdatenbank. Sobald du ALCOM schließt, kannst du in GPUI weiterarbeiten.",
   "library.close_dialog": "Dialog schließen",
   "library.close_display_options": "Anzeigeoptionen schließen",
   "library.close_sidebar": "Seitenleiste schließen",

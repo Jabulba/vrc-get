@@ -345,6 +345,28 @@ fn environment_variables_dialog_ops_follow_the_old_reorderable_list() {
 }
 
 #[test]
+fn saving_a_preference_keeps_changes_from_another_session() {
+    let (env, _dir, runtime) = test_env();
+    let mut other = env.clone();
+    other.config =
+        std::sync::Arc::new(runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap());
+    let mut first = screen_with(env.clone(), empty_data());
+    let mut second = screen_with(other, empty_data());
+
+    first.set_backup_format("zip-store".to_string());
+    settle_writes(&mut first, &runtime);
+    let before = runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap();
+    assert_eq!(before.get().backup_format, "zip-store");
+
+    second.set_theme("dark".to_string());
+    settle_writes(&mut second, &runtime);
+
+    let saved = runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap();
+    assert_eq!(saved.get().theme, "dark");
+    assert_eq!(saved.get().backup_format, "zip-store");
+}
+
+#[test]
 fn settings_round_trip_is_visible_after_reload() {
     let (env, dir, runtime) = test_env();
     let io_root = dir.path().to_path_buf();

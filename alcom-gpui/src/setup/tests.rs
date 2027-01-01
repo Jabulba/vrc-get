@@ -421,12 +421,12 @@ fn resume_distinguishes_legacy_completion_from_pending_review() {
         SetupNav::resume(&config, true).unwrap().page,
         Some(SetupPage::SystemSetting)
     );
-    config.setup_wizard_progress = Some(config.setup_process_progress);
+    config.gpui.setup_wizard_progress = Some(config.setup_process_progress);
     assert_eq!(
         SetupNav::resume(&config, false).unwrap().page,
         Some(SetupPage::Unity)
     );
-    config.setup_wizard_progress = Some(flags);
+    config.gpui.setup_wizard_progress = Some(flags);
     assert_eq!(SetupNav::resume(&config, false).unwrap().page, None);
     assert_eq!(
         SetupNav::resume(&config, true).unwrap().page,

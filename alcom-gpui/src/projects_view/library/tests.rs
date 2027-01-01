@@ -15,6 +15,44 @@ fn library_view(env: AppEnv) -> ProjectsView {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+async fn closing_alcom_resumes_the_library_with_current_preferences(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, _runtime) = test_env();
+    let (active, changes) = tokio::sync::watch::channel(true);
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut view = library_view(env);
+        view.watch_profile(changes, cx);
+        view
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("profile-busy").is_some());
+    assert!(
+        cx.debug_bounds("project-/home/tester/Projects/AvatarWorld")
+            .is_none()
+    );
+    std::fs::write(
+        dir.path().join("vrc-get/gui-config.json"),
+        r#"{"theme":"light","language":"de","guiCompact":true}"#,
+    )
+    .unwrap();
+    active.send(false).unwrap();
+    drive_until(cx, "GPUI resumed", |cx| {
+        view.read_with(cx, |v, _| !v.profile_paused && v.refresh_task.is_none())
+    });
+    assert!(cx.debug_bounds("profile-busy").is_none());
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.theme_mode(), ThemeMode::Light);
+        assert!(v.theme_state.compact());
+        assert_eq!(v.language, Language::De);
+    });
+
+    active.send(true).unwrap();
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("profile-busy").is_some());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 async fn library_updates_modification_times_while_open(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (env, _dir, _runtime) = test_env();
@@ -297,6 +335,7 @@ async fn picker_validates_and_persists_a_local_cover(cx: &mut TestAppContext) {
     drive_until(cx, "the list preference", |_| {
         env.config
             .get()
+            .gpui
             .project_library
             .as_ref()
             .is_some_and(|p| p.view == LibraryView::List)
@@ -317,13 +356,14 @@ async fn picker_validates_and_persists_a_local_cover(cx: &mut TestAppContext) {
     drive_until(cx, "the validated cover", |_| {
         env.config
             .get()
+            .gpui
             .project_library
             .as_ref()
             .is_some_and(|p| p.covers.contains_key(path))
     });
     let reloaded = runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap();
     let config = reloaded.get();
-    let saved = config.project_library.as_ref().unwrap();
+    let saved = config.gpui.project_library.as_ref().unwrap();
     assert!(saved.collapsed && !saved.hide_covers);
     assert_eq!(saved.view, LibraryView::List);
     assert_eq!(config.project_view_mode, "List");
@@ -332,6 +372,7 @@ async fn picker_validates_and_persists_a_local_cover(cx: &mut TestAppContext) {
     drive_until(cx, "removing the cover", |_| {
         env.config
             .get()
+            .gpui
             .project_library
             .as_ref()
             .unwrap()
@@ -481,7 +522,7 @@ async fn rapid_preference_writes_preserve_other_fields_and_the_latest_choice(
     let config = runtime.block_on(GuiConfigState::new_load(&env.io)).unwrap();
     let saved = config.get();
     view.read_with(cx, |v, _| {
-        assert_eq!(saved.project_library.as_ref(), Some(&v.library.prefs));
+        assert_eq!(saved.gpui.project_library.as_ref(), Some(&v.library.prefs));
         assert_eq!(saved.project_sorting, v.sorting());
         assert_eq!(saved.theme, ThemeMode::Light.as_str());
         assert_eq!(saved.project_view_mode, "List");

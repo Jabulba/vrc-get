@@ -268,7 +268,7 @@ impl ProjectsView {
 
     fn store_preferences(&mut self, cx: &mut Context<Self>) {
         let prefs = self.library.prefs.clone();
-        self.write_preferences(cx, move |config| config.project_library = Some(prefs));
+        self.write_preferences(cx, move |config| config.gpui.project_library = Some(prefs));
     }
 
     fn apply_library_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {

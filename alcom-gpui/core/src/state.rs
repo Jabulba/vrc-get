@@ -10,6 +10,7 @@
 mod changes;
 mod config;
 mod packages;
+mod profile;
 mod settings;
 mod templates;
 mod unity;
@@ -18,6 +19,8 @@ mod updater;
 pub use changes::*;
 pub use config::*;
 pub use packages::*;
+pub use profile::{alcom_running, watch_alcom};
+pub(crate) use profile::{check_available, database_write};
 pub use settings::*;
 pub use templates::*;
 pub use unity::*;

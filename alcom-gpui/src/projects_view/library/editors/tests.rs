@@ -119,7 +119,7 @@ async fn failed_discovery_leaves_the_reminder_and_allows_retry(cx: &mut TestAppC
     runtime.block_on(async {
         let mut config = env.config.load_mut().await.unwrap();
         config.unity_hub_access_method = UnityHubAccessMethod::CallCli;
-        config.unity_cli_path = Some(dir.path().join("missing").to_str().unwrap().to_owned());
+        config.gpui.unity_cli_path = Some(dir.path().join("missing").to_str().unwrap().to_owned());
         config.save().await.unwrap();
     });
     let (view, cx) = open(&env, cx);

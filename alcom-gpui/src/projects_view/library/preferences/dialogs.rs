@@ -73,7 +73,7 @@ impl ProjectsView {
         self.settings_job(
             async move {
                 let mut guard = config.load_mut().await?;
-                guard.unity_cli_path = path;
+                guard.gpui.unity_cli_path = path;
                 guard.save().await?;
                 Ok(())
             },

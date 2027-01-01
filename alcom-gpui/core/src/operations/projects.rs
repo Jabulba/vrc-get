@@ -280,6 +280,13 @@ fn sync_with_real_project_background(
                     }
                 };
 
+            let _write = match crate::state::database_write(&io).await {
+                Ok(write) => write,
+                Err(e) => {
+                    log::warn!("Skipped project metadata refresh: {e}");
+                    return;
+                }
+            };
             let mut projects = match ProjectManagement::start_no_migration(&io).await {
                 Ok(connection) => connection,
                 Err(e) => {
@@ -399,9 +406,9 @@ pub async fn get_projects(
     io: &DefaultEnvironmentIo,
     listener: Arc<dyn ProjectListListener>,
 ) -> Result<TauriProjects, RustError> {
-    let settings_mut = settings.extern_mutation().await;
+    let edit = settings.project_edit(io).await?;
     let management = ProjectManagement::start(io).await?;
-    settings_mut.finish();
+    drop(edit);
 
     info!("fetching projects");
 
@@ -441,7 +448,7 @@ pub async fn fix_project_list_mismatch(
     paths_to_remove_projects_from_litedb: &[String],
     paths_to_remove_projects_from_sqlite: &[String],
 ) -> Result<(), RustError> {
-    let settings_mut = settings.extern_mutation().await;
+    let edit = settings.project_edit(io).await?;
     let mut management = ProjectManagement::start(io).await?;
     management
         .fix_project_list_mismatch(
@@ -463,7 +470,7 @@ pub async fn fix_project_list_mismatch(
                 .collect::<Vec<_>>(),
         )
         .await?;
-    settings_mut.finish();
+    drop(edit);
     Ok(())
 }
 
@@ -501,7 +508,7 @@ pub async fn add_projects_from_paths(
     };
 
     {
-        let settings_mut = settings.extern_mutation().await;
+        let edit = settings.project_edit(io).await?;
         let mut projects = ProjectManagement::start(io).await?;
 
         if unity_projects.iter().any(|p| {
@@ -512,7 +519,7 @@ pub async fn add_projects_from_paths(
             return Ok(AddProjectsOutcome::AlreadyAdded);
         }
         projects.add_projects(&unity_projects).await?;
-        settings_mut.finish();
+        drop(edit);
     }
 
     Ok(AddProjectsOutcome::Successful)
@@ -537,12 +544,12 @@ pub async fn remove_project(
 ) -> Result<TauriRemoveProjectResult, RustError> {
     if directory {
         let project = {
-            let settings_mut = settings.extern_mutation().await;
+            let edit = settings.project_edit(io).await?;
             let projects = ProjectManagement::start(io).await?;
             let Some(project) = projects.find_project(project_path)? else {
                 return Err(RustError::unrecoverable_str("project not found"));
             };
-            settings_mut.finish();
+            drop(edit);
             project
         };
 
@@ -557,7 +564,7 @@ pub async fn remove_project(
         }
         info!("removed project directory: {path}");
 
-        let settings_mut = settings.extern_mutation().await;
+        let edit = settings.project_edit(io).await?;
         let mut projects = ProjectManagement::start(io).await?;
         let Some(project) = projects.find_project(project_path)? else {
             // if project is removed while trashing, ignore
@@ -566,11 +573,11 @@ pub async fn remove_project(
         projects
             .remove_projects(std::slice::from_ref(&project))
             .await?;
-        settings_mut.finish();
+        drop(edit);
 
         Ok(TauriRemoveProjectResult::Successful)
     } else {
-        let settings_mut = settings.extern_mutation().await;
+        let edit = settings.project_edit(io).await?;
         let mut projects = ProjectManagement::start(io).await?;
         let Some(project) = projects.find_project(project_path)? else {
             return Err(RustError::unrecoverable_str("project not found"));
@@ -579,7 +586,7 @@ pub async fn remove_project(
         projects
             .remove_projects(std::slice::from_ref(&project))
             .await?;
-        settings_mut.finish();
+        drop(edit);
 
         Ok(TauriRemoveProjectResult::Successful)
     }
@@ -775,12 +782,12 @@ where
 
     let unity_project = load_project(new_path.to_string()).await?;
 
-    let settings_mut = settings.extern_mutation().await;
+    let edit = settings.project_edit(io).await?;
     let mut projects = ProjectManagement::start(io).await?;
     projects
         .add_projects(std::slice::from_ref(&unity_project))
         .await?;
-    settings_mut.finish();
+    drop(edit);
 
     Ok(new_path.to_string())
 }
@@ -791,6 +798,7 @@ pub async fn set_favorite_project(
     project_path: &str,
     favorite: bool,
 ) -> Result<(), RustError> {
+    let _write = crate::state::database_write(io).await?;
     let mut projects = ProjectManagement::start_no_migration(io).await?;
     if !projects.set_favorite(project_path, favorite).await? {
         return Err(RustError::unrecoverable_str("project not found"));
@@ -1058,12 +1066,12 @@ pub async fn create_project(
     let packages = packages.load_fully(settings, io, http, config).await?;
 
     // add the project to listing
-    let settings_mut = settings.extern_mutation().await;
+    let edit = settings.project_edit(io).await?;
     let mut projects = ProjectManagement::start(io).await?;
     projects
         .add_projects(std::slice::from_ref(&unity_project))
         .await?;
-    settings_mut.finish();
+    drop(edit);
 
     {
         let installer = PackageInstaller::new(io, Some(http));
@@ -1091,6 +1099,31 @@ mod tests {
 
     fn noop_listener() -> Arc<dyn ProjectListListener> {
         Arc::new(NoopListener)
+    }
+
+    #[tokio::test]
+    async fn refreshing_the_project_list_does_not_undo_another_sessions_settings() {
+        let (dir, io) = temp_env();
+        let project = create_test_project(dir.path(), "Sample").await;
+        let library = SettingsState::new();
+        let preferences = SettingsState::new();
+        let config = GuiConfigState::new_load(&io).await.unwrap();
+        add_projects_from_paths(&library, &io, vec![path_str(&project)])
+            .await
+            .unwrap();
+        let (refresh, change) = tokio::join!(
+            get_projects(&library, &io, noop_listener()),
+            crate::operations::settings::set_show_prerelease_packages(&io, &preferences, true),
+        );
+        refresh.unwrap();
+        change.unwrap();
+        let reopened = SettingsState::new();
+        let projects = get_projects(&reopened, &io, noop_listener()).await.unwrap();
+        assert_eq!(projects.projects()[0].path(), path_str(&project));
+        let saved = crate::operations::settings::get_settings(&reopened, &config, &io)
+            .await
+            .unwrap();
+        assert!(saved.show_prerelease_packages);
     }
 
     #[tokio::test]

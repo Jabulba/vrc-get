@@ -264,7 +264,7 @@ impl ProjectsView {
                     this.write_preferences(cx, move |config| {
                         config.gui_compact = false;
                         config.theme = ThemeMode::Dark.as_str().into();
-                        config.project_library = Some(prefs);
+                        config.gpui.project_library = Some(prefs);
                     });
                     cx.notify();
                 })),

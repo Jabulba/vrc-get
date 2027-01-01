@@ -386,6 +386,7 @@ pub async fn apply_pending_changes(
     project_path: String,
     changes_version: u32,
 ) -> Result<(), RustError> {
+    crate::state::check_available()?;
     let Some(mut changes) = changes.get_versioned(changes_version) else {
         return Err(RustError::unrecoverable_str("changes version mismatch"));
     };
@@ -443,6 +444,7 @@ pub async fn migrate_vrc_unity(
             TauriMigrateVrcUnityVersion::Unity6000_0 => UnityMigration::UNITY_6000_0,
         };
 
+        crate::state::check_available()?;
         unity_project
             .migrate_unity(migration, packages.collection(), &installer)
             .await?;
@@ -484,6 +486,7 @@ pub async fn migrate_project_to_vpm_with_packages(
     let mut unity_project = load_project(project_path).await?;
     let installer = PackageInstaller::new(io, Some(http));
 
+    crate::state::check_available()?;
     unity_project
         .migrate_vpm(packages, &installer, settings.show_prerelease_packages())
         .await?;
@@ -502,6 +505,7 @@ async fn sync_migrated_project(io: &DefaultEnvironmentIo, path: &Path) -> Result
     if let Some(info) =
         ValidRealProjectInformation::load_from_fs(io, path.to_string_lossy().into_owned()).await?
     {
+        let _write = crate::state::database_write(io).await?;
         ProjectManagement::start_no_migration(io)
             .await?
             .sync_with_real_projects_information(RealProjectInformation::Valid(info))
@@ -531,6 +535,7 @@ pub async fn set_custom_unity_args(
     project_path: String,
     args: Option<Vec<String>>,
 ) -> Result<bool, RustError> {
+    crate::state::check_available()?;
     let mut projects = ProjectManagement::start_no_migration(io).await?;
     Ok(projects
         .set_custom_unity_args(&project_path, args.as_deref())
@@ -556,6 +561,7 @@ pub async fn set_unity_path(
     project_path: String,
     unity_path: Option<String>,
 ) -> Result<bool, RustError> {
+    crate::state::check_available()?;
     let mut projects = ProjectManagement::start_no_migration(io).await?;
     Ok(projects
         .set_unity_path(&project_path, unity_path.as_deref())
@@ -567,6 +573,7 @@ pub async fn clear_display_name(
     io: &DefaultEnvironmentIo,
     project_path: String,
 ) -> Result<bool, RustError> {
+    crate::state::check_available()?;
     let mut projects = ProjectManagement::start_no_migration(io).await?;
     let success = projects.set_display_name(&project_path, None).await?;
     if success {
@@ -583,6 +590,7 @@ pub async fn set_display_name(
     project_path: String,
     display_name: String,
 ) -> Result<bool, RustError> {
+    crate::state::check_available()?;
     let mut projects = ProjectManagement::start_no_migration(io).await?;
     let success = projects
         .set_display_name(&project_path, Some(&display_name))

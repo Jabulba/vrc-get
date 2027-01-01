@@ -193,6 +193,7 @@ enum InputTarget {
 /// The root view: the projects-list screen (shell, navbar, list, dialogs).
 pub struct ProjectsView {
     env: AppEnv,
+    profile_paused: bool,
     listener: Arc<ViewListListener>,
     /// The listener's receiver half, drained by a task started with the
     /// first refresh (ticket #013).
@@ -311,6 +312,128 @@ pub struct ProjectsView {
 }
 
 impl ProjectsView {
+    fn startup_setup(env: &AppEnv) -> Option<SetupScreen> {
+        let config = env.config.clone();
+        let current = config.get();
+        let progress = current.setup_process_progress;
+        if current.gpui.setup_wizard_progress.is_none()
+            && SetupPage::migrate_setup_process_progress(progress) != progress
+        {
+            let migrated = env.tokio.block_on(async {
+                let mut guard = config.load_mut().await?;
+                guard.setup_process_progress |= SetupPage::Unity.as_flag();
+                guard.save().await
+            });
+            if let Err(err) = migrated {
+                log::error!("the setup-progress migration failed: {err}");
+            }
+        }
+        let vpm_home_folder = env.io.resolve(Path::new("")).to_string_lossy().into_owned();
+        let global = crate::settings_surface::global_info(&vpm_home_folder);
+        SetupScreen::startup(env.clone(), global)
+    }
+
+    pub(crate) fn watch_profile(
+        &mut self,
+        mut alcom: tokio::sync::watch::Receiver<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut open = *alcom.borrow_and_update();
+        self.set_profile_busy(open, cx);
+        let env = self.env.clone();
+        cx.spawn(async move |view, cx| {
+            while alcom.changed().await.is_ok() {
+                let active = *alcom.borrow_and_update();
+                if active == open {
+                    continue;
+                }
+                if !active {
+                    let config = env.config.clone();
+                    if let Ok(Err(error)) =
+                        env.tokio.spawn(async move { config.reload().await }).await
+                    {
+                        log::error!("Could not reload ALCOM preferences: {error}");
+                    }
+                    if *alcom.borrow() {
+                        continue;
+                    }
+                }
+                open = active;
+                if view
+                    .update(cx, |view, cx| view.set_profile_busy(open, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn set_profile_busy(&mut self, active: bool, cx: &mut Context<Self>) {
+        let was_paused = std::mem::replace(&mut self.profile_paused, active);
+        cx.notify();
+        if active {
+            // An install plan is only valid for the project we just read.
+            // Let an apply that already touched files finish its cleanup.
+            if let Some(manage) = self.manage.as_mut() {
+                manage.cancel_operation(cx);
+                if manage.op.is_none() {
+                    self.env.changes.clear_cache();
+                }
+            }
+            return;
+        }
+
+        if was_paused {
+            let config = self.env.config.get();
+            self.language = Language::language_for_code(&config.language);
+            self.theme_state.set_mode(ThemeMode::parse(&config.theme));
+            self.theme_state.set_compact(config.gui_compact);
+            self.sorting = listing::parse_sorting(&config.project_sorting);
+            self.env.packages.clear_cache();
+            if let Some(settings) = self.settings_form_mut() {
+                *settings.language_mut() = config.language.clone();
+                *settings.theme_mut() = config.theme.clone();
+                settings.load();
+            }
+            if let Some(packages) = self.packages.as_mut() {
+                packages.load_tab();
+            }
+            if let Some(manage) = self.manage.as_mut()
+                && manage.op.is_none()
+            {
+                manage.load(cx);
+            }
+        }
+        if matches!(self.state, ProjectListState::NotLoaded) {
+            if was_paused {
+                self.setup = Self::startup_setup(&self.env);
+            }
+            self.watch_editor_installations(cx);
+            self.confirm_installed_update(cx);
+        }
+        self.refresh(cx);
+        // Subscribe before the delayed startup scan. A scan skipped because
+        // ALCOM opened in the meantime will run after the next resume.
+        let env = self.env.clone();
+        self.env.tokio.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if alcom_core::state::alcom_running() {
+                return;
+            }
+            match env
+                .unity_hub_update
+                .update(&env.settings, &env.config, &env.io)
+                .await
+            {
+                Ok(true) => log::info!("finished updating unity from unity hub"),
+                Ok(false) => log::info!("Unity Hub not found"),
+                Err(err) => log::error!("failed to update unity from unity hub: {err}"),
+            }
+        });
+    }
+
     pub fn new(env: AppEnv) -> Self {
         let (listener_tx, listener_rx) = tokio::sync::mpsc::unbounded_channel();
         let (language_code, theme_setting, sorting, gui_compact) = {
@@ -323,39 +446,25 @@ impl ProjectsView {
             )
         };
 
-        // Startup routing (the old `start.rs::open_main`): the Unity-page
-        // migration persists before the window exists, then the wizard
-        // opens on the first unfinished page — or nothing (the projects
-        // list) when every page is finished. The old code aborts startup
-        // when the migration's save fails; here the failure only loses
-        // the persistence (the routing uses the migrated flags either
-        // way).
-        let setup = {
-            let config = env.config.clone();
-            let current = config.get();
-            let progress = current.setup_process_progress;
-            if current.setup_wizard_progress.is_none()
-                && SetupPage::migrate_setup_process_progress(progress) != progress
-            {
-                let migrated = env.tokio.block_on(async {
-                    let mut guard = config.load_mut().await?;
-                    guard.setup_process_progress |= SetupPage::Unity.as_flag();
-                    guard.save().await
-                });
-                if let Err(err) = migrated {
-                    log::error!("the setup-progress migration failed: {err}");
-                }
-            }
-            let vpm_home_folder = env.io.resolve(Path::new("")).to_string_lossy().into_owned();
-            let global = crate::settings_surface::global_info(&vpm_home_folder);
-            SetupScreen::startup(env.clone(), global)
+        let profile_paused = alcom_core::state::alcom_running();
+        let setup = if profile_paused {
+            None
+        } else {
+            Self::startup_setup(&env)
         };
 
         let updater_service = Arc::new(UpdaterService::from_app_env(&env));
-        let library =
-            library::Library::new(env.config.get().project_library.clone().unwrap_or_default());
+        let library = library::Library::new(
+            env.config
+                .get()
+                .gpui
+                .project_library
+                .clone()
+                .unwrap_or_default(),
+        );
         Self {
             library,
+            profile_paused,
             language: Language::language_for_code(&language_code),
             theme_state: ThemeState::new(
                 ThemeMode::parse(&theme_setting),
@@ -3888,6 +3997,9 @@ impl ProjectsView {
 impl Render for ProjectsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = self.library.navigation.root(window, cx);
+        if self.profile_paused {
+            return self.profile_busy_notice(window).track_focus(&root);
+        }
         self.collect_unity_targets(window, cx);
         // The one-time OS-appearance observation — the old UI's
         // `prefers-color-scheme` tracking under the `.system` theme class.

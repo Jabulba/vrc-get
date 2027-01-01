@@ -416,7 +416,7 @@ impl Page {
                 None,
                 cx,
             ));
-            if v.env.config.get().unity_cli_path.is_some() {
+            if v.env.config.get().gpui.unity_cli_path.is_some() {
                 hub.push(
                     Row::new(
                         self.c.language.ui("settings.cli_discovery"),

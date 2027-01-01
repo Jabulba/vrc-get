@@ -188,6 +188,7 @@ dependencies = [
  "wmi",
  "x11rb 0.14.0",
  "yoke",
+ "zbus 5.19.0",
 ]
 
 [[package]]

@@ -163,6 +163,8 @@
   "library.blue": "Azul",
   "library.change_cover": "Cambiar portada…",
   "library.choose_cover": "Elegir portada…",
+  "library.close_alcom": "Cierra ALCOM para continuar",
+  "library.close_alcom_detail": "Ambas aplicaciones comparten la configuración y la base de datos de proyectos. GPUI se reanudará cuando cierres ALCOM.",
   "library.close_dialog": "Cerrar diálogo",
   "library.close_display_options": "Cerrar opciones de visualización",
   "library.close_sidebar": "Cerrar barra lateral",
