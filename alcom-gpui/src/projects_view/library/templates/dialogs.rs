@@ -183,13 +183,19 @@ impl ProjectsView {
         let env = self.env.clone();
         self.template_job(
             data::import_selected(env, items.clone()),
-            |v, (n, id), cx| {
-                v.reload_templates(id, cx);
-                v.push_toast(
-                    ToastKind::Success,
-                    v.language.quantity("templates.imported", n),
-                    cx,
-                );
+            |v, report, cx| {
+                v.reload_templates(report.first_id, cx);
+                if report.count > 0 {
+                    v.push_toast(
+                        ToastKind::Success,
+                        v.language.quantity("templates.imported", report.count),
+                        cx,
+                    );
+                }
+                if let Some((choices, message)) = report.retry {
+                    v.library.templates.modal = Some(Modal::Import(choices));
+                    v.push_toast(ToastKind::Error, message, cx);
+                }
             },
             cx,
         );
@@ -461,9 +467,10 @@ impl ProjectsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut list = panel(c);
-        let catalog = self.library.templates.catalog.as_ref().unwrap();
+        // A conflict can return the review while the catalog refreshes.
+        let catalog = self.library.templates.catalog.as_ref();
         for (index, item) in items.iter().enumerate() {
-            let base = catalog.entries.get(&item.base);
+            let base = catalog.and_then(|c| c.entries.get(&item.base));
             let (status, ink) = if item.data.is_none() {
                 (c.language.ui("repositories.skipped"), c.dim)
             } else if item.existing.is_some() {
@@ -477,7 +484,7 @@ impl ProjectsView {
                 Some(old) if old != &item.name => format!("{old} → {}", item.name),
                 _ => item.name.clone(),
             };
-            let old = item.id.as_ref().and_then(|id| catalog.entries.get(id));
+            let old = item.id.as_ref().and_then(|id| catalog?.entries.get(id));
             let detail = if let Some(e) = old {
                 format!(
                     "{} → {}",

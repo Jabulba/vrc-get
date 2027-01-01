@@ -280,38 +280,77 @@ async fn installed_templates(env: &AppEnv) -> HashMap<String, (PathBuf, AlcomTem
         .collect()
 }
 
-/// Save exactly the bytes reviewed, and never turn a new import into a
-/// replacement because another window imported the same ID in the meantime.
+#[derive(Default)]
+pub(crate) struct ImportReport {
+    pub count: usize,
+    pub first_id: Option<String>,
+    pub retry: Option<(Vec<Candidate>, String)>,
+}
+
+/// Check the whole selection before writing. A destination that changed
+/// during review needs a new decision, even if it is the last item.
 pub(crate) async fn import_selected(
     env: AppEnv,
-    choices: Vec<Candidate>,
-) -> anyhow::Result<(usize, Option<String>)> {
+    mut choices: Vec<Candidate>,
+) -> anyhow::Result<ImportReport> {
     let installed = installed_templates(&env).await;
-    let mut count = 0;
-    let mut first = None;
-    for item in choices.into_iter().filter(|i| i.selected) {
-        let Some(data) = item.data else { continue };
-        let existing = item
-            .id
-            .as_ref()
-            .and_then(|id| installed.get(id))
-            .map(|(path, _)| path);
-        anyhow::ensure!(
-            item.existing.as_ref() == existing,
-            env.language()
-                .ui("templates.template_list_changed_review_selection_again")
-        );
-        if let Some(path) = existing {
-            env.io.write_sync(path, &data).await?;
-        } else {
-            save_template_file(&env.io, &item.name, &data).await?;
+    let mut changed = false;
+    for item in &mut choices {
+        if item.data.is_none() {
+            continue;
         }
-        if count == 0 {
-            first = item.id;
+        let current = item.id.as_ref().and_then(|id| installed.get(id));
+        let path = current.map(|(path, _)| path);
+        if item.existing.as_ref() != path {
+            changed |= item.selected;
+            item.selected = false;
+            item.existing = path.cloned();
+            item.previous = current.map(|(_, entry)| entry.display_name.clone());
         }
-        count += 1;
     }
-    Ok((count, first))
+    if changed {
+        let message = env
+            .language()
+            .ui("templates.template_list_changed_review_selection_again");
+        return Ok(ImportReport {
+            retry: Some((choices, message.into())),
+            ..Default::default()
+        });
+    }
+
+    let mut report = ImportReport::default();
+    let mut pending = choices.into_iter();
+    let mut remaining = Vec::new();
+    while let Some(item) = pending.next() {
+        if !item.selected {
+            remaining.push(item);
+            continue;
+        }
+        let Some(data) = &item.data else { continue };
+        let result = if let Some(path) = &item.existing {
+            env.io.write_sync(path, data).await
+        } else {
+            save_template_file(&env.io, &item.name, data)
+                .await
+                .map(|_| ())
+        };
+        if let Err(error) = result {
+            let message = format!("{}\n{error}", item.name);
+            if report.count == 0 {
+                anyhow::bail!(message);
+            }
+            // Keep the reviewed bytes for retry, excluding successful writes.
+            remaining.push(item);
+            remaining.extend(pending);
+            report.retry = Some((remaining, message));
+            break;
+        }
+        if report.count == 0 {
+            report.first_id = item.id;
+        }
+        report.count += 1;
+    }
+    Ok(report)
 }
 
 pub(crate) struct Export {

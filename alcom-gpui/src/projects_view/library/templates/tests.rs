@@ -267,6 +267,74 @@ async fn opening_templates_then_a_link_waits_for_review_and_respects_cancel(
     assert_eq!(installed[0].1.id.as_deref(), Some(LIGHTING));
 }
 
+#[gpui::test]
+async fn retrying_an_import_skips_files_that_already_saved(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let root = dir.path();
+    let original = root.join(runtime.block_on(seed(&env, root)));
+    let permissions = fs::metadata(&original).unwrap().permissions();
+    let mut protected = permissions.clone();
+    protected.set_readonly(true);
+    fs::set_permissions(&original, protected).unwrap();
+    if fs::OpenOptions::new().write(true).open(&original).is_ok() {
+        // A privileged test runner can still write to a read-only file.
+        fs::set_permissions(&original, permissions).unwrap();
+        return;
+    }
+    let paths = [("studio.day", "Day"), (LIGHTING, "Evening")].map(|(id, name)| {
+        let path = root.join(format!("{name}.alcomtemplate"));
+        fs::write(&path, definition(id, name).to_string()).unwrap();
+        path.to_string_lossy().into_owned()
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.deliver_cli_args(cx, paths.into());
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    drive_until(cx, "review", |cx| {
+        view.read_with(cx, |v, _| {
+            matches!(v.library.templates.modal, Some(Modal::Import(_)))
+        })
+    });
+    let click = |cx: &mut gpui::VisualTestContext, name| {
+        let button = cx.debug_bounds(name).unwrap().center();
+        cx.simulate_click(button, Modifiers::default());
+        cx.run_until_parked();
+    };
+    click(cx, "incoming-template-1");
+    click(cx, "apply-template-import");
+    drive_until(cx, "read-only error", |cx| {
+        view.read_with(cx, |v, _| {
+            v.toasts.iter().any(|t| t.kind == ToastKind::Error)
+        })
+    });
+    fs::set_permissions(&original, permissions).unwrap();
+    view.read_with(cx, |v, _| {
+        let Some(Modal::Import(items)) = &v.library.templates.modal else {
+            panic!()
+        };
+        assert_eq!(items.len(), 1);
+        assert!(items[0].selected && items[0].name == "Evening");
+        assert!(v.toasts.iter().any(|t| t.title == "Imported 1 template"));
+    });
+    click(cx, "apply-template-import");
+    drive_until(cx, "retry", |cx| {
+        view.read_with(cx, |v, _| {
+            v.library.templates.modal.is_none() && v.library.templates.work.is_none()
+        })
+    });
+    let installed = runtime.block_on(alcom_core::templates::load_alcom_templates(&env.io));
+    assert_eq!(installed.len(), 2);
+    assert_eq!(
+        fs::read_to_string(original).unwrap(),
+        definition(LIGHTING, "Evening").to_string()
+    );
+}
+
 /// Simulate choosing files, including a replacement, an unreadable template
 /// and a duplicate. Only the selection reviewed by the user may reach disk.
 #[gpui::test]
@@ -352,6 +420,34 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
         .debug_bounds("apply-template-import")
         .map(|b| b.center())
         .unwrap_or(point(px(900.), px(795.)));
+    // A second import claims the last ID while the review is open. Neither
+    // the new file nor the earlier replacement should have reached disk.
+    let forest = runtime
+        .block_on(alcom_core::templates::save_template_file(
+            &env.io,
+            "Other forest",
+            definition("studio.forest", "Other forest")
+                .to_string()
+                .as_bytes(),
+        ))
+        .unwrap();
+    cx.simulate_click(apply, Modifiers::default());
+    settle(cx);
+    assert_eq!(fs::read(&original).unwrap(), before);
+    let installed = runtime.block_on(alcom_core::templates::load_alcom_templates(&env.io));
+    assert_eq!(installed.len(), 2);
+    assert!(root.join(forest).exists());
+    view.update(cx, |v, cx| {
+        let Some(Modal::Import(choices)) = &mut v.library.templates.modal else {
+            panic!("the conflict should return to the review")
+        };
+        assert!(choices[0].selected && choices[1].selected);
+        assert_eq!(choices[4].previous.as_deref(), Some("Other forest"));
+        assert!(!choices[4].selected);
+        choices[4].selected = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
     cx.simulate_click(apply, Modifiers::default());
     settle(cx);
     assert_eq!(fs::read_to_string(&original).unwrap(), replacement);
