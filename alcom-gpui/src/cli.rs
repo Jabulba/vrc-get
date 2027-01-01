@@ -82,11 +82,11 @@ mod tests {
         );
         // The `link` subcommand form works too.
         assert_eq!(
-            classify_args(&["link".to_string(), vcc.clone()]),
+            classify_args(&["link".to_string(), vcc.clone(), alcom.clone()]),
             vec![DeepLinkInput::Url(Url::parse(&vcc).unwrap())]
         );
 
-        // File-association arguments classify by extension (when they exist).
+        // File associations use extensions. The review reads the files later.
         let dir = tempfile::tempdir().unwrap();
         let repositories = dir.path().join("repos.alcomrepositories");
         std::fs::write(&repositories, "[]").unwrap();
