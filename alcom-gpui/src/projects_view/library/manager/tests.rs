@@ -952,6 +952,25 @@ async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppCo
     });
     cx.simulate_resize(size(px(420.), px(754.)));
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    {
+        use crate::projects_view::library::tests::navigation;
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        let tree = navigation::tree(cx);
+        let nodes = tree["nodes"].as_object().unwrap();
+        for label in [
+            "Migrate a copy",
+            "Back up and migrate",
+            "Migrate in place",
+            "Migrate",
+        ] {
+            assert!(
+                nodes.values().any(|node| node["aria"]["label"] == label),
+                "{label}"
+            );
+        }
+    }
     for id in [
         "close-source-dialog",
         "migration-Copy",

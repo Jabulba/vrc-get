@@ -121,26 +121,6 @@ fn unity_major_of(version: &str) -> u16 {
     crate::projects::listing::parse_unity_version_major(version).unwrap_or(u16::MAX)
 }
 
-/// The dialog header key — `headerText` in `-unity-migration.tsx`. The
-/// "unity migrate" header shows for a VRChat-supported upgrade (patch/minor
-/// or major); everything else gets the "change version" header.
-pub fn migration_header_key(data: &ChangeUnityData) -> &'static str {
-    if data.is_vrc && data.is_target_version_supported_by_vrc {
-        match data.kind {
-            ChangeUnityKind::UpgradePatchOrMinor | ChangeUnityKind::UpgradeMajor => {
-                "projects:manage:dialog:unity migrate header"
-            }
-            _ => "projects:manage:dialog:unity change version header",
-        }
-    } else {
-        "projects:manage:dialog:unity change version header"
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The Unity search (`findUnityForUnityChange`)
-// ---------------------------------------------------------------------------
-
 /// The Unity search's result — the old `FindUnityResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FindUnityForChange {
@@ -277,38 +257,6 @@ pub fn confirm_dialog_backup_choices(kind: ConfirmDialogKind) -> &'static [Proje
         ConfirmDialogKind::VersionChange => &[ProjectBackupType::None],
     }
 }
-
-/// The button a confirmation dialog's backup choice renders as: the label
-/// key and the element id, per the old dialogs' footers.
-pub fn confirm_dialog_button(
-    kind: ConfirmDialogKind,
-    choice: ProjectBackupType,
-) -> (&'static str, &'static str) {
-    match kind {
-        ConfirmDialogKind::VersionChange => (
-            "projects:button:change unity version",
-            "alcom-manage-migration-change",
-        ),
-        ConfirmDialogKind::Patch | ConfirmDialogKind::Migration => match choice {
-            ProjectBackupType::BackupArchive => (
-                "projects:button:backup and migrate",
-                "alcom-manage-migration-backup",
-            ),
-            ProjectBackupType::Copy => (
-                "projects:button:migrate copy",
-                "alcom-manage-migration-copy",
-            ),
-            ProjectBackupType::None => (
-                "projects:button:migrate in-place",
-                "alcom-manage-migration-in-place",
-            ),
-        },
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The VRC migration step + the Unity launch
-// ---------------------------------------------------------------------------
 
 /// The VRC SDK migration step the flow runs before launching Unity — the old
 /// `projectMigrateVrcUnity` guard. Only a VRChat `upgradeMajor` toward a
@@ -686,49 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn migration_header_key_follows_the_old_rule() {
-        let supported_upgrade = ChangeUnityData {
-            kind: ChangeUnityKind::UpgradeMajor,
-            is_vrc: true,
-            is_target_version_supported_by_vrc: true,
-        };
-        assert_eq!(
-            migration_header_key(&supported_upgrade),
-            "projects:manage:dialog:unity migrate header"
-        );
-
-        let supported_patch = ChangeUnityData {
-            kind: ChangeUnityKind::UpgradePatchOrMinor,
-            is_vrc: true,
-            is_target_version_supported_by_vrc: true,
-        };
-        assert_eq!(
-            migration_header_key(&supported_patch),
-            "projects:manage:dialog:unity migrate header"
-        );
-
-        // unsupported, downgrade, or non-VRC → change version header
-        let downgrade = ChangeUnityData {
-            kind: ChangeUnityKind::UpgradeMajor,
-            is_vrc: true,
-            is_target_version_supported_by_vrc: false,
-        };
-        assert_eq!(
-            migration_header_key(&downgrade),
-            "projects:manage:dialog:unity change version header"
-        );
-        let non_vrc = ChangeUnityData {
-            kind: ChangeUnityKind::UpgradeMajor,
-            is_vrc: false,
-            is_target_version_supported_by_vrc: false,
-        };
-        assert_eq!(
-            migration_header_key(&non_vrc),
-            "projects:manage:dialog:unity change version header"
-        );
-    }
-
-    #[test]
     fn find_unity_matches_exact_then_china() {
         let mut versions = unity_versions();
         versions.unity_paths = vec![
@@ -871,46 +776,6 @@ mod tests {
         assert_eq!(
             confirm_dialog_backup_choices(ConfirmDialogKind::VersionChange),
             &[ProjectBackupType::None]
-        );
-
-        // Each offered choice maps to the old dialog's footer button.
-        assert_eq!(
-            confirm_dialog_button(ConfirmDialogKind::Patch, ProjectBackupType::None),
-            (
-                "projects:button:migrate in-place",
-                "alcom-manage-migration-in-place"
-            )
-        );
-        assert_eq!(
-            confirm_dialog_button(
-                ConfirmDialogKind::Migration,
-                ProjectBackupType::BackupArchive
-            ),
-            (
-                "projects:button:backup and migrate",
-                "alcom-manage-migration-backup"
-            )
-        );
-        assert_eq!(
-            confirm_dialog_button(ConfirmDialogKind::Migration, ProjectBackupType::Copy),
-            (
-                "projects:button:migrate copy",
-                "alcom-manage-migration-copy"
-            )
-        );
-        assert_eq!(
-            confirm_dialog_button(ConfirmDialogKind::Migration, ProjectBackupType::None),
-            (
-                "projects:button:migrate in-place",
-                "alcom-manage-migration-in-place"
-            )
-        );
-        assert_eq!(
-            confirm_dialog_button(ConfirmDialogKind::VersionChange, ProjectBackupType::None),
-            (
-                "projects:button:change unity version",
-                "alcom-manage-migration-change"
-            )
         );
     }
 

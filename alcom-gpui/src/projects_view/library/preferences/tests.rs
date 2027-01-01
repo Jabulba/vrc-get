@@ -618,6 +618,10 @@ async fn setup_saves_changes_resumes_at_editor_and_reviews_before_opening_projec
     });
     wait_for_setup(&view, cx, Some(Unity));
     assert!(!Unity.is_finished(env.config.get().setup_process_progress));
+    click(cx, "setup-step-1");
+    wait_for_setup(&view, cx, Some(UnityHub));
+    click(cx, "setup-next");
+    wait_for_setup(&view, cx, Some(Unity));
     click(cx, "setup-back");
     wait_for_setup(&view, cx, Some(UnityHub));
     click(cx, "setup-next");

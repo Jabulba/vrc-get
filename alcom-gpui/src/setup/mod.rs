@@ -188,35 +188,6 @@ impl SetupNav {
             .copied()
             .find(|candidate| !candidate.is_finished(self.flags))
     }
-
-    /// The old `StepElement`'s icon pick: the active page shows the
-    /// chevron, a finished page the check, and the rest the plain circle —
-    /// note the old checks `active` before `finished` for the icon (a
-    /// revisited finished page shows the chevron) while the color checks
-    /// `finished` first.
-    pub fn step_state(&self, page: SetupPage) -> StepState {
-        match (self.page == Some(page), page.is_finished(self.flags)) {
-            (true, true) => StepState::ActiveFinished,
-            (true, false) => StepState::Active,
-            (false, true) => StepState::Finished,
-            (false, false) => StepState::Inactive,
-        }
-    }
-}
-
-/// A step-card entry's state — the old `StepElement`'s two independent
-/// ternaries (icon: active first; color: finished first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepState {
-    /// The current page, not finished: `text-foreground` + chevron.
-    Active,
-    /// The current page, finished (revisited): `text-success` color with
-    /// the active chevron — the old `active ? … : finished ? …` icon order.
-    ActiveFinished,
-    /// Finished, not current: `text-success` + check.
-    Finished,
-    /// Neither: `text-foreground/50` + circle.
-    Inactive,
 }
 
 pub struct SetupScreen {

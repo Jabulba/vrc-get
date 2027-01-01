@@ -230,62 +230,6 @@ fn next_page_skips_finished_pages() {
     );
 }
 
-/// The old `StepElement`'s two independent ternaries: the icon checks
-/// `active` first (a revisited finished page shows the chevron), the color
-/// checks `finished` first.
-#[test]
-fn step_state_prefers_active_for_the_icon_finished_for_the_color() {
-    let pages = SetupPage::pages(true);
-    let nav = |page: Option<SetupPage>, flags: u32| SetupNav {
-        pages: pages.clone(),
-        page,
-        flags,
-    };
-    assert_eq!(
-        nav(Some(SetupPage::Unity), 0).step_state(SetupPage::Unity),
-        StepState::Active
-    );
-    assert_eq!(
-        nav(Some(SetupPage::Unity), SetupPage::Unity.as_flag()).step_state(SetupPage::Unity),
-        StepState::ActiveFinished
-    );
-    assert_eq!(
-        nav(Some(SetupPage::Unity), SetupPage::Appearance.as_flag())
-            .step_state(SetupPage::Appearance),
-        StepState::Finished
-    );
-    assert_eq!(
-        nav(Some(SetupPage::Unity), 0).step_state(SetupPage::Backups),
-        StepState::Inactive
-    );
-    // The finish view: every page keeps its flag-derived state.
-    assert_eq!(
-        nav(None, SetupPage::Unity.as_flag()).step_state(SetupPage::Unity),
-        StepState::Finished
-    );
-}
-
-/// The StepCard link's enable rule: the old `disabled` is `!(active ||
-/// finished)` — the states where clicking navigates.
-#[test]
-fn step_links_are_enabled_when_active_or_finished() {
-    let pages = SetupPage::pages(true);
-    let nav = SetupNav {
-        pages,
-        page: Some(SetupPage::Unity),
-        flags: SetupPage::Appearance.as_flag(),
-    };
-    for page in SetupPage::ALL {
-        let clickable = nav.step_state(page) != StepState::Inactive;
-        assert_eq!(
-            clickable,
-            page.is_finished(nav.flags) || nav.page == Some(page),
-            "{}'s clickability",
-            page.id()
-        );
-    }
-}
-
 /// The global info a Linux test run sees (the old fixture's shape).
 fn linux_global() -> SettingsGlobal {
     SettingsGlobal {
