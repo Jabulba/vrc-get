@@ -4544,8 +4544,6 @@ mod picker_flow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(target_os = "linux")]
-    use crate::i18n::LocaleSet;
     use crate::manage::migration_flow::{MigrationFlow, MigrationPhase};
     pub(super) use crate::test_support::test_env;
     use crate::theme::ThemeMode;
@@ -4555,14 +4553,10 @@ mod tests {
     use alcom_core::operations::projects::{
         ProjectListListener, TauriProjects, TauriUpdatedRealProjectInfo, add_projects_from_paths,
     };
-    #[cfg(target_os = "linux")]
-    use alcom_core::state::{GuiConfigState, PackagesState, SettingsState};
     use gpui::{TestAppContext, VisualTestContext};
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    #[cfg(target_os = "linux")]
-    use vrc_get_vpm::io::DefaultEnvironmentIo;
 
     #[gpui::test]
     async fn dismissing_one_notification_leaves_the_other_keyboard_accessible(
@@ -5400,43 +5394,25 @@ mod tests {
             gpui_platform::current_headless_renderer()
         });
 
-        let dir = tempfile::tempdir().unwrap();
-        let io = DefaultEnvironmentIo::new(dir.path().to_path_buf().into_boxed_path());
-        let settings = Arc::new(SettingsState::new());
-        let runtime = crate::test_support::TestRuntime::new();
+        let (env, dir, runtime) = test_env();
         let project = create_test_project(dir.path(), "HeadlessSample");
         let projects = runtime.block_on(async {
-            add_projects_from_paths(&settings, &io, vec![project.to_string_lossy().into_owned()])
-                .await
-                .unwrap();
-            get_projects(&settings, &io, Arc::new(LoggingProjectListListener))
+            add_projects_from_paths(
+                &env.settings,
+                &env.io,
+                vec![project.to_string_lossy().into_owned()],
+            )
+            .await
+            .unwrap();
+            get_projects(&env.settings, &env.io, Arc::new(LoggingProjectListListener))
                 .await
                 .unwrap()
         });
 
-        let packages = Arc::new(PackagesState::new());
-        let http = alcom_core::state::new_http_client("alcom-gpui-test".to_string());
-        let config = Arc::new(runtime.block_on(GuiConfigState::new_load(&io)).unwrap());
-        let locales = Arc::new(LocaleSet::for_workspace().unwrap());
         let window = cx
             .open_window(size(px(640.0), px(240.0)), |_, app| {
                 app.new(|_| {
-                    let mut view = ProjectsView::new(AppEnv {
-                        io,
-                        settings,
-                        packages,
-                        http,
-                        config,
-                        locales,
-                        tokio: runtime.handle().clone(),
-                        changes: Arc::new(alcom_core::state::ChangesState::default()),
-                        unity_state: Arc::new(alcom_core::state::UnityProjectState::new(
-                            alcom_core::os::UnityRuntimeCache::new(),
-                        )),
-                        unity_hub_update: Arc::new(
-                            alcom_core::unity_hub_update::UnityHubUpdateState::new(),
-                        ),
-                    });
+                    let mut view = ProjectsView::new(env);
                     view.seed_for_capture(projects, capture_seed());
                     view
                 })
@@ -5760,39 +5736,18 @@ mod tests {
                 gpui_platform::current_headless_renderer()
             });
 
-            let dir = tempfile::tempdir().unwrap();
-            let io = DefaultEnvironmentIo::new(dir.path().to_path_buf().into_boxed_path());
-            let runtime = crate::test_support::TestRuntime::new();
-            let config = {
-                let state = runtime.block_on(GuiConfigState::new_load(&io)).unwrap();
-                runtime.block_on(async {
-                    let mut guard = state.load_mut().await.unwrap();
-                    guard.language = language.code().to_string();
-                    guard.save().await.unwrap();
-                });
-                Arc::new(state)
-            };
-            let locales = Arc::new(LocaleSet::for_workspace().unwrap());
+            let (env, _dir, runtime) = test_env();
+            runtime.block_on(async {
+                let mut config = env.config.load_mut().await.unwrap();
+                config.language = language.code().into();
+                config.save().await.unwrap();
+            });
 
             let window = cx
                 .open_window(size(px(1024.0), px(768.0)), |_, app| {
                     app.new(|_| {
-                        let mut view = ProjectsView::new(AppEnv {
-                            io,
-                            settings: Arc::new(SettingsState::new()),
-                            packages: Arc::new(PackagesState::new()),
-                            http: alcom_core::state::new_http_client("alcom-gpui-test".to_string()),
-                            config: config.clone(),
-                            locales: locales.clone(),
-                            tokio: runtime.handle().clone(),
-                            changes: Arc::new(alcom_core::state::ChangesState::default()),
-                            unity_state: Arc::new(alcom_core::state::UnityProjectState::new(
-                                alcom_core::os::UnityRuntimeCache::new(),
-                            )),
-                            unity_hub_update: Arc::new(
-                                alcom_core::unity_hub_update::UnityHubUpdateState::new(),
-                            ),
-                        });
+                        let mut view = ProjectsView::new(env);
+                        assert_eq!(view.language, language);
                         view.state = ProjectListState::Failed(msg.to_string());
                         // This test renders the projects shell: the
                         // startup-routed wizard (ticket #018) must not

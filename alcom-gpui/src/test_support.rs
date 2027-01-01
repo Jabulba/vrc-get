@@ -2,7 +2,7 @@
 
 use crate::{app::AppEnv, i18n::LocaleSet};
 use alcom_core::state::{GuiConfigState, PackagesState, SettingsState};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use vrc_get_vpm::io::DefaultEnvironmentIo;
 
 // Unix VPM uses one process-wide database lock. A suspended GPUI task can
@@ -14,7 +14,7 @@ pub(crate) struct TestRuntime {
 }
 
 impl TestRuntime {
-    pub(crate) fn new() -> Self {
+    fn new() -> Self {
         static SLOT: Mutex<()> = Mutex::new(());
         let slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let inner = tokio::runtime::Builder::new_multi_thread()
@@ -34,6 +34,10 @@ impl std::ops::Deref for TestRuntime {
 }
 
 pub(crate) fn test_env() -> (AppEnv, tempfile::TempDir, TestRuntime) {
+    // The translations are immutable. Each profile chooses its own language.
+    static LOCALES: LazyLock<Arc<LocaleSet>> =
+        LazyLock::new(|| Arc::new(LocaleSet::for_workspace().unwrap()));
+
     let runtime = TestRuntime::new();
     let dir = tempfile::tempdir().unwrap();
     let io = DefaultEnvironmentIo::new(dir.path().to_path_buf().into_boxed_path());
@@ -41,14 +45,13 @@ pub(crate) fn test_env() -> (AppEnv, tempfile::TempDir, TestRuntime) {
     let packages = Arc::new(PackagesState::new());
     let http = alcom_core::state::new_http_client("alcom-gpui-test".to_string());
     let config = Arc::new(runtime.block_on(GuiConfigState::new_load(&io)).unwrap());
-    let locales = Arc::new(LocaleSet::for_workspace().unwrap());
     let env = AppEnv {
         io,
         settings,
         packages,
         http,
         config,
-        locales,
+        locales: Arc::clone(&LOCALES),
         tokio: runtime.handle().clone(),
         changes: Arc::new(alcom_core::state::ChangesState::default()),
         unity_state: Arc::new(alcom_core::state::UnityProjectState::new(
