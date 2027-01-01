@@ -213,13 +213,9 @@ fn compare_prerelease_segment(a: &str, b: &str) -> Ordering {
     let a_is_num = a.bytes().all(|byte| byte.is_ascii_digit());
     let b_is_num = b.bytes().all(|byte| byte.is_ascii_digit());
     match (a_is_num, b_is_num) {
-        (true, true) => {
-            // The old UI parses with `Number.parseInt`; the digit-only
-            // check above guarantees the parse succeeds.
-            let a_num = a.parse::<u128>().expect("digit-only segment");
-            let b_num = b.parse::<u128>().expect("digit-only segment");
-            a_num.cmp(&b_num)
-        }
+        // VPM compares numeric identifiers by length, then digits. SemVer
+        // forbids leading zeroes but places no upper bound on their size.
+        (true, true) => a.len().cmp(&b.len()).then_with(|| a.cmp(b)),
         // numeric identifiers rank below alphanumeric ones
         (true, false) => Less,
         (false, true) => Greater,
@@ -1058,6 +1054,16 @@ mod tests {
             to_version_string(&shown[0].latest.pkg().unwrap().base.version),
             "1.1.0-beta.1"
         );
+    }
+
+    #[test]
+    fn package_rows_order_prerelease_numbers_larger_than_u128() {
+        let latest = format!("beta.1{}", "0".repeat(40));
+        let previous = format!("beta.{}", "9".repeat(40));
+        let packages =
+            [&previous, &latest].map(|pre| official("com.example.pkg", pre_version(1, 0, 0, pre)));
+        let rows = combine_packages_and_project_details(&packages, None, &[], false, &[], true);
+        assert_eq!(rows[0].latest.pkg().unwrap().base.version.pre, latest);
     }
 
     /// The display fields come from the newest known version; the
