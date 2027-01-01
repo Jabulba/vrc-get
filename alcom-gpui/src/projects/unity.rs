@@ -295,11 +295,11 @@ pub fn is_unity_running(project_path: &Path) -> bool {
 pub fn unity_status_info(unity_state: &UnityProjectState, project_path: &Path) -> UnityStatusInfo {
     let is_running = is_unity_running(project_path);
     if is_running {
-        unity_state.clear_opening(project_path);
+        unity_state.clear_launching(project_path);
     }
     unity_status_from_flags(
         is_running,
-        unity_state.is_opening(project_path),
+        !is_running && unity_state.is_launching(project_path),
         unity_state.is_editor_ready(project_path),
         os::CAN_DETECT_UNITY_EDITOR_READY,
         os::can_bring_unity_to_front(),
@@ -346,9 +346,6 @@ pub async fn open_unity_core(
     project_path: &str,
     unity_path: &str,
 ) -> Result<bool, RustError> {
-    // The opening-mark state rides along with the env; the state's maps
-    // are Arc-interned, so clones share it.
-    let unity_state = env.unity_state.clone();
     let project_path_ref = Path::new(project_path);
     if is_unity_running(project_path_ref) {
         return Ok(false);
@@ -368,12 +365,12 @@ pub async fn open_unity_core(
             .await?;
     alcom_core::operations::update_project_last_modified(&env.io, project_path_ref).await;
 
-    let project_path_key = project_path_ref.to_path_buf();
-    if !unity_state.try_mark_opening(project_path_key.clone()) {
+    let unity_state = env.unity_state.clone();
+    let Some(launch_id) = unity_state.try_mark_starting(project_path_ref) else {
         return Ok(false);
-    }
-    if is_unity_running(&project_path_key) {
-        unity_state.clear_opening(&project_path_key);
+    };
+    if is_unity_running(project_path_ref) {
+        unity_state.clear_starting(project_path_ref, launch_id);
         return Ok(false);
     }
 
@@ -383,14 +380,12 @@ pub async fn open_unity_core(
         config.default_unity_arguments.as_deref(),
         project_path,
     );
-    let start_options = unity_start_options(&config).await;
-
-    let unity_state = unity_state.clone();
     let unity_path = unity_path.to_string();
-    let project_path_key = project_path_key.clone();
+    let project_path_key = project_path_ref.to_path_buf();
     env.tokio.spawn(async move {
+        let start_options = unity_start_options(&config).await;
         let os_args: Vec<&OsStr> = args.iter().map(|arg| arg.as_ref()).collect();
-        if let Err(err) = os::start_command(
+        match os::start_command(
             OsStr::new("Unity"),
             OsStr::new(&unity_path),
             &os_args,
@@ -398,8 +393,11 @@ pub async fn open_unity_core(
         )
         .await
         {
-            unity_state.clear_opening(&project_path_key);
-            log::error!("Launching Unity: {err}");
+            Ok(process) => unity_state.set_started(&project_path_key, launch_id, process),
+            Err(err) => {
+                unity_state.clear_starting(&project_path_key, launch_id);
+                log::error!("Launching Unity: {err}");
+            }
         }
     });
 
@@ -535,6 +533,24 @@ mod tests {
         assert!(find_unity_to_open(&installations, "2019.4.31f1x9").is_none());
         // Nothing installed, nothing found.
         assert!(find_unity_to_open(&[], "2022.3.62f1").is_none());
+    }
+
+    #[test]
+    fn the_project_lock_takes_over_from_the_launch() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = project.path().join("Temp");
+        std::fs::create_dir(&temp).unwrap();
+        let state = UnityProjectState::new(os::UnityRuntimeCache::new());
+        let status = || unity_status_info(&state, project.path()).kind;
+        assert!(state.try_mark_starting(project.path()).is_some());
+        assert_eq!(status(), UnityStatusKind::Opening);
+
+        let lock = std::fs::File::create(temp.join("UnityLockfile")).unwrap();
+        lock.try_lock().unwrap();
+        assert_ne!(status(), UnityStatusKind::Closed);
+        drop(lock);
+        assert_eq!(status(), UnityStatusKind::Closed);
+        assert!(state.try_mark_starting(project.path()).is_some());
     }
 
     /// The Unity status decision table — `project_unity_status`: the editor

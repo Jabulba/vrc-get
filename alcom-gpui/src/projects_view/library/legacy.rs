@@ -59,7 +59,7 @@ impl LegacyMigration {
 
 fn unity_busy(env: &AppEnv, project: &str) -> bool {
     let path = Path::new(project);
-    unity::is_unity_running(path) || env.unity_state.is_opening(path)
+    unity::is_unity_running(path) || env.unity_state.is_launching(path)
 }
 
 impl ProjectsView {

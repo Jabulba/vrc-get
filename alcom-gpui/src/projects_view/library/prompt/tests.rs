@@ -22,6 +22,78 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
+#[cfg(all(unix, debug_assertions))]
+#[gpui::test]
+async fn open_unity_recovers_when_the_editor_exits_after_a_dependency_prompt(
+    cx: &mut TestAppContext,
+) {
+    use crate::projects::unity::UnityStatusKind;
+    use crate::projects_view::library::tests::navigation::{tab_to, tree};
+    use crate::projects_view::tests::{create_test_project, drive_until};
+    use alcom_core::operations::projects::add_projects_from_paths;
+    use std::os::unix::fs::PermissionsExt;
+
+    cx.executor().allow_parking();
+    let (env, dir, rt) = test_env();
+    let project = create_test_project(dir.path(), "Retry");
+    let path = project.to_str().unwrap().to_owned();
+    rt.block_on(add_projects_from_paths(
+        &env.settings,
+        &env.io,
+        vec![path.clone()],
+    ))
+    .unwrap();
+    // Keep the editor alive without a UnityLockfile until the test releases it.
+    let editor = dir.path().join("Unity");
+    std::fs::write(
+        &editor,
+        "#!/bin/sh\ntouch \"$0.running\"\nwhile test -f \"$0\"; do sleep 0.02; done\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env);
+        v.setup = None;
+        v.refresh(cx);
+        v
+    });
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    cx.simulate_accessibility_activation();
+    let status = |cx: &mut TestAppContext| {
+        view.read_with(cx, |v, _| v.unity_statuses.get(&path).map(|s| s.kind))
+    };
+    drive_until(cx, "initial Unity status", |cx| {
+        status(cx) == Some(UnityStatusKind::Closed)
+    });
+    view.update(cx, |v, cx| {
+        v.open_unity_dependency_dialog(
+            UnityDependencyOrigin::Launch {
+                project_path: path.clone(),
+            },
+            editor.to_str().unwrap().to_owned(),
+            None,
+            MissingUnityDependency::Libxml2 { solutions: vec![] },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    click(cx, "continue-once");
+    drive_until(cx, "editor running before the project lock", |cx| {
+        editor.with_extension("running").exists() && status(cx) == Some(UnityStatusKind::Opening)
+    });
+    assert!(tree(cx)["nodes"].as_object().unwrap().values().any(|node| {
+        node["aria"]["label"] == "Opening..." && node["aria"]["description"] == "Unavailable"
+    }));
+
+    std::fs::remove_file(editor).unwrap();
+    drive_until(cx, "Open Unity available after exit", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        status(cx) == Some(UnityStatusKind::Closed)
+    });
+    tab_to(cx, "Open Unity");
+}
+
 #[cfg(debug_assertions)]
 #[gpui::test]
 async fn missing_editor_exposes_the_required_version_and_a_failed_recheck(cx: &mut TestAppContext) {

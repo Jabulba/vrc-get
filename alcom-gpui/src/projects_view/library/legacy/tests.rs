@@ -239,17 +239,17 @@ async fn in_place_checks_unity_at_open_and_confirmation(cx: &mut TestAppContext)
     let (env, dir, runtime) = test_env();
     let source = runtime.block_on(register(&env, dir.path(), WORLD, true));
     let (view, cx) = open(env.clone(), cx);
-    assert!(env.unity_state.try_mark_opening(&source));
+    assert!(env.unity_state.try_mark_starting(&source).is_some());
     click(cx, "migrate-legacy");
     view.read_with(cx, |v, _| assert!(v.dialog.is_none()));
-    env.unity_state.clear_opening(&source);
+    env.unity_state.clear_launching(&source);
     review(&view, cx);
     click(cx, "migration-None");
-    assert!(env.unity_state.try_mark_opening(&source));
+    assert!(env.unity_state.try_mark_starting(&source).is_some());
     click(cx, "confirm-legacy-migration");
     view.read_with(cx, |v, _| assert!(v.dialog.is_none() && v.manage.is_none()));
     assert!(!source.join(MANIFEST).exists());
-    env.unity_state.clear_opening(&source);
+    env.unity_state.clear_launching(&source);
     review(&view, cx);
     click(cx, "migration-None");
     click(cx, "confirm-legacy-migration");
@@ -330,7 +330,7 @@ async fn cancellation_and_opening_unity_during_backup_both_stop_migration(cx: &m
     click(cx, "migration-BackupArchive");
     view.update(cx, |v, cx| {
         v.start_legacy_migration(cx);
-        assert!(env.unity_state.try_mark_opening(&source));
+        assert!(env.unity_state.try_mark_starting(&source).is_some());
     });
     drive_until(cx, "blocked after backup", |cx| {
         view.read_with(cx, |v, _| {

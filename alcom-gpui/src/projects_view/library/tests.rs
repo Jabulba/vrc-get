@@ -602,8 +602,13 @@ async fn remembers_the_chosen_editor_across_launches_until_forgotten(cx: &mut Te
     });
     assert_eq!(saved().as_deref(), Some(chosen.as_str()));
 
+    // The editor exited without locking the project, as it can after a license error.
+    let can_retry = || {
+        unity::unity_status_info(&env.unity_state, &project).kind == unity::UnityStatusKind::Closed
+    };
+    drive_until(cx, "retry after the editor exited", |_| can_retry());
+
     // A fresh view must launch the same editor without opening the picker.
-    env.unity_state.clear_opening(&project);
     let reopened = cx.new(|_| library_view(env.clone()));
     reopened.update(cx, launch);
     drive_until(cx, "second launch", |cx| {
@@ -615,7 +620,7 @@ async fn remembers_the_chosen_editor_across_launches_until_forgotten(cx: &mut Te
         [chosen.as_str(), chosen.as_str()]
     );
 
-    env.unity_state.clear_opening(&project);
+    drive_until(cx, "editor exited again", |_| can_retry());
     reopened.update(cx, |v, cx| v.forget_library_editor(path.clone(), cx));
     drive_until(cx, "forget editor", |_| saved().is_none());
     let after_forget = cx.new(|_| library_view(env.clone()));

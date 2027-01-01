@@ -3057,11 +3057,15 @@ impl ProjectsView {
             };
             cx.update(|app| {
                 strong.update(app, |view, cx| match outcome {
-                    Ok(true) => view.push_toast(
-                        ToastKind::Normal,
-                        view.tr("projects:toast:opening unity..."),
-                        cx,
-                    ),
+                    Ok(true) => {
+                        // The previous poll may have finished while a dependency prompt was open.
+                        view.start_unity_status_poll(cx);
+                        view.push_toast(
+                            ToastKind::Normal,
+                            view.tr("projects:toast:opening unity..."),
+                            cx,
+                        );
+                    }
                     Ok(false) => view.push_toast(
                         ToastKind::Error,
                         view.tr("projects:toast:unity already running"),
@@ -4917,7 +4921,7 @@ mod tests {
             ui,
         }));
         let path = "/home/tester/Projects/AvatarWorld";
-        env.unity_state.try_mark_opening(path);
+        assert!(env.unity_state.try_mark_starting(path).is_some());
         let (view, cx) = cx.add_window_view(|_, _| {
             let mut v = ProjectsView::new(env.clone());
             v.setup = None;

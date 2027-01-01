@@ -1285,7 +1285,7 @@ impl ManageScreen {
             || self
                 .env
                 .unity_state
-                .is_opening(std::path::Path::new(&self.project_path))
+                .is_launching(std::path::Path::new(&self.project_path))
         {
             self.pending_effects.push(ManageEffect::Toast {
                 kind: ToastKind::Error,
