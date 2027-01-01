@@ -122,12 +122,7 @@ jobs:
       - name: Build and check development packages
         if: matrix.job == 'Package'
         run: python packaging/build.py ${{ runner.os == 'Windows' && '--test-install' || '' }}
-      - name: Upload checked packages
-        if: matrix.job == 'Package'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gpui-${{ matrix.platform }}
-          path: alcom-gpui/target/packages/${{ github.sha }}/*-${{ matrix.platform }}*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: Remove packages before saving the Rust cache
+        if: always() && matrix.job == 'Package'
+        shell: bash
+        run: rm -rf -- target/packages

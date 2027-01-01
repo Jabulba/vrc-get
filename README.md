@@ -1,3 +1,56 @@
+> [!NOTE]
+> **ALCOM with GPUI**
+>
+> This unofficial fork rebuilds ALCOM's entire interface in Rust with GPUI.
+>
+> | ALCOM compact list | GPUI compact list |
+> | :---: | :---: |
+> | ![ALCOM's compact list of nine projects](alcom-gpui/docs/screenshots/alcom-compact-list.png) | ![The same nine projects in GPUI with folder paths and a collapsed sidebar](alcom-gpui/tests/visual/approved/library-list.png) |
+>
+> <details>
+> <summary>Compare the gallery, split view, package manager and settings</summary>
+>
+> | ALCOM grid | GPUI gallery |
+> | :---: | :---: |
+> | ![ALCOM showing project names, paths and Unity versions in a grid](alcom-gpui/docs/screenshots/alcom-grid.png) | ![The same projects in GPUI with custom covers and initials](alcom-gpui/tests/visual/approved/library-gallery.png) |
+>
+> Covers are optional. GPUI shows each project's initials by default. To use your own image, select **Choose cover…** from the project's **…** menu.
+>
+> | ALCOM list | GPUI split view |
+> | :---: | :---: |
+> | ![ALCOM's project list in the light theme](alcom-gpui/docs/screenshots/alcom-list-light.png) | ![Sunset Line's Unity version and package updates beside the project list](alcom-gpui/tests/visual/approved/library-split.png) |
+>
+> | ALCOM package manager | GPUI package manager |
+> | :---: | :---: |
+> | ![Installed and available package versions for Sunset Line in ALCOM](alcom-gpui/docs/screenshots/alcom-manage.png) | ![The same packages in GPUI with the VRChat SDK dependencies expanded](alcom-gpui/tests/visual/approved/manage-details.png) |
+>
+> | ALCOM settings | GPUI settings |
+> | :---: | :---: |
+> | ![Appearance controls on ALCOM's settings page](alcom-gpui/docs/screenshots/alcom-settings.png) | ![The Appearance tab in GPUI with project layouts, theme and density controls](alcom-gpui/tests/visual/approved/settings-appearance.png) |
+>
+> </details>
+>
+> <details>
+> <summary>Build and run this fork from source</summary>
+>
+> Install Git, [Rust](https://rustup.rs/) 1.100 or later and the [build tools for your platform](alcom-gpui/packaging/README.md#build-requirements).
+>
+> ```sh
+> git clone https://github.com/Jabulba/vrc-get.git vrc-get-gpui
+> cd vrc-get-gpui/alcom-gpui
+> cargo run --release --locked
+> ```
+>
+> Both versions share your settings and project database. Close the other version before editing projects.
+>
+> </details>
+>
+> I use ALCOM several times a day. On my Bazzite Linux PC, the WebKit interface ran at 0.5 to 2 FPS. I set out to recreate the original layout in GPUI and ended up redesigning it.
+>
+> I'm keeping this fork source-only. Anyone can build it, and the ALCOM team is welcome to reuse the code. I haven't opened a pull request because the rewrite could take a week to review and fix. I also don't want the maintainers to face backlash over how I built it.
+>
+> **AI helped build this fork.** If that's a dealbreaker, stick with [the official ALCOM release](https://vrc-get.anatawa12.com/alcom/). [Automated tests](https://github.com/Jabulba/vrc-get/actions/workflows/ci-gpui.yml?query=branch%3Anative%2Fgpui) run on Linux, Windows and macOS. Parts of this UI may still be rough or buggy.
+
 `vrc-get`
 ====
 
