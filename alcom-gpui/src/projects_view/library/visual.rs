@@ -114,17 +114,19 @@ impl Case {
 
 fn compare(name: &str, actual: &RgbaImage) -> &'static str {
     let file = format!("{name}.png");
-    actual
-        .save(Path::new(OUTPUT).join("current").join(&file))
-        .unwrap();
+    let current = Path::new(OUTPUT).join("current").join(&file);
     let reference = Path::new(APPROVED).join(&file);
     if !reference.try_exists().unwrap() {
+        actual.save(current).unwrap();
         return "Missing";
     }
     let expected = image::open(&reference).unwrap().into_rgba8();
     if actual == &expected {
+        // Reuse the encoded PNG only after comparing every pixel.
+        fs::copy(reference, current).unwrap();
         return "Match";
     }
+    actual.save(current).unwrap();
     fs::copy(&reference, Path::new(OUTPUT).join("approved").join(&file)).unwrap();
     if actual.dimensions() != expected.dimensions() {
         eprintln!(
