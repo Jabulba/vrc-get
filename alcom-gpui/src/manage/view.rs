@@ -7,16 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The manage screen's state and logic: the four queries' load state, the
-//! row fold, the Unity version list,
-//! the migration suggestions and the change flow's state machine. The
-//! render lives in [`super::render`].
-//!
-//! The old UI's source is `vrc-get-gui/app/_main/projects/manage/`:
-//! `index.tsx` (page, header, migration cards), `-package-list-card.tsx`
-//! (heading, bulk card, table, rows) and `-use-package-change.tsx` (the
-//! change flow and its dialogs). The table uses [`super::workspace`]
-//! for filtering, selection and upgrade plans.
+//! Package queries, Unity versions and pending changes for Manage.
+//! The native table uses `manage::workspace` for filters, selection and
+//! upgrade plans. Compare with `vrc-get-gui/app/_main/projects/manage/`.
 
 use std::collections::HashMap;
 use std::sync::Arc;

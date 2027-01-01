@@ -7,11 +7,8 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The context-menu widget — mirrors the old UI's radix `ContextMenu`
-//! usage: right-clicking a region opens the shared menu panel at the
-//! pointer position (the panel itself is
-//! [`crate::widgets::dropdown::menu_panel_sized`], so items, keyboard navigation
-//! and destructive/disabled semantics are identical to the dropdown's).
+//! Right-click opens the dropdown panel at the pointer. Both menus
+//! share keyboard navigation and styles for disabled and destructive actions.
 //!
 //! The host renders its own trigger region and wires the right click:
 //! [`ContextMenu::position_from_event`] extracts the pointer position from

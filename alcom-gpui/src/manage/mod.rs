@@ -7,35 +7,15 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The per-project package manager screen (ticket #014): the port of the
-//! old UI's `vrc-get-gui/app/_main/projects/manage/` screen — the package
-//! list with its columns and row information, the install/remove/reinstall/
-//! resolve flows with their pending-change confirm dialog, and the generic
-//! progress + cancellation plumbing ([`crate::background`]) the screen
-//! drives.
+//! The GPUI package manager for a Unity project.
 //!
-//! - [`rows`]: the package-list row model — the fold of the repository
-//!   package cache and the project's installed packages into the rows the
-//!   list renders (display fields, version buckets, sources, latest info).
-//! - [`changes`]: the pending-change display logic — change categorization,
-//!   confirm-dialog ordering and success messages.
-//! - [`workspace`] filters rows, tracks selection and plans bulk changes.
-//! - [`migration`]: the manage screen's heavy flows' decision contracts
-//!   (ticket #015) — the Unity-version migration, the copy-project and the
-//!   backup-project flows' pure logic.
-//! - [`migration_flow`]: the Unity-version migration flow's runtime
-//!   (ticket #015) — the port of the old `unityVersionChange`: its state
-//!   machine and the Unity batch-mode invocation, riding [`crate::background`].
-//! - [`backup`]: the backup-project flow's runtime orchestration (ticket
-//!   #015) — the port of the old `project_create_backup` command, producing
-//!   the same archive the old UI produces.
-//! - [`standalone`]: the standalone manage-menu flows (ticket #026) —
-//!   the copy/backup menu entries' backup dialog state machine and the
-//!   production backup future shape, riding [`crate::background`].
-//! - [`view`]: the screen's state — the four queries' load state, the row
-//!   fold and the change flow's state
-//!   machine.
-//! - [`render`]: the screen's elements — header, body, menus and dialogs.
+//! [`rows`] combines installed packages and repository versions. The
+//! `workspace` module filters the table, tracks selection and plans upgrades.
+//! [`changes`] prepares the confirmation dialog. [`view`] tracks requests
+//! and pending changes, and [`render`] builds the anchored menus.
+//!
+//! [`migration`] decides which editor changes to offer. [`migration_flow`]
+//! runs each step, using [`backup`] and the helpers in [`standalone`].
 
 pub mod backup;
 pub mod changes;

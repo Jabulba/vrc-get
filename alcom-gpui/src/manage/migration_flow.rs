@@ -81,10 +81,7 @@ pub enum MigrationPhase {
         /// check's missing dependency.
         queue: Vec<TaskEvent<String, Option<MissingUnityDependency>>>,
     },
-    /// The check found a missing dependency: the fix-up dialog
-    /// ([`crate::projects::dialogs::ProjectDialog::UnityDependency`]) is
-    /// open at the projects-view level and the flow waits behind it —
-    /// continue advances the migration, cancel drops it.
+    /// Wait for the user to continue or cancel in the dependency dialog.
     DependencyDialog,
     /// `MigrationCopyingDialog`: the project is being copied to its
     /// `-Migrated` folder before the migration.
@@ -153,9 +150,8 @@ pub struct MigrationFlow {
     pub unity_version: Option<String>,
     /// Where the flow is.
     pub phase: MigrationPhase,
-    /// The running async step's tracked operation; [`TrackedOperation::cancel`]
-    /// aborts it (the old GUI's cancel handle). `None` while a dialog awaits
-    /// the user.
+    /// The current step can be canceled with [`crate::background::TrackedOperation::cancel`].
+    /// While the user is answering a dialog, there is no running operation.
     pub operation: Option<crate::background::TrackedOperation>,
 }
 

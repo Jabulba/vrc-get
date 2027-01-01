@@ -7,14 +7,9 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Project library, navigation, and project workflows. The native workspace
-//! lives in [`library`].
-//!
-//! The list flows through [`alcom_core::operations::projects::get_projects`];
-//! library layout and sorting changes persist through the GUI config and favorites
-//! through the core. The dev language switcher
-//! (Ctrl+L / Cmd+L, Shift reverses) cycles like the old UI's and persists
-//! through the GUI config.
+//! Navigation and project workflows for the native library.
+//! [`alcom_core::operations::projects::get_projects`] supplies the list.
+//! The GUI config stores layout and sorting. The core saves favorites.
 
 mod library;
 mod updates;

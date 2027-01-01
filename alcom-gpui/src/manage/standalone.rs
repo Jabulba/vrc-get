@@ -7,39 +7,12 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The standalone manage-menu flows (ticket #026): the copy-project and
-//! backup-project menu entries of the manage screen's project menu.
+//! Copy and backup tasks for Manage. [`run_migration_copy`] reports file
+//! progress during editor and SDK migrations. [`run_standalone_backup`]
+//! maps compressor events to [`BackupProgress`] for the backup dialog.
 //!
-//! The old UI's sources are:
-//! - `vrc-get-gui/app/_main/projects/manage/index.tsx` — the menu's
-//!   `onCopyProject` / `onBackup` handlers (no fresh fetch and no
-//!   launching re-check: both entries hand the screen's `projectPath`
-//!   straight to the dialog);
-//! - `vrc-get-gui/app/_main/projects/manage/-copy-project.tsx` — the
-//!   copy flow (`copyProject`): the name dialog + the copying dialog;
-//! - `vrc-get-gui/components/BackupProjectDialog.tsx` — the backup
-//!   dialog: progress + cancel, the canceled/succeeded toasts.
-//!
-//! The copy flow reuses the projects list's copy dialog verbatim
-//! ([`crate::projects::dialogs::CopyDialogState`] — the same dialog the
-//! old UI's standalone entry opens); the only manage-specific piece is
-//! the post-success navigation (the old `copyProject`'s optional
-//! `navigate` argument), which lives on [`crate::projects_view::ProjectsView`].
-//!
-//! This module carries the backup dialog's state machine — the
-//! [`BackupProgress`] snapshot with the old adoption rule, the
-//! [`StandaloneBackup`] flow state and its drain — riding the shared
-//! [`crate::background`] plumbing exactly like the migration flow's
-//! backup sub-step ([`super::view`]'s `spawn_backup`), and
-//! [`run_standalone_backup`], the production future shape (the same
-//! [`super::backup::create_backup`] the migration sub-step calls, with
-//! the progress mapped onto the dialog's snapshot).
-//!
-//! Neither standalone entry re-checks Unity's running state or refetches
-//! project data before proceeding — unlike the migration flow — so the
-//! flows touch no cached query data (the #025 handoff's cached-data gap
-//! does not reach them; evidence: `index.tsx`'s `onCopyProject` /
-//! `onBackup` call the dialogs directly).
+//! The Manage menu uses the current project path directly, as in
+//! `vrc-get-gui/app/_main/projects/manage/index.tsx`.
 
 use alcom_core::error::RustError;
 use alcom_core::state::{GuiConfigState, SettingsState};

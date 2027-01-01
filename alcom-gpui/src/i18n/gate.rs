@@ -23,20 +23,16 @@
 //! - tag markup outside the vocabulary, unbalanced/unclosed tags, stray
 //!   closers, self-closing non-`<br>` tags, or unquoted/foreign attributes;
 //! - half plural pairs (`_one` without `_other`) and `_zero` keys;
-//! - **new drift** against `en` (missing families, extra families, or a
-//!   placeholder union that differs) that [`KNOWN_DRIFT`] does not list;
-//! - **stale drift** — a listed entry that no longer matches reality;
+//! - differences from `en` in key families or placeholders missing from
+//!   `known_drift.json5`, or entries there that no longer apply,
 //! - a missing locale file, or `en` itself listed in the drift ledger.
 //!
 //! Drift is compared per *family*: a key with a trailing `_one`/`_other`
 //! contributes its suffix-stripped base, so a partially translated plural
 //! family counts as one drift unit. This mirrors the ledger's generator.
 //!
-//! The ledger ([`KNOWN_DRIFT_TEXT`]) is the frozen, measured drift of the
-//! shipped locale files against `en` — the old UI tolerates it at runtime by
-//! falling back to English. Editing a locale file therefore requires either
-//! fixing the drift or recording it here deliberately; a recorded entry that
-//! stops matching reality is itself an error, so the ledger cannot rot.
+//! The ledger records existing differences where the app falls back
+//! to English. Remove an entry when the translation catches up.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

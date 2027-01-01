@@ -125,10 +125,7 @@ impl UpdaterService {
         self
     }
 
-    /// Verifies downloads against the harness test key instead of the
-    /// production release key — the E2E suite's stand-in for a build whose
-    /// releases are signed with the test key (see
-    /// [`alcom_core::updater::testharness::TestKeys`]).
+    /// Verify test downloads with the public key from the updater harness.
     pub fn with_test_signing_key(mut self, public_key: String) -> Self {
         self.test_signing_key = Some(public_key);
         self

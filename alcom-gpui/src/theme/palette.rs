@@ -7,16 +7,10 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The semantic color palette: a typed mirror of the old UI's shadcn/zinc
-//! CSS variables (`vrc-get-gui/app/globals.css`, `:root` and `.dark`).
-//!
-//! Every field carries the exact value the browser resolves from the CSS
-//! variable. HSL tokens go through gpui's own [`Hsla`] → [`Rgba`] conversion
-//! (the same standard algorithm the CSS spec defines); the two OKLCH tokens
-//! (`--muted-foreground` in both themes) are achromatic and resolve through
-//! [`oklch_achromatic`]. The full mapping — token ↔ CSS variable ↔ source
-//! value ↔ resolved RGB, both themes — is documented in
-//! `alcom-gpui/docs/theme-tokens.md`.
+//! Colors from `vrc-get-gui/app/globals.css` for both themes.
+//! GPUI converts HSL values to [`Rgba`]. Both themes use achromatic
+//! OKLCH for `--muted-foreground`. See `alcom-gpui/docs/theme-tokens.md`
+//! for the CSS variables and resolved RGB values.
 
 use gpui::{Rgba, hsla};
 

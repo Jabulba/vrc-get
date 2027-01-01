@@ -311,9 +311,7 @@ impl UpdateFlow {
 // Release notes rendering (LinkedText parity)
 // ---------------------------------------------------------------------------
 
-/// One segment of release notes: literal text, or a URL the shipping GUI
-/// renders as an [`ExternalLink`](the old UI's underlined, system-browser
-/// opening link).
+/// Release notes contain plain text and links that open in the system browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoteSegment {
     Text(String),

@@ -7,16 +7,10 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! Localization for the native ALCOM app (ticket #011).
+//! GPUI embeds the nine JSON5 files in `vrc-get-gui/locales/` unchanged.
+//! [`Locale::parse`] reads the shared messages. GPUI adds its own messages
+//! from `i18n/native/` and follows the lookup rules in `vrc-get-gui/lib/i18n.ts`.
 //!
-//! The native workspace keeps its own messages in `i18n/native/`. Shared
-//! messages still use the shipping web UI's i18next setup (verified against
-//! `vrc-get-gui/lib/i18n.ts` and the i18next 26.5.5 source in its
-//! `node_modules`):
-//!
-//! - **Source of truth**: the nine JSON5 files under `vrc-get-gui/locales/`
-//!   are embedded byte-identically ([`Locale::parse`] docs in [`locale`]) and
-//!   reused unchanged. GPUI-specific messages live under `i18n/native/`.
 //! - **Lookup**: the fallback chain is `[current, en]` (deduplicated,
 //!   `fallbackLng: "en"`). Per language, i18next builds
 //!   `[key, key_<plural>, key_zero?]` and *pops* it — so the tried order is
@@ -24,8 +18,7 @@
 //!   passed), then the bare key. A miss falls to the next language; a miss in
 //!   every language returns the **key itself** (plus a warn, like i18next's
 //!   `missingKey` log).
-//! - **Plurals**: CLDR cardinal categories per [`plural`], ground-truthed
-//!   against the engine the old UI runs on (`Intl.PluralRules`).
+//! - Plurals follow the CLDR cardinal categories used by `Intl.PluralRules`.
 //! - **Interpolation**: `{{var}}` with the regex `{{(.+?)}}` semantics — at
 //!   least one inner character, no newline inside, first `}}` closes, the
 //!   name is trimmed, lookup is exact, an undefined variable is left
@@ -204,8 +197,7 @@ impl From<i64> for Value {
 
 /// The values a translation call may interpolate (`{{msg}}`, `{{count}}`, ...).
 ///
-/// A numeric `count` additionally enables plural resolution; i18next ignores
-/// a `count` that is a string, and so does [`Values::count_value`].
+/// As in i18next, only a numeric `count` selects a plural form.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Values(BTreeMap<String, Value>);
 
@@ -257,9 +249,8 @@ impl LocaleSet {
         }
     }
 
-    /// The `<Trans>`-flavored variant: resolve, interpolate the whole
-    /// string, parse the inline markup, and interpolate the text nodes
-    /// again (values cannot create markup — see [`rich_text`]).
+    /// Resolve the message and parse inline markup, then interpolate text
+    /// nodes again. Values cannot introduce markup.
     pub fn translate_rich(&self, language: Language, key: &str, values: &Values) -> RichText {
         let found = match self.lookup(language, key, values) {
             Some(found) => found,

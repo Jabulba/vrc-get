@@ -245,8 +245,7 @@ pub fn is_china_unity_version(version: &str) -> bool {
         .is_some()
 }
 
-/// The major version number of a Unity version string as parsed by
-/// [`parse_unity_version_ts`] (the old `parseUnityVersion(v)?.major`).
+/// Extract the major version using the same rules as the project list.
 pub fn parse_unity_version_major(version: &str) -> Option<u16> {
     parse_unity_version_ts(version).map(|parsed| parsed.major())
 }

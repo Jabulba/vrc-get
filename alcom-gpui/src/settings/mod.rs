@@ -293,7 +293,7 @@ pub struct SettingsScreen {
 }
 
 impl SettingsScreen {
-    /// A screen with nothing loaded; [`SettingsScreen::load`] fills it.
+    /// Create an empty form. Settings and Setup call `load` when they open it.
     pub fn new(env: AppEnv, global: SettingsGlobal) -> Self {
         let (language, theme) = {
             let config = env.config.get();
