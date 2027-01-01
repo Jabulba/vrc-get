@@ -344,6 +344,7 @@ impl<'a> Toast<'a> {
         // opacity 0.3, 1.0 on hover/focus.
         let close = div()
             .id(ElementId::named_usize("toast-close", id))
+            .debug_selector(move || format!("toast-close-{id}"))
             .role(Role::Button)
             .aria_label(self.language.ui("errors.dismiss_notification"))
             .a11y_synthetic_children(live_region(Live::Off))

@@ -541,6 +541,7 @@ impl ProjectsView {
         self.unity_statuses.clear();
         self.unity_flow = None;
         self.toasts.clear();
+        self.toast_handles.clear();
         self.open_unity_guard.clear();
         self.manage = None;
         self.settings = None;
@@ -671,26 +672,7 @@ impl ProjectsView {
 
     /// The setup wizard replaces the workspace until setup finishes.
     fn render_setup_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme_state.theme();
-        // The toast stack (the old react-toastify container): the kit
-        // positions it bottom-right against the relative root.
-        self.toast_handles
-            .resize_with(self.toasts.len(), || cx.focus_handle());
-        let weak_toasts = cx.entity().downgrade();
-        let toast_stack = ToastStack::new(&self.toasts)
-            .language(self.language)
-            .on_close(move |index, _window, app| {
-                if let Some(view) = weak_toasts.upgrade() {
-                    view.update(app, |view, cx| {
-                        if index < view.toasts.len() {
-                            view.toasts.remove(index);
-                            cx.notify();
-                        }
-                    });
-                }
-            })
-            .close_handles(&self.toast_handles)
-            .build(theme);
+        let toast_stack = self.toast_stack(cx);
 
         self.setup_body(window, cx)
             .on_key_down(library::workspace_key)
@@ -1353,10 +1335,29 @@ impl ProjectsView {
         .detach();
     }
 
-    /// Queues a toast — the old react-toastify queue with its 5000ms
-    /// auto-close; the countdown task drives the bar's `remaining`
-    /// fraction and removes the toast at the deadline (the kit stack
-    /// renders whatever state it is given).
+    fn toast_stack(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let view = cx.entity().downgrade();
+        ToastStack::new(&self.toasts)
+            .language(self.language)
+            .on_close(move |id, _, app| {
+                let _ = view.update(app, |view, cx| {
+                    // A close button click also bubbles to the toast itself.
+                    if let Some(index) = view.toasts.iter().position(|toast| toast.id == id) {
+                        view.remove_toast(index);
+                        cx.notify();
+                    }
+                });
+            })
+            .close_handles(&self.toast_handles)
+            .build(self.theme_state.theme())
+    }
+
+    fn remove_toast(&mut self, index: usize) {
+        self.toasts.remove(index);
+        self.toast_handles.remove(index);
+    }
+
+    /// Show a notification until dismissed or the three-second countdown ends.
     pub(crate) fn push_toast(
         &mut self,
         kind: ToastKind,
@@ -1382,6 +1383,7 @@ impl ProjectsView {
             data = data.with_title_runs(runs);
         }
         self.toasts.push(data);
+        self.toast_handles.push(cx.focus_handle());
         cx.notify();
         cx.spawn(async move |view, cx| {
             // 30 × 100ms — the old `ToastContainer`'s `autoClose={3000}`
@@ -1400,7 +1402,7 @@ impl ProjectsView {
                             return false;
                         };
                         if step == 30 {
-                            view.toasts.remove(index);
+                            view.remove_toast(index);
                         } else {
                             view.toasts[index].remaining = 1.0 - step as f32 / 30.0;
                         }
@@ -4229,25 +4231,7 @@ impl Render for ProjectsView {
 
         let creating = matches!(self.dialog, Some(ProjectDialog::Create(_)));
 
-        // The toast stack (the old react-toastify container): the kit
-        // positions it bottom-right against the relative root.
-        self.toast_handles
-            .resize_with(self.toasts.len(), || cx.focus_handle());
-        let weak_toasts = cx.entity().downgrade();
-        let toast_stack = ToastStack::new(&self.toasts)
-            .language(self.language)
-            .on_close(move |index, _window, app| {
-                if let Some(view) = weak_toasts.upgrade() {
-                    view.update(app, |view, cx| {
-                        if index < view.toasts.len() {
-                            view.toasts.remove(index);
-                            cx.notify();
-                        }
-                    });
-                }
-            })
-            .close_handles(&self.toast_handles)
-            .build(theme);
+        let toast_stack = self.toast_stack(cx);
 
         // The manage screen's anchored menus and dialogs (ticket #014).
         let manage_menus = self
@@ -4627,6 +4611,43 @@ mod tests {
     use std::path::{Path, PathBuf};
     #[cfg(target_os = "linux")]
     use vrc_get_vpm::io::DefaultEnvironmentIo;
+
+    #[gpui::test]
+    async fn dismissing_one_notification_leaves_the_other_keyboard_accessible(
+        cx: &mut TestAppContext,
+    ) {
+        let (env, _dir, _runtime) = test_env();
+        for setup in [false, true] {
+            let (view, cx) = cx.add_window_view(|_, cx| {
+                let mut v = ProjectsView::new(env.clone());
+                if !setup {
+                    v.setup = None;
+                }
+                assert_eq!(v.setup.is_some(), setup);
+                v.state = ProjectListState::Loaded(seeded_projects());
+                v.push_toast(ToastKind::Success, "First", cx);
+                v.push_toast(ToastKind::Success, "Second", cx);
+                v
+            });
+            cx.simulate_resize(gpui::size(px(1440.), px(900.)));
+            cx.run_until_parked();
+            let second = view.read_with(cx, |v, _| v.toast_handles[1].clone());
+            let close = cx.debug_bounds("toast-close-0").unwrap().center();
+            cx.simulate_click(close, gpui::Modifiers::default());
+            cx.run_until_parked();
+            view.read_with(cx, |v, _| {
+                assert_eq!(v.toasts.len(), 1);
+                assert_eq!(v.toasts[0].title.as_ref(), "Second");
+            });
+            let window = cx.update(|window, cx| {
+                window.focus(&second, cx);
+                window.window_handle()
+            });
+            redraw_window(window, cx);
+            crate::widgets::test_support::simulate_key_press(window, "enter", cx);
+            assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+        }
+    }
 
     /// The old UI harness's frozen clock: 2026-06-15T12:00:00Z in millis.
     const NOW_MS: i64 = 1_781_524_800_000;
