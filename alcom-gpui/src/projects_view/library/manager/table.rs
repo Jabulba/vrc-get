@@ -228,7 +228,7 @@ impl ProjectsView {
             ));
         }
         let visible = results.visible.clone();
-        let render = cx.processor(move |this, i: usize, _, cx| {
+        let render = cx.processor(move |this, i: usize, window, cx| {
             let Some(m) = this.manage.as_ref() else {
                 return div().into_any_element();
             };
@@ -238,7 +238,7 @@ impl ProjectsView {
             let Some(row) = m.rows.get(index) else {
                 return div().into_any_element();
             };
-            package_row(m, row, columns, s, c, cx)
+            package_row(m, row, columns, s, c, window, cx)
                 .on_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, w, cx| {
                     if e.keystroke.modifiers.modified() {
                         return;
@@ -265,6 +265,7 @@ fn package_row(
     col: Columns,
     s: Size,
     c: Palette,
+    window: &Window,
     cx: &mut Context<ProjectsView>,
 ) -> Stateful<Div> {
     let selected = m.selected.contains(&row.id);
@@ -273,7 +274,9 @@ fn package_row(
     let name = line()
         .id(SharedString::from(format!("expand-{id}")))
         .control(id.clone(), c)
-        .aria_description(row.display_name.clone())
+        .when(window.is_a11y_active(), |d| {
+            d.aria_description(package_description(row, c.language))
+        })
         .when_some(
             m.workspace
                 .keyboard_row
@@ -443,6 +446,36 @@ fn package_row(
         .when(open, |d| d.child(details(m, row, c, col, s)))
 }
 
+fn installed_version(row: &PackageRowInfo, lang: Language) -> String {
+    row.installed
+        .as_ref()
+        .map(|p| to_version_string(&p.version))
+        .unwrap_or_else(|| lang.ui("common.none").into())
+}
+
+fn package_description(row: &PackageRowInfo, lang: Language) -> String {
+    let mut parts = Vec::new();
+    if row.display_name != row.id {
+        parts.push(format!("{}.", row.display_name));
+    }
+    parts.push(format!(
+        "{} {}.",
+        lang.ui("common.installed"),
+        installed_version(row, lang)
+    ));
+    if let Some(latest) = row.latest.pkg() {
+        parts.push(format!(
+            "{} {}.",
+            lang.ui("packages.latest"),
+            to_version_string(&latest.base.version)
+        ));
+    }
+    if let Some(warning) = package_warning(row, lang) {
+        parts.push(format!("{warning}."));
+    }
+    parts.join(" ")
+}
+
 fn package_warning(row: &PackageRowInfo, lang: Language) -> Option<&'static str> {
     if row.installed.as_ref().is_some_and(|p| p.yanked) {
         Some(lang.ui("packages.yanked"))
@@ -474,11 +507,7 @@ fn version_picker(
     let id = row.id.clone();
     let enabled =
         !m.is_loading() && (!row.unity_compatible.is_empty() || !row.unity_incompatible.is_empty());
-    let label = row
-        .installed
-        .as_ref()
-        .map(|p| to_version_string(&p.version))
-        .unwrap_or_else(|| c.language.ui("common.none").into());
+    let label = installed_version(row, c.language);
     let probe = MenuProbe::new(format!("manage-row-version-{id}"));
     let button = line()
         .id(SharedString::from(format!("version-{id}")))
@@ -489,6 +518,7 @@ fn version_picker(
             ),
             c,
         )
+        .aria_description(label.clone())
         .when(!enabled, |d| d.unavailable(c.language))
         .h(px(27.))
         .gap(px(8.))

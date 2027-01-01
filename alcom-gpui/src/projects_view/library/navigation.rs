@@ -14,6 +14,8 @@ struct RevealFocus(Cell<Option<gpui::Bounds<Pixels>>>);
 
 pub(super) trait Control {
     fn control(self, label: impl Into<SharedString>, c: Palette) -> Self;
+    fn alert(self, message: impl Into<SharedString>) -> Self;
+    fn static_text(self, text: impl Into<SharedString>) -> Self;
     fn unavailable(self, lang: Language) -> Self;
     fn keyboard_outline(self, color: gpui::Rgba) -> Self;
     fn reveal_on_tab(self) -> Self;
@@ -29,6 +31,20 @@ impl Control for Stateful<Div> {
             .focusable()
             .tab_stop(true)
             .keyboard_outline(c.accent)
+    }
+
+    fn alert(self, message: impl Into<SharedString>) -> Self {
+        self.role(Role::Alert)
+            .aria_label(message)
+            .a11y_synthetic_children(crate::widgets::live_region(
+                gpui::accesskit::Live::Assertive,
+            ))
+    }
+
+    fn static_text(self, text: impl Into<SharedString>) -> Self {
+        // AccessKit reads a static label's name from its value.
+        let text = text.into();
+        self.role(Role::Label).aria_value(text.clone()).child(text)
     }
 
     fn keyboard_outline(self, color: gpui::Rgba) -> Self {

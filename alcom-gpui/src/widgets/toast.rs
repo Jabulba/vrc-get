@@ -66,6 +66,7 @@
 
 use std::rc::Rc;
 
+use gpui::accesskit::Live;
 use gpui::prelude::*;
 use gpui::{
     App, Div, ElementId, FocusHandle, Rgba, Role, SharedString, Stateful, StyledText, TextRun,
@@ -73,7 +74,7 @@ use gpui::{
 };
 
 use crate::theme::Theme;
-use crate::widgets::{IndexAction, tinted_shadow};
+use crate::widgets::{IndexAction, live_region, tinted_shadow};
 
 /// react-toastify's icon and close-glyph path data, verbatim from the
 /// library's dist bundle (react-toastify v11.2.0, MIT © Fadi Khadra).
@@ -260,6 +261,10 @@ impl<'a> Toast<'a> {
             .id(ElementId::named_usize("toast", id))
             .role(Role::Alert)
             .aria_label(self.data.title.clone())
+            .a11y_synthetic_children(live_region(match self.data.kind {
+                ToastKind::Error | ToastKind::Warning => Live::Assertive,
+                _ => Live::Polite,
+            }))
             .when_some(self.data.description.clone(), |d, text| {
                 d.aria_description(text)
             })
@@ -341,6 +346,7 @@ impl<'a> Toast<'a> {
             .id(ElementId::named_usize("toast-close", id))
             .role(Role::Button)
             .aria_label(self.language.ui("errors.dismiss_notification"))
+            .a11y_synthetic_children(live_region(Live::Off))
             .focus_visible(|d| d.opacity(1.0))
             .absolute()
             .top(spacing.toast_close_inset)

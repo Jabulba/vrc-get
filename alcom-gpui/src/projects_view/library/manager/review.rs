@@ -46,7 +46,6 @@ impl ProjectsView {
             .text_color(c.text)
             .focus_scope(&focus)
             .role(gpui::Role::Dialog)
-            .aria_label(c.language.ui("packages.review_package_changes"))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "tab" {
                     return;
@@ -98,9 +97,22 @@ impl ProjectsView {
                         )
                         .child(badge(c.sub, missing.len().to_string())),
                 )
-                .child(div().my(px(12.)).text_color(c.sub).child(description))
+                .child(
+                    div()
+                        .id("missing-versions")
+                        .my(px(12.))
+                        .text_color(c.sub)
+                        .static_text(description),
+                )
                 .children(missing.iter().enumerate().map(|(i, (name, version))| {
                     line()
+                        .id(("missing-package", i))
+                        .role(gpui::Role::Label)
+                        // Orca skips standalone labels shorter than three words.
+                        .aria_value(format!(
+                            "{} {name} {version}",
+                            c.language.ui("common.package")
+                        ))
                         .debug_selector(move || format!("missing-package-{i}"))
                         .justify_between()
                         .flex_wrap()
@@ -143,7 +155,11 @@ impl ProjectsView {
                 .justify_between()
                 .child(catalog)
                 .child(close);
-            return Some(shade.child(panel.child(content).child(footer)));
+            return Some(
+                shade
+                    .aria_label(title)
+                    .child(panel.child(content).child(footer)),
+            );
         }
         let cancel = c
             .button(
@@ -168,7 +184,7 @@ impl ProjectsView {
                 OpPhase::Confirming => unreachable!(),
             };
             return Some(
-                shade.child(
+                shade.aria_label(fallback).child(
                     panel
                         .p(px(24.))
                         .gap(px(14.))
@@ -188,6 +204,7 @@ impl ProjectsView {
         }
         let confirm = m.confirm.as_ref();
         let count = confirm.map_or(0, |p| p.changes.package_changes.len());
+        let shade = shade.aria_label(c.language.ui("packages.review_package_changes"));
         let mut summary = c.language.quantity("packages.changes", count);
         if state.selected > 0 {
             summary = c.language.message(
@@ -245,7 +262,13 @@ impl ProjectsView {
                                     .text_size(px(15.))
                                     .child(self.managed_name()),
                             )
-                            .child(div().text_color(c.sub).text_size(px(13.)).child(summary)),
+                            .child(
+                                div()
+                                    .id("package-change-count")
+                                    .text_color(c.sub)
+                                    .text_size(px(13.))
+                                    .static_text(summary),
+                            ),
                     ),
             );
         let betas = state.betas;
@@ -350,18 +373,21 @@ impl ProjectsView {
             content = content.child(list);
             let warnings = review_warnings(plan, c.language);
             if !warnings.is_empty() {
-                content = content.child(
-                    div()
-                        .mt(px(12.))
-                        .rounded(px(9.))
-                        .bg(c.warning.opacity(0.09))
-                        .p(px(14.))
-                        .text_color(c.warning)
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .children(warnings.into_iter().map(|t| div().child(t))),
-                );
+                content =
+                    content.child(
+                        div()
+                            .mt(px(12.))
+                            .rounded(px(9.))
+                            .bg(c.warning.opacity(0.09))
+                            .p(px(14.))
+                            .text_color(c.warning)
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(warnings.into_iter().enumerate().map(|(i, text)| {
+                                div().id(("package-warning", i)).static_text(text)
+                            })),
+                    );
             }
             let files = &plan.changes.remove_legacy_files;
             let folders = &plan.changes.remove_legacy_folders;

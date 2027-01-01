@@ -269,8 +269,7 @@ impl ProjectsView {
                         body.child(
                             p.warning(message)
                                 .id("launch-save-error")
-                                .role(gpui::Role::Alert)
-                                .aria_label(message)
+                                .alert(message)
                                 .debug_selector(|| "launch-save-error".into()),
                         )
                     })

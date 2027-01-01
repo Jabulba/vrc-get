@@ -106,6 +106,11 @@ impl ProjectsView {
                     (true, _, false, false) => "packages.upgrade_all",
                 },
             );
+            let channel = if beta {
+                c.language.ui("packages.includes_betas")
+            } else {
+                c.language.ui("packages.stable_only")
+            };
             actions = actions.child(
                 c.button(
                     "review-packages-scope",
@@ -122,17 +127,8 @@ impl ProjectsView {
                 .when(narrow, |d| {
                     d.flex_col().flex_1().h(px(49.)).gap(px(2.)).px(px(5.))
                 })
-                .child(
-                    badge(
-                        c.accent,
-                        if beta {
-                            c.language.ui("packages.includes_betas")
-                        } else {
-                            c.language.ui("packages.stable_only")
-                        },
-                    )
-                    .bg(c.tint),
-                )
+                .aria_description(channel)
+                .child(badge(c.accent, channel).bg(c.tint))
                 .when(m.is_loading() || !has_targets, |d| {
                     d.opacity(0.5).unavailable(c.language)
                 })

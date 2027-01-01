@@ -70,8 +70,7 @@ fn review_error(c: Palette, message: String) -> Stateful<Div> {
     note(c, message.clone())
         .text_color(c.warning)
         .id("source-review-error")
-        .role(gpui::Role::Alert)
-        .aria_label(message)
+        .alert(message)
         .debug_selector(|| "source-review-error".into())
 }
 

@@ -222,6 +222,19 @@ async fn hiding_prereleases_keeps_the_installed_unity_six_sdk_compatible(cx: &mu
         cx.debug_bounds("package-status-com.vrchat.avatars-Incompatible")
             .is_some()
     );
+    #[cfg(debug_assertions)]
+    {
+        use crate::projects_view::library::tests::navigation::{focused, tab_to};
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        tab_to(cx, "com.vrchat.base");
+        assert_eq!(focused(cx)["description"], "Installed 3.11.0-beta.3.");
+        tab_to(cx, "com.vrchat.avatars");
+        assert_eq!(
+            focused(cx)["description"],
+            "Installed 3.10.0. Incompatible."
+        );
+    }
     view.read_with(cx, |v, _| {
         let m = v.manage.as_ref().unwrap();
         assert!(
@@ -978,6 +991,25 @@ async fn missing_dependencies_scroll_above_the_actions_on_a_small_window(cx: &mu
     });
     cx.simulate_resize(size(px(370.), px(480.)));
     cx.run_until_parked();
+    #[cfg(debug_assertions)]
+    {
+        use crate::projects_view::library::tests::navigation::{focused, tree};
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        assert_eq!(focused(cx)["label"], "Missing dependencies");
+        let dialog = tree(cx);
+        let nodes = dialog["nodes"].as_object().unwrap();
+        for message in [
+            "ALCOM couldn't find these versions. Add a repository that has them and try again.",
+            "Package com.example.missing0 1.2.0",
+            "Package com.example.missing29 1.2.0",
+        ] {
+            assert!(
+                nodes.values().any(|n| n["aria"]["value"] == message),
+                "{message}"
+            );
+        }
+    }
     let catalog = cx.debug_bounds("missing-dependencies-catalog").unwrap();
     let close = cx.debug_bounds("close-missing-dependencies").unwrap();
     assert!(catalog.right() <= close.left());
@@ -1000,6 +1032,40 @@ async fn missing_dependencies_scroll_above_the_actions_on_a_small_window(cx: &mu
     assert!(view.read_with(cx, |v, _| {
         v.manage.as_ref().unwrap().missing_dependencies.is_none()
     }));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn package_controls_expose_versions_and_the_upgrade_channel(cx: &mut TestAppContext) {
+    use crate::projects_view::library::tests::navigation::{focused, tab_to};
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.manage = Some(catalog(env));
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    tab_to(cx, "Upgrade all");
+    assert_eq!(focused(cx)["description"], "Stable only");
+    view.update(cx, |v, cx| {
+        v.manage.as_mut().unwrap().set_show_prerelease(true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(focused(cx)["description"], "Includes betas");
+    tab_to(cx, "com.vrchat.base");
+    let row = focused(cx);
+    let description = row["description"].as_str().unwrap();
+    assert!(description.contains("Installed 3.8.0"));
+    assert!(description.contains("Latest 3.9.0"));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focused(cx)["label"], "Select version for com.vrchat.base");
+    assert_eq!(focused(cx)["description"], "3.8.0");
 }
 
 #[cfg(debug_assertions)]

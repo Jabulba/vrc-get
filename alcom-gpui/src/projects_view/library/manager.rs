@@ -150,17 +150,15 @@ impl ProjectsView {
         };
         let mut notices = Vec::new();
         if data.details.should_resolve {
+            let message = c
+                .language
+                .ui("packages.this_project_has_missing_dependencies");
             notices.push(
                 line()
                     .gap(px(10.))
                     .w_full()
                     .child(mark(Icon::CircleAlert, 17., c.warning))
-                    .child(
-                        div().flex_1().child(
-                            c.language
-                                .ui("packages.this_project_has_missing_dependencies"),
-                        ),
-                    )
+                    .child(div().flex_1().child(message))
                     .child(
                         c.button(
                             "resolve-project",
@@ -169,6 +167,7 @@ impl ProjectsView {
                             Tone::Solid,
                             30.,
                         )
+                        .aria_description(message)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(m) = this.manage.as_mut().filter(|m| !m.is_loading()) {
                                 m.request_operation(RequestedOperation::Resolve, cx);
@@ -298,6 +297,7 @@ impl ProjectsView {
         let ink = if covered { rgb(0xffffff) } else { c.text };
         let sub = if covered { rgb(0xe7ecf7) } else { c.sub };
         let path = m.project_path.clone();
+        let project_name = self.managed_name();
         let name = line()
             .gap(px(14.))
             .flex_1()
@@ -316,6 +316,15 @@ impl ProjectsView {
                     .gap(px(if s.compact { 3. } else { 8. }))
                     .child(
                         div()
+                            .id("managed-project-name")
+                            .role(gpui::Role::Heading)
+                            .aria_label(format!(
+                                "{} · {project_name}",
+                                c.language.ui("packages.manage_project")
+                            ))
+                            .a11y_synthetic_children(crate::widgets::live_region(
+                                gpui::accesskit::Live::Polite,
+                            ))
                             .text_color(ink)
                             .font_weight(FontWeight::BOLD)
                             .text_size(px(if stack {
@@ -327,7 +336,7 @@ impl ProjectsView {
                             }))
                             .line_height(px(if stack || s.compact { 27. } else { 34. }))
                             .truncate()
-                            .child(self.managed_name()),
+                            .child(project_name),
                     )
                     .child(
                         line()

@@ -14,16 +14,24 @@ impl Prompt {
         modal.title = self.c.language.ui("common.remove_project");
         modal.locked = d.pending;
         let trash = d.trash && d.is_exists;
+        let project = format!("{name} · {}", d.project_path);
+        let notice = div().id("removal-notice");
         modal.body = self
             .body()
             .child(if d.pending {
-                self.c.language.ui("projects.removing_project")
+                notice.static_text(c.language.ui("projects.removing_project"))
             } else if trash {
-                self.c.language.ui("projects.trash_warning")
+                let warning = c.language.ui("projects.trash_warning");
+                notice.alert(warning).child(warning)
             } else {
-                self.c.language.ui("projects.remove_hint")
+                notice.static_text(c.language.ui("projects.remove_hint"))
             })
-            .child(self.path(name, d.project_path.clone()))
+            .child(
+                self.path(name, d.project_path.clone())
+                    .id("project-to-remove")
+                    .role(gpui::Role::Label)
+                    .aria_value(project),
+            )
             .when(d.is_exists && !d.pending, |body| {
                 body.child(
                     line()
@@ -53,7 +61,13 @@ impl Prompt {
                 )
             })
             .when_some(d.directory_removal_error.clone(), |body, err| {
-                body.child(div().text_color(c.danger).child(err))
+                body.child(
+                    div()
+                        .id("removal-error")
+                        .text_color(c.danger)
+                        .alert(err.clone())
+                        .child(err),
+                )
             });
         let action = if !trash {
             self.c.language.ui("projects.remove_from_list")

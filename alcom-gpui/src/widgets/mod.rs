@@ -15,6 +15,14 @@ pub mod context_menu;
 pub mod dropdown;
 pub mod toast;
 
+// GPUI exposes the AccessKit node here. The alert role alone doesn't send
+// a live announcement, and descendants inherit the parent's priority.
+pub(crate) fn live_region(
+    priority: gpui::accesskit::Live,
+) -> impl FnOnce(&mut gpui::A11ySubtreeBuilder<'_>) {
+    move |tree| tree.parent_node().set_live(priority)
+}
+
 /// The callback shapes the kit's widgets share: every gpui listener call
 /// hands the window and the app context; the kit's actions add the
 /// activated item's index, the next open state, or nothing at all.

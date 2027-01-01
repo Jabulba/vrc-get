@@ -17,16 +17,22 @@ impl Prompt {
     }
 
     pub(super) fn missing_editor(self, version: &str, not_found: bool) -> Div {
+        let instructions = self.c.language.message(
+            "unity.missing_version",
+            Values::new().var("version", version.to_string()),
+        );
         self.body()
-            .child(self.c.language.message(
-                "unity.missing_version",
-                Values::new().var("version", version.to_string()),
-            ))
+            .child(div().id("required-editor").static_text(instructions))
             .when(not_found, |d| {
-                d.child(self.warning(self.c.language.message(
+                let error = self.c.language.message(
                     "unity.still_missing",
                     Values::new().var("version", version.to_string()),
-                )))
+                );
+                d.child(
+                    self.warning(error.clone())
+                        .id("editor-still-missing")
+                        .alert(error),
+                )
             })
     }
 

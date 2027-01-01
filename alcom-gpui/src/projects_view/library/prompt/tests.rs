@@ -22,6 +22,55 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn missing_editor_exposes_the_required_version_and_a_failed_recheck(cx: &mut TestAppContext) {
+    use crate::projects_view::library::tests::navigation::{focused, tab_to, tree};
+
+    cx.executor().allow_parking();
+    let (env, _dir, _rt) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = workspace(env);
+        v.dialog = Some(ProjectDialog::UnityInstall(
+            dialogs::UnityInstallDialogState {
+                expected_version: "2022.3.62f1".into(),
+                revision: None,
+                rechecking: false,
+                not_found: false,
+            },
+        ));
+        v
+    });
+    cx.simulate_resize(size(px(800.), px(600.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    assert_eq!(focused(cx)["label"], "Unity editor missing");
+    let initial = tree(cx);
+    let nodes = initial["nodes"].as_object().unwrap();
+    assert!(nodes.values().any(|node| {
+        node["aria"]["role"] == "Label"
+            && node["aria"]["value"]
+                .as_str()
+                .is_some_and(|s| s.contains("This project needs Unity 2022.3.62f1"))
+    }));
+    assert!(!nodes.values().any(|node| node["aria"]["role"] == "Alert"));
+
+    tab_to(cx, "Check installation");
+    view.update(cx, |v, cx| {
+        let Some(ProjectDialog::UnityInstall(state)) = &mut v.dialog else {
+            panic!()
+        };
+        state.not_found = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(focused(cx)["label"], "Check installation");
+    assert!(tree(cx)["nodes"].as_object().unwrap().values().any(|node| {
+        node["aria"]["role"] == "Alert"
+            && node["aria"]["label"] == "ALCOM still can't find Unity 2022.3.62f1."
+    }));
+}
+
 #[gpui::test]
 async fn rosetta_prioritizes_install_then_check_and_exposes_retry(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -182,6 +231,8 @@ async fn narrow_removal_keeps_cancel_visible_and_trash_is_opt_in(cx: &mut TestAp
         v.open_remove_dialog(PATH.into(), false, cx);
         v
     });
+    #[cfg(debug_assertions)]
+    cx.simulate_accessibility_activation();
     for width in [420., 320.] {
         cx.simulate_resize(size(px(width), px(568.)));
         cx.run_until_parked();
@@ -190,7 +241,31 @@ async fn narrow_removal_keeps_cancel_visible_and_trash_is_opt_in(cx: &mut TestAp
             assert!(b.left() >= px(12.) && b.right() <= px(width - 12.) && b.bottom() <= px(568.));
         }
     }
+    #[cfg(debug_assertions)]
+    {
+        let dialog = crate::projects_view::library::tests::navigation::tree(cx);
+        let nodes = dialog["nodes"].as_object().unwrap();
+        for value in [
+            "My Cool World · /home/tester/Projects/MyWorld",
+            "The project files will stay on disk.",
+        ] {
+            assert!(
+                nodes.values().any(|n| n["aria"]["value"] == value),
+                "{value}"
+            );
+        }
+    }
     click(cx, "trash-folder");
+    #[cfg(debug_assertions)]
+    {
+        let dialog = crate::projects_view::library::tests::navigation::tree(cx);
+        assert!(dialog["nodes"].as_object().unwrap().values().any(|n| {
+            n["aria"]["role"] == "Alert"
+                && n["aria"]["label"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("all its files to the trash"))
+        }));
+    }
     view.read_with(cx, |v, _| {
         assert!(matches!(&v.dialog,Some(ProjectDialog::Remove(d)) if d.trash))
     });
