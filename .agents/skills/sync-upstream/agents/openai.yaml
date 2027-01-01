@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sync ALCOM with upstream"
+  short_description: "Sync the fork and review ALCOM changes for GPUI"
+  default_prompt: "Use $sync-upstream to sync this fork locally and port missing ALCOM behavior to GPUI."
