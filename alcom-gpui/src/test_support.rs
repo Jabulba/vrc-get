@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{app::AppEnv, i18n::LocaleSet};
+use alcom_core::logging::LogEntry;
 use alcom_core::state::{GuiConfigState, PackagesState, SettingsState};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, mpsc};
 use vrc_get_vpm::io::DefaultEnvironmentIo;
 
 // Unix VPM uses one process-wide database lock. A suspended GPUI task can
@@ -11,6 +12,24 @@ use vrc_get_vpm::io::DefaultEnvironmentIo;
 pub(crate) struct TestRuntime {
     inner: tokio::runtime::Runtime,
     _slot: MutexGuard<'static, ()>,
+}
+
+struct ErrorLogger(Mutex<Option<mpsc::Sender<LogEntry>>>);
+
+impl log::Log for ErrorLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() == log::Level::Error
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata())
+            && let Some(tx) = self.0.lock().unwrap().clone()
+        {
+            let _ = tx.send(LogEntry::new(record));
+        }
+    }
+
+    fn flush(&self) {}
 }
 
 impl TestRuntime {
@@ -22,6 +41,20 @@ impl TestRuntime {
             .build()
             .unwrap();
         Self { inner, _slot: slot }
+    }
+
+    // Only one TestRuntime owns the profile lock. A fresh receiver isolates
+    // each capture while still collecting errors from Tokio workers.
+    pub(crate) fn capture_errors(&self) -> mpsc::Receiver<LogEntry> {
+        static LOGGER: ErrorLogger = ErrorLogger(Mutex::new(None));
+        static INIT: Once = Once::new();
+        INIT.call_once(|| {
+            log::set_logger(&LOGGER).unwrap();
+            log::set_max_level(log::LevelFilter::Error);
+        });
+        let (tx, rx) = mpsc::channel();
+        *LOGGER.0.lock().unwrap() = Some(tx);
+        rx
     }
 }
 

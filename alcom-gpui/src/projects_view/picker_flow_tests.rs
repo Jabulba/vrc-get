@@ -21,43 +21,14 @@
 
 use super::{AddPick, PickKind, PickerOutcome, ProjectsView, ToastKind};
 use crate::test_support::test_env;
+use alcom_core::logging::LogEntry;
 use gpui::{AppContext, Entity, TestAppContext};
-use std::sync::{LazyLock, Mutex};
+use std::sync::mpsc::Receiver;
 
-/// The log records captured during the tests (ticket #042's log-axis
-/// assertion); every flow's failure message is unique, so parallel tests
-/// cannot interfere with each other's assertions.
-static CAPTURED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-struct CapturingLogger;
-
-impl log::Log for CapturingLogger {
-    fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Error
-    }
-
-    fn log(&self, record: &log::Record) {
-        CAPTURED.lock().unwrap().push(record.args().to_string());
-    }
-
-    fn flush(&self) {}
-}
-
-/// Installs the capturing logger (once per process — a logger installed
-/// elsewhere wins, but no other test in this crate installs one). The
-/// buffer is never cleared: every flow's message is unique, so a test
-/// only ever matches its own line.
-fn begin_capture() {
-    let _ = log::set_boxed_logger(Box::new(CapturingLogger));
-    log::set_max_level(log::LevelFilter::Error);
-}
-
-/// Asserts the flow logged its picker-failure line verbatim.
-fn assert_logged(message: &str) {
-    let lines = CAPTURED.lock().unwrap();
+fn assert_logged(errors: &Receiver<LogEntry>, message: &str) {
     assert!(
-        lines.iter().any(|line| line == message),
-        "the picker failure must log {message:?}; captured: {lines:?}"
+        errors.try_iter().any(|entry| entry.message() == message),
+        "missing picker error {message:?}"
     );
 }
 
@@ -84,15 +55,15 @@ fn assert_no_error_toast(view: &Entity<ProjectsView>, cx: &mut TestAppContext) {
 #[gpui::test]
 async fn copy_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    begin_capture();
-    let (env, _dir, _runtime) = test_env();
+    let (env, _dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let view = cx.new(|_| ProjectsView::new(env));
     view.update(cx, |view, cx| {
         view.handle_copy_pick(PickerOutcome::Failed("boom".to_string()), cx)
     });
     cx.run_until_parked();
     assert_no_error_toast(&view, cx);
-    assert_logged("the copy-location picker failed: boom");
+    assert_logged(&errors, "the copy-location picker failed: boom");
 }
 
 /// The settings/setup pickers: the same unified surface — logged, no
@@ -100,8 +71,8 @@ async fn copy_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContex
 #[gpui::test]
 async fn path_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    begin_capture();
-    let (env, _dir, _runtime) = test_env();
+    let (env, _dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let view = cx.new(|_| ProjectsView::new(env));
     view.update(cx, |view, cx| {
         view.handle_path_pick(
@@ -112,7 +83,7 @@ async fn path_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContex
     });
     cx.run_until_parked();
     assert_no_error_toast(&view, cx);
-    assert_logged("the UnityHub picker failed: boom");
+    assert_logged(&errors, "the UnityHub picker failed: boom");
 }
 
 /// The packages pickers (the open- and save-dialog branches share the
@@ -120,8 +91,8 @@ async fn path_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContex
 #[gpui::test]
 async fn packages_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    begin_capture();
-    let (env, _dir, _runtime) = test_env();
+    let (env, _dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let view = cx.new(|_| ProjectsView::new(env));
     view.update(cx, |view, cx| {
         view.handle_packages_pick(
@@ -132,7 +103,7 @@ async fn packages_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppCo
     });
     cx.run_until_parked();
     assert_no_error_toast(&view, cx);
-    assert_logged("the import-repositories picker failed: boom");
+    assert_logged(&errors, "the import-repositories picker failed: boom");
 }
 
 /// The create flow: a picker failure logs and the pick stage yields
@@ -141,8 +112,8 @@ async fn packages_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppCo
 #[gpui::test]
 async fn create_picker_failure_logs_and_returns_before_the_chain(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    begin_capture();
-    let (env, _dir, _runtime) = test_env();
+    let (env, _dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let view = cx.new(|_| ProjectsView::new(env));
     let pick = view.update(cx, |_, _| {
         ProjectsView::create_pick_stage(PickerOutcome::Failed("boom".to_string()))
@@ -153,7 +124,7 @@ async fn create_picker_failure_logs_and_returns_before_the_chain(cx: &mut TestAp
     );
     cx.run_until_parked();
     assert_no_error_toast(&view, cx);
-    assert_logged("the create-location picker failed: boom");
+    assert_logged(&errors, "the create-location picker failed: boom");
 }
 
 /// The add flow: a picker failure logs at the pick stage, and the settle
@@ -161,8 +132,8 @@ async fn create_picker_failure_logs_and_returns_before_the_chain(cx: &mut TestAp
 #[gpui::test]
 async fn add_picker_failure_logs_and_settles_without_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    begin_capture();
-    let (env, _dir, _runtime) = test_env();
+    let (env, _dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let view = cx.new(|_| ProjectsView::new(env));
     let picked = view.update(cx, |_, _| {
         ProjectsView::add_pick_stage(PickerOutcome::Failed("boom".to_string()))
@@ -171,5 +142,5 @@ async fn add_picker_failure_logs_and_settles_without_a_toast(cx: &mut TestAppCon
     view.update(cx, |view, cx| view.settle_add_pick(picked, None, cx));
     cx.run_until_parked();
     assert_no_error_toast(&view, cx);
-    assert_logged("the add-project picker failed: boom");
+    assert_logged(&errors, "the add-project picker failed: boom");
 }

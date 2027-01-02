@@ -4,12 +4,14 @@ use super::*;
 use crate::app::AppEnv;
 use crate::projects_view::tests::{drive_until, seeded_projects, test_env};
 use crate::updater::{AvailableUpdate, DownloadProgressState, estimated_total_size};
+use alcom_core::logging::LogEntry;
 use alcom_core::updater::UpdaterStatus;
 use alcom_core::updater::testharness::{
     MockResponse, MockUpdateServer, expected_test_status, host_platform_key, platform,
     release_manifest, test_executable_path,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, size};
+use std::sync::mpsc::Receiver;
 
 fn open<'a>(
     cx: &'a mut TestAppContext,
@@ -48,6 +50,38 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
+// The real window receives errors from both the worker and the dialog.
+// Replay the records through its log handler before checking for duplicate toasts.
+fn assert_logged_without_toast(
+    view: &Entity<ProjectsView>,
+    cx: &mut TestAppContext,
+    errors: &Receiver<LogEntry>,
+) {
+    let entries = errors
+        .try_iter()
+        .filter(|entry| {
+            entry
+                .target()
+                .split("::")
+                .any(|part| matches!(part, "updater" | "updates"))
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        !entries.is_empty(),
+        "the failure needs a diagnostic in Logs"
+    );
+    view.update(cx, |v, cx| {
+        for entry in entries {
+            v.log_entry_event(entry, cx);
+        }
+        assert!(
+            v.toasts.is_empty(),
+            "unexpected updater toast: {:?}",
+            v.toasts.iter().map(|t| &t.title).collect::<Vec<_>>()
+        );
+    });
+}
+
 pub(in crate::projects_view::library) fn offer(status: UpdaterStatus) -> UpdateFlow {
     UpdateFlow::open(AvailableUpdate {
         current_version: "2.3.0".into(),
@@ -72,7 +106,8 @@ fn serve_release(server: &MockUpdateServer, version: &str) {
 
 #[gpui::test]
 async fn later_keeps_the_mobile_reminder_until_a_successful_recheck(cx: &mut TestAppContext) {
-    let (env, dir, _rt) = test_env();
+    let (env, dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let server = MockUpdateServer::start();
     let (view, cx) = open(cx, &env, dir.path(), &server);
     cx.simulate_resize(size(px(320.), px(675.)));
@@ -112,6 +147,7 @@ async fn later_keeps_the_mobile_reminder_until_a_successful_recheck(cx: &mut Tes
         assert_eq!(v.available_update.as_deref(), Some("2.4.0"));
         assert!(v.library.menu.is_none());
     });
+    assert_logged_without_toast(&view, cx, &errors);
     server.set_route("/", MockResponse::Status(204));
     click(cx, "update-retry");
     drive_until(cx, "current version", |cx| {
@@ -194,7 +230,8 @@ async fn settings_checks_use_the_selected_channel_and_reset_the_reminder(cx: &mu
 
 #[gpui::test]
 async fn expired_offer_requires_a_fresh_check_without_downloading(cx: &mut TestAppContext) {
-    let (env, dir, _rt) = test_env();
+    let (env, dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let server = MockUpdateServer::start();
     serve_release(&server, "2.5.0");
     let (view, cx) = open(cx, &env, dir.path(), &server);
@@ -218,7 +255,7 @@ async fn expired_offer_requires_a_fresh_check_without_downloading(cx: &mut TestA
     });
     assert!(server.requests().is_empty());
     assert!(cx.debug_bounds("update-install").is_none());
-    assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+    assert_logged_without_toast(&view, cx, &errors);
     click(cx, "update-retry");
     drive_until(cx, "fresh confirmation", |cx| {
         view.read_with(cx, |v, _| {
@@ -233,7 +270,8 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
     if expected_test_status() != UpdaterStatus::Updatable {
         return;
     }
-    let (env, dir, _rt) = test_env();
+    let (env, dir, runtime) = test_env();
+    let errors = runtime.capture_errors();
     let server = MockUpdateServer::start();
     serve_release(&server, "2.4.0");
     server.set_route("/payload", MockResponse::Status(503));
@@ -257,7 +295,7 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
                 )
             })
         });
-        assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+        assert_logged_without_toast(&view, cx, &errors);
         assert_eq!(
             server
                 .requests()
@@ -296,7 +334,7 @@ async fn retry_requires_a_new_confirmation_if_the_release_changed(cx: &mut TestA
         })
     });
     assert!(env.config.get().gpui.pending_update_version.is_none());
-    assert!(view.read_with(cx, |v, _| v.toasts.is_empty()));
+    assert_logged_without_toast(&view, cx, &errors);
     assert!(cx.debug_bounds("update-install").is_none());
     click(cx, "update-close");
     assert!(cx.debug_bounds("update-reminder").is_some());
