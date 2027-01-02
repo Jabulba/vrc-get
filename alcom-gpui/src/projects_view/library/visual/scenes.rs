@@ -104,6 +104,10 @@ pub(super) fn cases() -> Vec<Case> {
         .scaled(1.5)
         .in_language(Ru),
         Case::new("manage-review", (1120, 780), package_review),
+        Case::new("manage-applying", (1120, 780), package_applying),
+        Case::new("manage-applying-narrow", (380, 600), package_applying)
+            .scaled(1.25)
+            .in_language(De),
         Case::new("migration-narrow", (420, 754), |v, _| {
             let mut m = manager::tests::catalog(v.env.clone());
             let data = m.load.data_mut().unwrap();
@@ -296,5 +300,30 @@ fn package_review(v: &mut ProjectsView, cx: &mut Context<ProjectsView>) {
     );
     // The user has had time to read the warning and can now confirm.
     m.confirm.as_mut().unwrap().opened -= std::time::Duration::from_secs(2);
+    v.manage = Some(m);
+}
+
+fn package_applying(v: &mut ProjectsView, _: &mut Context<ProjectsView>) {
+    use crate::background::{CancelToken, spawn_task};
+    use crate::manage::{
+        view::{OpPhase, OpState},
+        workspace::{Plans, Results, Scope},
+    };
+    let mut m = manager::tests::catalog(v.env.clone());
+    m.project_path = SUNSET.into();
+    let plan = Plans::new(&Scope::new(&m, &Results::new(&m)), m.load.data().unwrap());
+    // Keep the real Upgrade all dialog open without writing to a project.
+    let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+    m.op = Some(OpState {
+        operation: plan.operation(false, false).unwrap(),
+        phase: OpPhase::Applying(vec![]),
+        token: spawn_task::<(), (), _>(
+            &v.env.tokio,
+            &tx,
+            &CancelToken::new(),
+            std::future::pending(),
+        ),
+        progress: None,
+    });
     v.manage = Some(m);
 }

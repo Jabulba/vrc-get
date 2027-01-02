@@ -190,9 +190,11 @@ impl ProjectsView {
                         .gap(px(14.))
                         .child(
                             line()
-                                .gap(px(9.))
-                                .child(mark(Icon::LoaderCircle, 18., c.accent))
-                                .child(div().flex_1().child(
+                                .gap(px(12.))
+                                .text_size(px(16.))
+                                .line_height(px(23.))
+                                .child(mark(Icon::LoaderCircle, 22., c.accent))
+                                .child(div().flex_1().min_w_0().child(
                                     op.progress.clone().unwrap_or_else(|| fallback.to_string()),
                                 )),
                         )
