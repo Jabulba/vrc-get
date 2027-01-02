@@ -744,7 +744,7 @@ impl ProjectsView {
             // The raw parse never yields an invalid selection.
             PickerOutcome::Cancelled | PickerOutcome::InvalidSelection => {}
             PickerOutcome::Failed(err) => {
-                log::error!("the {kind:?} picker failed: {err}");
+                log::error!(gui_toast = false; "the {kind:?} picker failed: {err}");
             }
         }
     }
@@ -832,7 +832,7 @@ impl ProjectsView {
                     | crate::packages::PickKind::SavePreview(_) => "export-repositories",
                     crate::packages::PickKind::AddUserPackages => "add-user-packages",
                 };
-                log::error!("the {name} picker failed: {err}");
+                log::error!(gui_toast = false; "the {name} picker failed: {err}");
             }
         }
     }
@@ -1714,7 +1714,7 @@ impl ProjectsView {
             // The copy flow parses raw — a selection is never invalid.
             PickerOutcome::Cancelled | PickerOutcome::InvalidSelection => {}
             PickerOutcome::Failed(err) => {
-                log::error!("the copy-location picker failed: {err}");
+                log::error!(gui_toast = false; "the copy-location picker failed: {err}");
             }
         }
     }
@@ -1878,7 +1878,7 @@ impl ProjectsView {
     fn create_pick_stage(outcome: PickerOutcome<String>) -> Option<CreatePick> {
         match outcome {
             PickerOutcome::Failed(err) => {
-                log::error!("the create-location picker failed: {err}");
+                log::error!(gui_toast = false; "the create-location picker failed: {err}");
                 None
             }
             PickerOutcome::Cancelled => Some(CreatePick::Cancelled),
@@ -2018,7 +2018,7 @@ impl ProjectsView {
             PickerOutcome::InvalidSelection => AddPick::Invalid,
             PickerOutcome::Selected(dirs) => AddPick::Paths(dirs),
             PickerOutcome::Failed(err) => {
-                log::error!("the add-project picker failed: {err}");
+                log::error!(gui_toast = false; "the add-project picker failed: {err}");
                 AddPick::Failed
             }
         }
@@ -4624,6 +4624,29 @@ mod tests {
         )
         .unwrap();
         path
+    }
+
+    // Replay diagnostics through the same handler as the running window.
+    pub(super) fn assert_log_only(
+        view: &gpui::Entity<ProjectsView>,
+        cx: &mut TestAppContext,
+        entries: impl Iterator<Item = LogEntry>,
+    ) {
+        let mut entries = entries.peekable();
+        assert!(
+            entries.peek().is_some(),
+            "missing the failure diagnostic in Logs"
+        );
+        view.update(cx, |v, cx| {
+            for entry in entries {
+                v.log_entry_event(entry, cx);
+            }
+            assert!(
+                v.toasts.is_empty(),
+                "unexpected toast: {:?}",
+                v.toasts.iter().map(|t| &t.title).collect::<Vec<_>>()
+            );
+        });
     }
 
     /// Drives the gpui test scheduler until `done` holds, or fails.

@@ -7,51 +7,29 @@
  * file, You can obtain one at http://mozilla.org.
  */
 
-//! The five picker flows' failure-surface tests (ticket #042): injecting a
-//! platform picker failure into each flow's outcome handling must log the
-//! failure and raise no toast — #042's unified policy (old-UI evidence:
-//! picker.rs's module doc).
-//!
-//! gpui 0.3.0's test platform answers a path prompt only with a selection
-//! (`simulate_path_prompt_response` always sends `Ok`), so a platform
-//! failure cannot be injected through the real prompt path; these tests
-//! inject [`PickerOutcome::Failed`] at each flow's handling seam — the
-//! parse stage's mapping onto `Failed` is pinned by picker.rs's own unit
-//! tests.
+//! The GPUI test platform can select or cancel a path, but cannot return
+//! a platform error. Supply that outcome to each picker and deliver its
+//! log entry to the window, just as the running app does.
 
-use super::{AddPick, PickKind, PickerOutcome, ProjectsView, ToastKind};
+use super::{AddPick, PickKind, PickerOutcome, ProjectsView, tests::assert_log_only};
 use crate::test_support::test_env;
 use alcom_core::logging::LogEntry;
 use gpui::{AppContext, Entity, TestAppContext};
 use std::sync::mpsc::Receiver;
 
-fn assert_logged(errors: &Receiver<LogEntry>, message: &str) {
-    assert!(
-        errors.try_iter().any(|entry| entry.message() == message),
-        "missing picker error {message:?}"
+fn assert_picker_error(
+    view: &Entity<ProjectsView>,
+    cx: &mut TestAppContext,
+    errors: &Receiver<LogEntry>,
+    message: &str,
+) {
+    assert_log_only(
+        view,
+        cx,
+        errors.try_iter().filter(|entry| entry.message() == message),
     );
 }
 
-/// Asserts the view carries no error toast.
-fn assert_no_error_toast(view: &Entity<ProjectsView>, cx: &mut TestAppContext) {
-    view.read_with(cx, |view, _| {
-        let titles = view
-            .toasts
-            .iter()
-            .filter(|toast| toast.kind == ToastKind::Error)
-            .map(|toast| toast.title.to_string())
-            .collect::<Vec<_>>();
-        assert!(
-            titles.is_empty(),
-            "the picker failure must raise no toast: {titles:?}"
-        );
-    });
-}
-
-/// The copy flow: a picker failure logs and toasts nothing — the old
-/// `utilPickDirectory` folded a dialog failure into its `NoFolderSelected`
-/// no-op, and its only picker-stage error was unrecoverable (toast
-/// skipped, logged).
 #[gpui::test]
 async fn copy_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -62,12 +40,9 @@ async fn copy_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContex
         view.handle_copy_pick(PickerOutcome::Failed("boom".to_string()), cx)
     });
     cx.run_until_parked();
-    assert_no_error_toast(&view, cx);
-    assert_logged(&errors, "the copy-location picker failed: boom");
+    assert_picker_error(&view, cx, &errors, "the copy-location picker failed: boom");
 }
 
-/// The settings/setup pickers: the same unified surface — logged, no
-/// toast.
 #[gpui::test]
 async fn path_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -82,12 +57,9 @@ async fn path_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContex
         )
     });
     cx.run_until_parked();
-    assert_no_error_toast(&view, cx);
-    assert_logged(&errors, "the UnityHub picker failed: boom");
+    assert_picker_error(&view, cx, &errors, "the UnityHub picker failed: boom");
 }
 
-/// The packages pickers (the open- and save-dialog branches share the
-/// seam): logged, no toast.
 #[gpui::test]
 async fn packages_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -102,13 +74,14 @@ async fn packages_picker_failure_logs_without_raising_a_toast(cx: &mut TestAppCo
         )
     });
     cx.run_until_parked();
-    assert_no_error_toast(&view, cx);
-    assert_logged(&errors, "the import-repositories picker failed: boom");
+    assert_picker_error(
+        &view,
+        cx,
+        &errors,
+        "the import-repositories picker failed: boom",
+    );
 }
 
-/// The create flow: a picker failure logs and the pick stage yields
-/// `None`, so the flow returns before the settings chain — the only stage
-/// that could raise a toast.
 #[gpui::test]
 async fn create_picker_failure_logs_and_returns_before_the_chain(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -123,12 +96,14 @@ async fn create_picker_failure_logs_and_returns_before_the_chain(cx: &mut TestAp
         "the picker failure must return before the settings chain"
     );
     cx.run_until_parked();
-    assert_no_error_toast(&view, cx);
-    assert_logged(&errors, "the create-location picker failed: boom");
+    assert_picker_error(
+        &view,
+        cx,
+        &errors,
+        "the create-location picker failed: boom",
+    );
 }
 
-/// The add flow: a picker failure logs at the pick stage, and the settle
-/// (the old mutation's outcome switch) raises no toast for it.
 #[gpui::test]
 async fn add_picker_failure_logs_and_settles_without_a_toast(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -141,6 +116,5 @@ async fn add_picker_failure_logs_and_settles_without_a_toast(cx: &mut TestAppCon
     assert!(matches!(picked, AddPick::Failed));
     view.update(cx, |view, cx| view.settle_add_pick(picked, None, cx));
     cx.run_until_parked();
-    assert_no_error_toast(&view, cx);
-    assert_logged(&errors, "the add-project picker failed: boom");
+    assert_picker_error(&view, cx, &errors, "the add-project picker failed: boom");
 }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::AppEnv;
-use crate::projects_view::tests::{drive_until, seeded_projects, test_env};
+use crate::projects_view::tests::{assert_log_only, drive_until, seeded_projects, test_env};
 use crate::updater::{AvailableUpdate, DownloadProgressState, estimated_total_size};
 use alcom_core::logging::LogEntry;
 use alcom_core::updater::UpdaterStatus;
@@ -50,36 +50,19 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
-// The real window receives errors from both the worker and the dialog.
-// Replay the records through its log handler before checking for duplicate toasts.
 fn assert_logged_without_toast(
     view: &Entity<ProjectsView>,
     cx: &mut TestAppContext,
     errors: &Receiver<LogEntry>,
 ) {
-    let entries = errors
-        .try_iter()
-        .filter(|entry| {
-            entry
-                .target()
-                .split("::")
-                .any(|part| matches!(part, "updater" | "updates"))
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        !entries.is_empty(),
-        "the failure needs a diagnostic in Logs"
-    );
-    view.update(cx, |v, cx| {
-        for entry in entries {
-            v.log_entry_event(entry, cx);
-        }
-        assert!(
-            v.toasts.is_empty(),
-            "unexpected updater toast: {:?}",
-            v.toasts.iter().map(|t| &t.title).collect::<Vec<_>>()
-        );
+    // Include the HTTP worker and the dialog. Other modules can log in parallel.
+    let entries = errors.try_iter().filter(|entry| {
+        entry
+            .target()
+            .split("::")
+            .any(|part| matches!(part, "updater" | "updates"))
     });
+    assert_log_only(view, cx, entries);
 }
 
 pub(in crate::projects_view::library) fn offer(status: UpdaterStatus) -> UpdateFlow {
