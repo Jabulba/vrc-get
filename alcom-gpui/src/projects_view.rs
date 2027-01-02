@@ -1050,6 +1050,7 @@ impl ProjectsView {
         cx.notify();
 
         let env = self.env.clone();
+        let tokio = self.env.tokio.clone();
         let listener = self.listener.clone();
         let task = self.queue_project_list_job(async move {
             // A copy is registered before Unity rewrites ProjectVersion.txt.
@@ -1060,25 +1061,41 @@ impl ProjectsView {
             get_projects(&env.settings, &env.io, listener).await
         });
         self.refresh_task = Some(cx.spawn(async move |view, cx| {
-            let state = match task.await {
+            let (state, discovered_covers) = match task.await {
                 Ok(Ok(projects)) => {
                     let count = projects.projects().len();
                     log::info!("project list loaded: {count} projects");
-                    ProjectListState::Loaded(projects)
+                    let paths: Vec<String> = projects
+                        .projects()
+                        .iter()
+                        .filter(|p| p.is_exists())
+                        .map(|p| p.path().to_owned())
+                        .collect();
+                    let discovered = tokio
+                        .spawn_blocking(move || library::scan_project_covers(&paths))
+                        .await
+                        .ok();
+                    (ProjectListState::Loaded(projects), discovered)
                 }
                 Ok(Err(err)) => {
                     log::error!("project list refresh failed: {err:?}");
-                    ProjectListState::Failed(format!("{err:?}"))
+                    (ProjectListState::Failed(format!("{err:?}")), None)
                 }
                 Err(_) => {
                     log::error!("project list refresh failed: the worker stopped");
-                    ProjectListState::Failed("the project list worker stopped".to_string())
+                    (
+                        ProjectListState::Failed("the project list worker stopped".to_string()),
+                        None,
+                    )
                 }
             };
             let _ = view.update(cx, |view, cx| {
                 view.refresh_task = None;
                 let loaded = matches!(state, ProjectListState::Loaded(_));
                 view.library.invalidate_order();
+                if let Some(discovered) = discovered_covers {
+                    view.library.apply_discovered_covers(discovered);
+                }
                 view.state = state;
                 view.sync_mismatch_state();
                 if loaded {

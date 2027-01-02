@@ -675,5 +675,107 @@ async fn remembers_the_chosen_editor_across_launches_until_forgotten(cx: &mut Te
     assert_eq!(launches().lines().count(), 2);
 }
 
+#[gpui::test]
+async fn project_root_cover_is_discovered_overridden_reloaded_and_cleared(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let project = create_test_project(dir.path(), "CoverProject");
+    let path = project.to_string_lossy().into_owned();
+    let root_cover = project.join("Cover.PNG");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([20, 120, 220, 255]))
+        .save(&root_cover)
+        .unwrap();
+    let manual_cover = dir.path().join("custom.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([220, 80, 40, 255]))
+        .save(&manual_cover)
+        .unwrap();
+    runtime
+        .block_on(add_projects_from_paths(
+            &env.settings,
+            &env.io,
+            vec![path.clone()],
+        ))
+        .unwrap();
+
+    let view = cx.new(|_| {
+        let mut view = ProjectsView::new(env.clone());
+        view.setup = None;
+        view
+    });
+    let refresh_and_wait = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| v.refresh(cx));
+        drive_until(cx, "project refresh", |cx| {
+            view.read_with(cx, |v, _| {
+                v.refresh_task.is_none() && matches!(v.state, ProjectListState::Loaded(_))
+            })
+        });
+    };
+    let menu_labels = |cx: &mut TestAppContext| -> Vec<String> {
+        let weak = view.downgrade();
+        view.read_with(cx, |v, _| {
+            let p = v
+                .library_source()
+                .iter()
+                .find(|p| p.path() == path)
+                .unwrap();
+            let mut items = vec![
+                MenuItem::new("open"),
+                MenuItem::new("folder"),
+                MenuItem::new("remove"),
+            ];
+            v.add_library_actions(&mut items, p, &weak);
+            items.into_iter().map(|i| i.label.to_string()).collect()
+        })
+    };
+
+    refresh_and_wait(cx);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.project_cover(&path), Some(root_cover.clone()));
+        assert!(!v.library.prefs.covers.contains_key(&path));
+    });
+    let labels = menu_labels(cx);
+    assert!(labels.iter().any(|l| l == "Change cover…"));
+    assert!(!labels.iter().any(|l| l == "Remove cover"));
+
+    // A manual cover takes precedence over the project-root cover and enables Remove cover.
+    view.update(cx, |v, cx| {
+        v.set_cover(path.clone(), Some(manual_cover.clone()), cx)
+    });
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.project_cover(&path), Some(manual_cover.clone()));
+    });
+    let labels = menu_labels(cx);
+    assert!(labels.iter().any(|l| l == "Change cover…"));
+    assert!(labels.iter().any(|l| l == "Remove cover"));
+
+    // Removing the manual cover reverts to the project-root cover without deleting either file.
+    view.update(cx, |v, cx| v.set_cover(path.clone(), None, cx));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.project_cover(&path), Some(root_cover.clone()));
+    });
+    assert!(manual_cover.exists() && root_cover.exists());
+
+    // Editing the root cover in place bumps cover_revision on refresh so GPUI reloads it.
+    let before_rev = view.read_with(cx, |v, _| v.library.cover_revision);
+    image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 200, 90, 255]))
+        .save(&root_cover)
+        .unwrap();
+    refresh_and_wait(cx);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.project_cover(&path), Some(root_cover.clone()));
+        assert!(v.library.cover_revision > before_rev);
+    });
+
+    // Deleting the root cover clears it on refresh and restores Choose cover….
+    std::fs::remove_file(&root_cover).unwrap();
+    refresh_and_wait(cx);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.project_cover(&path), None);
+    });
+    let labels = menu_labels(cx);
+    assert!(labels.iter().any(|l| l == "Choose cover…"));
+    assert!(!labels.iter().any(|l| l == "Remove cover"));
+}
+
 #[cfg(debug_assertions)]
 pub(super) mod navigation;

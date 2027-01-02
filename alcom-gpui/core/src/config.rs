@@ -97,7 +97,7 @@ pub struct GpuiPreferences {
     pub unity_cli_path: Option<String>,
 }
 
-/// Cover files are references chosen by the user, never files in a Unity project.
+/// Manual cover references chosen by the user; unset projects fall back to a project-root cover image.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProjectLibrary {

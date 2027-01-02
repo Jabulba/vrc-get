@@ -252,15 +252,15 @@ impl ProjectsView {
             .h(px(height))
             .flex_shrink_0();
         if !self.library.prefs.hide_covers
-            && let Some(path) = self.library.prefs.covers.get(p.path())
+            && let Some(path) = self.project_cover(p.path())
         {
             // Tie decoded images to the lifetime of the visible artwork.
             // The default app cache would keep every cover ever scrolled past.
             let id = (
-                SharedString::from(path.clone()),
+                SharedString::from(path.to_string_lossy().into_owned()),
                 self.library.cover_revision,
             );
-            let cover = round_artwork(img(PathBuf::from(path)), height, panorama, preview)
+            let cover = round_artwork(img(path), height, panorama, preview)
                 .absolute()
                 .inset_0()
                 .w_full()

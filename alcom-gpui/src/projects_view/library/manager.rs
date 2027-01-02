@@ -285,7 +285,7 @@ impl ProjectsView {
         let m = self.manage.as_ref().unwrap();
         let p = self.managed_project();
         let covered = !self.library.prefs.hide_covers
-            && p.is_some_and(|p| self.library.prefs.covers.contains_key(p.path()));
+            && p.is_some_and(|p| self.project_cover(p.path()).is_some());
         let stack = s.inner < 540.;
         let h = if stack {
             122.

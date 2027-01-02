@@ -5,6 +5,7 @@
 mod arguments;
 mod chrome;
 mod collection;
+mod covers;
 mod details;
 mod display;
 mod editors;
@@ -29,6 +30,7 @@ mod visual;
 
 use super::*;
 use alcom_core::config::{LibraryAccent, LibraryView, ProjectLibrary};
+pub(in crate::projects_view) use covers::scan_project_covers;
 use gpui::{ScrollHandle, UniformListScrollHandle, WeakEntity};
 pub(crate) use legacy::LegacyMigration;
 use listing::{PackageAction, ProjectTypeKind, SortingKey};
@@ -59,6 +61,7 @@ pub(super) struct Library {
     editor_missing: bool,
     pub(super) editor_dialog: Option<editors::EditorDialog>,
     prefs: ProjectLibrary,
+    discovered_covers: HashMap<String, covers::DiscoveredCover>,
     cover_revision: usize,
     now_ms: i64,
     #[cfg(test)]
@@ -97,6 +100,23 @@ impl Library {
     /// indices. Search and filters only narrow the current order.
     pub(super) fn invalidate_order(&mut self) {
         self.sorted.take();
+    }
+
+    pub(in crate::projects_view) fn apply_discovered_covers(
+        &mut self,
+        discovered: HashMap<String, covers::DiscoveredCover>,
+    ) {
+        if self.discovered_covers == discovered {
+            return;
+        }
+        if discovered.iter().any(|(project, next)| {
+            self.discovered_covers
+                .get(project)
+                .is_some_and(|prev| prev.edited_in_place(next))
+        }) {
+            self.cover_revision += 1;
+        }
+        self.discovered_covers = discovered;
     }
 
     pub(super) fn reset_scroll(&self) {
@@ -287,6 +307,16 @@ impl ProjectsView {
         cx.notify();
     }
 
+    pub(super) fn project_cover(&self, project_path: &str) -> Option<PathBuf> {
+        if let Some(manual) = self.library.prefs.covers.get(project_path) {
+            return Some(PathBuf::from(manual));
+        }
+        self.library
+            .discovered_covers
+            .get(project_path)
+            .map(|cover| cover.path.clone())
+    }
+
     fn set_cover(&mut self, path: String, cover: Option<PathBuf>, cx: &mut Context<Self>) {
         // A user can pick the same path after editing the file in place.
         self.library.cover_revision += 1;
@@ -393,7 +423,8 @@ impl ProjectsView {
                 backup.disabled()
             },
         );
-        let has_cover = self.library.prefs.covers.contains_key(p.path());
+        let has_manual_cover = self.library.prefs.covers.contains_key(p.path());
+        let has_cover = self.project_cover(p.path()).is_some();
         let mut actions = vec![];
         if available {
             let path = p.path().to_owned();
@@ -423,7 +454,7 @@ impl ProjectsView {
                 view.pick_cover(path.clone(), cx)
             })),
         );
-        if has_cover {
+        if has_manual_cover {
             let path = p.path().to_owned();
             actions.push(
                 MenuItem::new(self.language.ui("library.remove_cover"))
