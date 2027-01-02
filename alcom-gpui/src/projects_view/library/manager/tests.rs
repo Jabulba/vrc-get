@@ -16,7 +16,7 @@ use alcom_core::{
         TauriRemoveReason,
     },
 };
-use gpui::{Modifiers, TestAppContext, point, size};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, size};
 
 fn package(id: &str, major: u64, minor: u64, pre: &str) -> TauriPackage {
     TauriPackage {
@@ -164,6 +164,26 @@ fn search_matches_id_display_name_and_keywords_only_for_listed_packages() {
     m.set_hide_local(true);
     m.search = "extra".into();
     assert!(Results::new(&m).visible.is_empty());
+}
+
+#[test]
+fn a_range_with_an_anchor_outside_the_results_toggles_only_its_target() {
+    let (env, _dir, _runtime) = test_env();
+    let mut m = catalog(env);
+    let toolkit = m.rows.iter().position(|r| r.id == "toolkit").unwrap();
+    Results::new(&m).mark(&mut m, Some(toolkit), false);
+
+    // A normal search clears the anchor. Keep it here to exercise the
+    // table's fallback when the visible rows change under a selection.
+    m.search = "n".into();
+    let filtered = Results::new(&m);
+    let [current, minor] = filtered.visible[..] else {
+        panic!("expected two matches");
+    };
+    assert_eq!(m.rows[current].id, "current");
+    assert_eq!(m.rows[minor].id, "minor");
+    filtered.mark(&mut m, Some(minor), true);
+    assert_eq!(m.selected, ["toolkit", "minor"]);
 }
 
 #[test]
@@ -327,6 +347,59 @@ async fn large_catalog_keeps_sdk_matches_in_order_and_selects_a_single_versioned
         assert_eq!(Results::new(m).visible, vec![500]);
         assert_eq!(m.selected, ["dev.tool.999"]);
     });
+}
+
+fn open_catalog(
+    cx: &mut TestAppContext,
+    env: AppEnv,
+) -> (Entity<ProjectsView>, &mut VisualTestContext) {
+    cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.language = Language::En;
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.manage = Some(catalog(env));
+        v
+    })
+}
+
+#[gpui::test]
+async fn shift_click_clears_a_reverse_range_and_restarts_after_search(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = open_catalog(cx, env);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    let select = |cx: &mut VisualTestContext, id, shift| {
+        let position = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_click(
+            position,
+            Modifiers {
+                shift,
+                ..Default::default()
+            },
+        );
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| v.manage.as_ref().unwrap().selected.clone())
+    };
+
+    // The first Shift-click has no anchor. The next two cover the same
+    // three rows in opposite directions.
+    assert_eq!(select(cx, "select-toolkit", true), ["toolkit"]);
+    assert_eq!(
+        select(cx, "select-minor", true),
+        ["toolkit", "current", "minor"]
+    );
+    assert!(select(cx, "select-toolkit", true).is_empty());
+
+    select(cx, "select-toolkit", false);
+    let search = cx.debug_bounds("alcom-manage-search").unwrap().center();
+    cx.simulate_click(search, Modifiers::default());
+    cx.simulate_input("n");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("select-toolkit").is_none());
+    assert!(cx.debug_bounds("select-current").is_some());
+    assert_eq!(select(cx, "select-minor", true), ["toolkit", "minor"]);
 }
 
 #[gpui::test]
@@ -943,14 +1016,7 @@ async fn in_place_editor_changes_explain_the_risk_before_confirmation(cx: &mut T
 
     cx.executor().allow_parking();
     let (env, _dir, _runtime) = test_env();
-    let (view, cx) = cx.add_window_view(|_, _| {
-        let mut v = ProjectsView::new(env.clone());
-        v.language = Language::En;
-        v.setup = None;
-        v.state = ProjectListState::Loaded(seeded_projects());
-        v.manage = Some(catalog(env));
-        v
-    });
+    let (view, cx) = open_catalog(cx, env);
     cx.simulate_resize(size(px(1120.), px(780.)));
     cx.simulate_accessibility_activation();
     let older = "2022.3.6f1";

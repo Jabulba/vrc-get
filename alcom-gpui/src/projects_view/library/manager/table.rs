@@ -351,6 +351,7 @@ fn package_row(
     let id = row.id.clone();
     let checkbox = div()
         .id(SharedString::from(format!("select-{id}")))
+        .debug_selector(|| format!("select-{id}"))
         .control(
             c.language.message(
                 "packages.select_package",
