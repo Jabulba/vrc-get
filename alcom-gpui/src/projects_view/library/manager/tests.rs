@@ -921,6 +921,92 @@ async fn escape_cannot_dismiss_unity_while_it_is_importing(cx: &mut TestAppConte
     assert!(cx.debug_bounds("close-source-dialog").is_none());
 }
 
+#[cfg(debug_assertions)]
+fn assert_migration_action(tree: &serde_json::Value, label: &str) {
+    // Manage can have another Migrate button behind the confirmation dialog.
+    let id = format!("{:?}", gpui::ElementId::from("confirm-migration"));
+    let button = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .find(|node| node["element_id"] == id)
+        .expect("the confirmation button must be accessible");
+    assert_eq!(button["aria"]["role"], "Button");
+    assert_eq!(button["aria"]["label"], label);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn in_place_editor_changes_explain_the_risk_before_confirmation(cx: &mut TestAppContext) {
+    use crate::manage::migration_flow::MigrationFlow;
+    use crate::projects_view::library::tests::navigation;
+
+    cx.executor().allow_parking();
+    let (env, _dir, _runtime) = test_env();
+    let (view, cx) = cx.add_window_view(|_, _| {
+        let mut v = ProjectsView::new(env.clone());
+        v.language = Language::En;
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.manage = Some(catalog(env));
+        v
+    });
+    cx.simulate_resize(size(px(1120.), px(780.)));
+    cx.simulate_accessibility_activation();
+    let older = "2022.3.6f1";
+    let newer = "2022.3.22f1";
+    let legacy = "2019.4.31f1";
+    let change = "Change version";
+    let version = "migration.version_warning";
+    let downgrade = "migration.downgrade_warning";
+    let edition = "migration.edition_warning";
+    let sdk = "migration.sdk_warning";
+    for (from, to, vrc, action, warning, unsupported) in [
+        (older, newer, true, "Migrate", version, false),
+        (newer, older, true, change, downgrade, false),
+        ("2022.3.22f1c1", newer, true, change, edition, false),
+        (legacy, "2022.3.99f1", true, change, sdk, true),
+        (legacy, newer, false, change, version, false),
+    ] {
+        view.update(cx, |v, cx| {
+            let m = v.manage.as_mut().unwrap();
+            let data = m.load.data_mut().unwrap();
+            data.details.unity_str = from.into();
+            data.unity_versions.unity_paths = vec![("/opt/editor".into(), to.into(), false)];
+            m.migration = Some(MigrationFlow::new(
+                to.into(),
+                from.into(),
+                false,
+                vrc,
+                &data.unity_versions,
+                m.project_path.clone(),
+            ));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let tree = navigation::tree(cx);
+        let nodes = tree["nodes"].as_object().unwrap();
+        let has_message = |key| {
+            nodes
+                .values()
+                .any(|n| n["aria"]["value"] == Language::En.ui(key))
+        };
+        assert_migration_action(&tree, action);
+        let versions = format!("Unity {from} → {to}");
+        assert!(nodes.values().any(|n| n["aria"]["value"] == versions));
+        assert!(has_message(warning), "{from} to {to}: {warning}");
+        assert!(has_message("migration.backup_warning"));
+        assert_eq!(has_message("migration.unsupported_warning"), unsupported);
+        for id in [
+            "migration-Copy",
+            "migration-BackupArchive",
+            "migration-None",
+        ] {
+            assert!(cx.debug_bounds(id).is_none(), "unexpected option {id}");
+        }
+    }
+}
+
 #[gpui::test]
 async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppContext) {
     use crate::manage::{
@@ -931,6 +1017,7 @@ async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppCo
     let (env, _dir, _runtime) = test_env();
     let (view, cx) = cx.add_window_view(|_, _| {
         let mut v = ProjectsView::new(env.clone());
+        v.language = Language::En;
         v.setup = None;
         v.state = ProjectListState::Loaded(seeded_projects());
         let mut m = catalog(env.clone());
@@ -959,12 +1046,10 @@ async fn migration_choices_stay_in_the_dialog_until_confirmed(cx: &mut TestAppCo
         cx.run_until_parked();
         let tree = navigation::tree(cx);
         let nodes = tree["nodes"].as_object().unwrap();
-        for label in [
-            "Migrate a copy",
-            "Back up and migrate",
-            "Migrate in place",
-            "Migrate",
-        ] {
+        let warning = Language::En.ui("migration.changing_editor_sdk_can_break_scenes");
+        assert!(nodes.values().any(|n| n["aria"]["value"] == warning));
+        assert_migration_action(&tree, "Migrate");
+        for label in ["Migrate a copy", "Back up and migrate", "Migrate in place"] {
             assert!(
                 nodes.values().any(|node| node["aria"]["label"] == label),
                 "{label}"

@@ -121,13 +121,9 @@ impl Prompt {
         );
         let mut body = self.body().child(header);
         if kind == ConfirmDialogKind::Migration {
-            body = body.child(
-                self.warning(
-                    self.c
-                        .language
-                        .ui("migration.changing_editor_sdk_can_break_scenes"),
-                ),
-            );
+            body = body.child(self.warning(
+                gpui::text!(self.c.language.ui("migration.changing_editor_sdk_can_break_scenes")),
+            ));
             let mut options = column().gap(px(8.));
             for choice in [
                 Copy,
@@ -167,12 +163,16 @@ impl Prompt {
                 _ => self.c.language.ui("migration.version_warning"),
             };
             body = body
-                .child(warning)
+                .child(gpui::text!(warning))
                 .when(
                     flow.data.is_vrc && !flow.data.is_target_version_supported_by_vrc,
-                    |d| d.child(self.warning(self.c.language.ui("migration.unsupported_warning"))),
+                    |d| {
+                        d.child(self.warning(gpui::text!(
+                            self.c.language.ui("migration.unsupported_warning")
+                        )))
+                    },
                 )
-                .child(self.label(self.c.language.ui("migration.backup_warning")));
+                .child(self.label(gpui::text!(self.c.language.ui("migration.backup_warning"))));
         }
         modal.body = body;
         modal.buttons.push(
@@ -227,8 +227,8 @@ impl ProjectsView {
             .child(
                 column()
                     .flex_1()
-                    .child(p.label(self.managed_name()))
-                    .child(versions),
+                    .child(p.label(gpui::text!(self.managed_name())))
+                    .child(gpui::text!(versions)),
             );
         match &flow.phase {
             MigrationPhase::UnityNotFound {

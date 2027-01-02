@@ -37,14 +37,14 @@ impl Prompt {
             .text_color(self.c.sub)
     }
 
-    fn label(self, text: impl Into<SharedString>) -> Div {
+    fn label(self, text: impl IntoElement) -> Div {
         div()
             .text_color(self.c.text)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(text.into())
+            .child(text)
     }
 
-    fn warning(self, text: impl Into<SharedString>) -> Div {
+    fn warning(self, text: impl IntoElement) -> Div {
         let c = self.c;
         line()
             .gap(px(10.))
@@ -53,7 +53,7 @@ impl Prompt {
             .bg(c.warning.opacity(0.09))
             .text_color(c.warning)
             .child(mark(Icon::TriangleAlert, 17., c.warning))
-            .child(div().flex_1().min_w_0().child(text.into()))
+            .child(div().flex_1().min_w_0().child(text))
     }
 
     fn path(self, label: impl Into<SharedString>, path: impl Into<SharedString>) -> Div {
@@ -70,7 +70,7 @@ impl Prompt {
                 column()
                     .flex_1()
                     .gap(px(2.))
-                    .child(self.label(label))
+                    .child(self.label(label.into()))
                     .child(
                         div()
                             .text_size(px(13.))
