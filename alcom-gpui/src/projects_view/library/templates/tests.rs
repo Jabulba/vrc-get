@@ -3,7 +3,7 @@
 use super::*;
 use crate::packages::templates::WORLDS_TEMPLATE_ID;
 use crate::projects_view::tests::{drive_until, seeded_projects, test_env};
-use gpui::{Modifiers, TestAppContext, point, size};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, size};
 use std::fs;
 
 const LIGHTING: &str = "studio.world.lighting";
@@ -61,6 +61,192 @@ async fn seed(env: &crate::app::AppEnv, root: &Path) -> PathBuf {
     .unwrap()
 }
 
+fn open_templates<'a>(
+    cx: &'a mut TestAppContext,
+    env: &crate::app::AppEnv,
+) -> (Entity<ProjectsView>, &'a mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut v = ProjectsView::new(env.clone());
+        v.language = Language::En;
+        v.setup = None;
+        v.state = ProjectListState::Loaded(seeded_projects());
+        v.open_resource(PackagesTab::Templates, cx);
+        v
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    wait_for_templates(&view, cx);
+    (view, cx)
+}
+
+fn wait_for_templates(view: &Entity<ProjectsView>, cx: &mut TestAppContext) {
+    drive_until(cx, "template catalog", |cx| {
+        view.read_with(cx, |v, _| {
+            let ws = &v.library.templates;
+            ws.catalog.is_some()
+                && ws.work.is_none()
+                && !v.packages.as_ref().unwrap().template_busy()
+        })
+    });
+}
+
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    let pos = cx
+        .debug_bounds(id)
+        .unwrap_or_else(|| panic!("missing {id}"))
+        .center();
+    cx.simulate_click(pos, Modifiers::default());
+    cx.run_until_parked();
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+async fn vcc_templates_only_offer_open_folder(cx: &mut TestAppContext) {
+    use crate::projects_view::{library::tests::navigation, tests::create_test_project};
+
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    runtime.block_on(seed(&env, dir.path()));
+    let shared = create_test_project(&dir.path().join("Templates"), "Shared");
+    fs::write(shared.join("package.json"), "{}").unwrap();
+    let (view, cx) = open_templates(cx, &env);
+    cx.simulate_accessibility_activation();
+    view.update(cx, |v, cx| v.set_packages_search("Shared", cx));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("template-star-com.anatawa12.vrc-get.vcc.Shared")
+            .is_none()
+    );
+    click(cx, "template-actions-com.anatawa12.vrc-get.vcc.Shared");
+    let tree = navigation::tree(cx);
+    let items = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|n| n["aria"]["role"] == "MenuItem")
+        .map(|n| n["aria"]["label"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(items, ["Open folder"]);
+}
+
+#[gpui::test]
+async fn template_star_saves_both_favorite_choices(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    runtime.block_on(seed(&env, dir.path()));
+    let (view, cx) = open_templates(cx, &env);
+    view.update(cx, |v, cx| v.set_packages_search(LIGHTING, cx));
+    cx.run_until_parked();
+    for favorite in [true, false] {
+        click(cx, "template-star-studio.world.lighting");
+        wait_for_templates(&view, cx);
+        let saved = runtime
+            .block_on(alcom_core::state::GuiConfigState::new_load(&env.io))
+            .unwrap();
+        assert_eq!(
+            saved
+                .get()
+                .favorite_templates
+                .iter()
+                .any(|id| id == LIGHTING),
+            favorite
+        );
+    }
+}
+
+fn ask_to_remove_lighting(view: &Entity<ProjectsView>, cx: &mut VisualTestContext) {
+    view.update(cx, |v, cx| v.set_packages_search(LIGHTING, cx));
+    cx.run_until_parked();
+    click(cx, "template-summary-studio.world.lighting");
+    assert!(
+        view.read_with(cx, |v, _| v.library.templates.expanded.as_deref()
+            == Some(LIGHTING))
+    );
+    click(cx, "template-actions-studio.world.lighting");
+    cx.simulate_keystrokes("up enter");
+}
+
+fn confirm_removal(view: &Entity<ProjectsView>, cx: &mut VisualTestContext) {
+    click(cx, "remove-template");
+    wait_for_templates(view, cx);
+    view.read_with(cx, |v, _| {
+        let ws = &v.library.templates;
+        assert!(ws.expanded.is_none());
+        assert!(!v.template_modal_open());
+        assert!(!ws.catalog.as_ref().unwrap().entries.contains_key(LIGHTING));
+    });
+}
+
+#[gpui::test]
+async fn removal_refreshes_the_list_if_the_template_is_already_gone(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let original = dir.path().join(runtime.block_on(seed(&env, dir.path())));
+    let (view, cx) = open_templates(cx, &env);
+    ask_to_remove_lighting(&view, cx);
+
+    // Another caller refreshes the shared template list while the dialog is open.
+    fs::remove_file(original).unwrap();
+    let store = view.read_with(cx, |v, _| {
+        v.packages.as_ref().unwrap().templates_state().clone()
+    });
+    runtime
+        .block_on(
+            alcom_core::operations::projects::get_project_creation_information(
+                &env.settings,
+                &store,
+                &env.config,
+                &env.io,
+            ),
+        )
+        .unwrap();
+    confirm_removal(&view, cx);
+    assert!(!view.read_with(cx, |v, _| {
+        v.toasts.iter().any(|t| t.kind == ToastKind::Success)
+    }));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+async fn confirming_removal_moves_the_selected_template_to_trash(cx: &mut TestAppContext) {
+    // The FreeDesktop Trash and the test profile must share a filesystem.
+    // Give this test its own data directory without changing other tests' environment.
+    if std::env::var_os("GPUI_TEST_PRIVATE_TRASH").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("templates::tests::confirming_removal_moves_the_selected_template_to_trash")
+            .env("GPUI_TEST_PRIVATE_TRASH", "1")
+            .env("HOME", home.path())
+            .env("XDG_DATA_HOME", home.path())
+            .env("TMPDIR", home.path())
+            .status()
+            .unwrap();
+        assert!(child.success());
+        assert_eq!(
+            fs::read_dir(home.path().join("Trash/files"))
+                .unwrap()
+                .count(),
+            1
+        );
+        return;
+    }
+    cx.executor().allow_parking();
+    let (env, dir, runtime) = test_env();
+    let home = PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap());
+    assert_eq!(dir.path().parent(), Some(home.as_path()));
+    let original = dir.path().join(runtime.block_on(seed(&env, dir.path())));
+    let before = fs::read(&original).unwrap();
+    let (view, cx) = open_templates(cx, &env);
+    ask_to_remove_lighting(&view, cx);
+    assert!(original.exists());
+    confirm_removal(&view, cx);
+    assert!(view.read_with(cx, |v, _| {
+        v.toasts.iter().any(|t| t.kind == ToastKind::Success)
+    }));
+    assert!(!original.exists());
+    let trashed = home.join("Trash/files").join(original.file_name().unwrap());
+    assert_eq!(fs::read(trashed).unwrap(), before);
+}
+
 /// Resolve two versions from user packages, then compare the actual installed
 /// manifest with the preview. No external repositories or real Unity home.
 #[gpui::test]
@@ -69,25 +255,7 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
     let (env, dir, runtime) = test_env();
     let original = dir.path().join(runtime.block_on(seed(&env, dir.path())));
     let before = fs::read(&original).unwrap();
-    let (view, cx) = cx.add_window_view(|_, cx| {
-        let mut v = ProjectsView::new(env.clone());
-        v.setup = None;
-        v.state = ProjectListState::Loaded(seeded_projects());
-        v.open_resource(PackagesTab::Templates, cx);
-        v
-    });
-    cx.simulate_resize(size(px(1440.), px(900.)));
-    let settle = |cx: &mut TestAppContext| {
-        drive_until(cx, "template catalog", |cx| {
-            view.read_with(cx, |v, _| {
-                let ws = &v.library.templates;
-                ws.catalog.is_some()
-                    && ws.work.is_none()
-                    && !v.packages.as_ref().unwrap().template_busy()
-            })
-        });
-    };
-    settle(cx);
+    let (view, cx) = open_templates(cx, &env);
     #[cfg(debug_assertions)]
     crate::projects_view::library::tests::navigation::check_controls(cx);
     view.update(cx, |v, cx| {
@@ -117,7 +285,7 @@ async fn duplicate_edit_preview_and_create(cx: &mut TestAppContext) {
         );
         v.save_draft(cx);
     });
-    settle(cx);
+    wait_for_templates(&view, cx);
     assert_eq!(fs::read(&original).unwrap(), before);
     view.update(cx, |v, cx| {
         let ws = &v.library.templates;
@@ -300,11 +468,6 @@ async fn retrying_an_import_skips_files_that_already_saved(cx: &mut TestAppConte
             matches!(v.library.templates.modal, Some(Modal::Import(_)))
         })
     });
-    let click = |cx: &mut gpui::VisualTestContext, name| {
-        let button = cx.debug_bounds(name).unwrap().center();
-        cx.simulate_click(button, Modifiers::default());
-        cx.run_until_parked();
-    };
     click(cx, "incoming-template-1");
     click(cx, "apply-template-import");
     drive_until(cx, "read-only error", |cx| {
@@ -359,25 +522,7 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
     let mut missing = definition("studio.forest", "Forest");
     missing["unityPackages"] = serde_json::json!([root.join("Pines.unitypackage")]);
     let files = write("missing", missing.to_string().as_bytes());
-    let (view, cx) = cx.add_window_view(|_, cx| {
-        let mut v = ProjectsView::new(env.clone());
-        v.setup = None;
-        v.state = ProjectListState::Loaded(seeded_projects());
-        v.open_resource(PackagesTab::Templates, cx);
-        v
-    });
-    cx.simulate_resize(size(px(1440.), px(900.)));
-    let settle = |cx: &mut TestAppContext| {
-        drive_until(cx, "template operation", |cx| {
-            view.read_with(cx, |v, _| {
-                let ws = &v.library.templates;
-                ws.catalog.is_some()
-                    && ws.work.is_none()
-                    && !v.packages.as_ref().unwrap().template_busy()
-            })
-        });
-    };
-    settle(cx);
+    let (view, cx) = open_templates(cx, &env);
     cx.simulate_click(point(px(1187.), px(54.)), Modifiers::default());
     cx.run_until_parked();
     assert!(cx.did_prompt_for_paths());
@@ -391,7 +536,7 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
             files.clone(),
         ])
     });
-    settle(cx);
+    wait_for_templates(&view, cx);
     assert_eq!(fs::read(&original).unwrap(), before);
     fs::write(&existing, b"contents changed after review").unwrap();
     view.update(cx, |v, cx| {
@@ -432,7 +577,7 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
         ))
         .unwrap();
     cx.simulate_click(apply, Modifiers::default());
-    settle(cx);
+    wait_for_templates(&view, cx);
     assert_eq!(fs::read(&original).unwrap(), before);
     let installed = runtime.block_on(alcom_core::templates::load_alcom_templates(&env.io));
     assert_eq!(installed.len(), 2);
@@ -449,15 +594,28 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     cx.simulate_click(apply, Modifiers::default());
-    settle(cx);
+    wait_for_templates(&view, cx);
     assert_eq!(fs::read_to_string(&original).unwrap(), replacement);
     view.update(cx, |v, cx| {
         let catalog = v.library.templates.catalog.as_ref().unwrap();
         assert!(catalog.entries["studio.day"].usable());
         assert!(!catalog.entries["studio.forest"].usable());
-        v.export_template(LIGHTING, cx);
+        v.set_packages_search("studio.forest", cx);
     });
-    settle(cx);
+    // Moving up from Remove skips Export for templates with local files.
+    cx.run_until_parked();
+    click(cx, "template-actions-studio.forest");
+    cx.simulate_keystrokes("up up enter");
+    view.read_with(cx, |v, _| {
+        let copy = v.library.templates.draft().expect("Duplicate is next");
+        assert!(copy.id.is_none());
+    });
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |v, cx| v.set_packages_search(LIGHTING, cx));
+    cx.run_until_parked();
+    click(cx, "template-actions-studio.world.lighting");
+    cx.simulate_keystrokes("up up enter");
+    wait_for_templates(&view, cx);
     view.read_with(cx, |v, _| {
         let Some(Modal::Export(export)) = &v.library.templates.modal else {
             panic!()
@@ -471,21 +629,14 @@ async fn import_review_and_export(cx: &mut TestAppContext) {
             .is_err()
     );
     let dest = root.join("export.alcomtemplate");
-    let save = cx.debug_bounds("save-template-file").unwrap().center();
-    cx.simulate_click(save, Modifiers::default());
-    cx.run_until_parked();
+    click(cx, "save-template-file");
     cx.simulate_new_path_selection(|_| Some(dest.clone()));
-    settle(cx);
+    wait_for_templates(&view, cx);
     assert_eq!(fs::read(dest).unwrap(), replacement.as_bytes());
     assert!(!view.read_with(cx, |v, _| v.template_modal_open()));
 
     // The template menu must still ask before removing a file.
-    cx.update(|w, cx| {
-        view.update(cx, |v, cx| {
-            v.row_menu(LIGHTING, point(px(200.), px(150.)), w, cx)
-        });
-    });
-    cx.run_until_parked();
+    click(cx, "template-actions-studio.world.lighting");
     cx.simulate_keystrokes("up enter");
     view.read_with(cx, |v, _| {
         assert!(matches!(&v.library.templates.modal, Some(Modal::Remove(id)) if id == LIGHTING));
@@ -499,17 +650,7 @@ async fn choose_base_package_and_local_files(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (env, dir, runtime) = test_env();
     runtime.block_on(seed(&env, dir.path()));
-    let (view, cx) = cx.add_window_view(|_, cx| {
-        let mut v = ProjectsView::new(env.clone());
-        v.setup = None;
-        v.state = ProjectListState::Loaded(seeded_projects());
-        v.open_resource(PackagesTab::Templates, cx);
-        v
-    });
-    cx.simulate_resize(size(px(1440.), px(900.)));
-    drive_until(cx, "template catalog", |cx| {
-        view.read_with(cx, |v, _| v.library.templates.catalog.is_some())
-    });
+    let (view, cx) = open_templates(cx, &env);
     cx.simulate_click(point(px(1320.), px(54.)), Modifiers::default());
     cx.run_until_parked();
     cx.simulate_input("Studio");

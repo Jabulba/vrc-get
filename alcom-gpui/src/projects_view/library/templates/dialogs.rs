@@ -435,6 +435,7 @@ impl ProjectsView {
                         Tone::Danger,
                         s.control,
                     )
+                    .debug_selector(|| "remove-template".into())
                     .on_click(cx.listener(move |v, _, w, cx| {
                         v.dismiss_template(w, cx);
                         v.packages.as_mut().unwrap().remove_template(id.clone());

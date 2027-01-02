@@ -128,6 +128,7 @@ impl ProjectsView {
             c.button("template-star", "", None, Tone::Bare, 28.)
         };
         button
+            .debug_selector(|| format!("template-star-{id}"))
             .aria_label(c.language.message(
                 "library.favorite",
                 Values::new().var("name", entry.info.display_name.to_string()),
@@ -421,6 +422,7 @@ impl ProjectsView {
         };
         let summary = line()
             .id("template-summary")
+            .debug_selector(|| format!("template-summary-{id}"))
             .control(e.info.display_name.clone(), c)
             .aria_expanded(open)
             .group("summary")
@@ -469,6 +471,7 @@ impl ProjectsView {
                     s.control,
                 )
                 .aria_label(c.language.ui("templates.template_actions"))
+                .debug_selector(|| format!("template-actions-{menu}"))
                 .on_click(cx.listener(
                     move |v, event: &gpui::ClickEvent, w, cx| {
                         v.row_menu(&menu, event.position(), w, cx)
